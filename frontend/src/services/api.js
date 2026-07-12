@@ -11,6 +11,12 @@ const getHeaders = () => {
 };
 
 const handleResponse = async (response) => {
+  if (response.status === 401) {
+    // Session is invalid (e.g. logged in on another device or expired)
+    localStorage.removeItem('gokulam_token');
+    localStorage.removeItem('gokulam_user');
+    window.location.reload();
+  }
   if (!response.ok) {
     let errorMsg = 'Something went wrong';
     try {

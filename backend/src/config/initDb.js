@@ -28,6 +28,14 @@ const initDatabase = async () => {
     for (const statement of sqlStatements) {
       await db.query(statement);
     }
+
+    // Dynamically alter users table to add last_token if it doesn't exist (for existing databases)
+    try {
+      await db.query('SELECT last_token FROM users LIMIT 1');
+    } catch (e) {
+      console.log('Adding last_token column to users table...');
+      await db.query('ALTER TABLE users ADD COLUMN last_token VARCHAR(500) NULL');
+    }
     
     console.log('Database tables verified/created successfully.');
     

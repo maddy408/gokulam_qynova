@@ -32,6 +32,9 @@ router.post('/login', async (req, res) => {
       { expiresIn: '24h' }
     );
 
+    // Save active token in database to prevent duplicate login sessions on other devices
+    await db.query('UPDATE users SET last_token = ? WHERE id = ?', [token, user.id]);
+
     res.json({
       token,
       user: {
