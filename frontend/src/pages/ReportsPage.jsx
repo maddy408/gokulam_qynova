@@ -146,7 +146,7 @@ export default function ReportsPage() {
         const fullData = await api.getCollectedReport(filters);
         headers = ['Payment Date', 'Cust Name', 'Cust Code', 'Mobile', 'Loan Code', 'Loan Type', 'Collected (₹)', 'Cash Portion (₹)', 'UPI Portion (₹)', 'Mode', 'Collector', 'Remarks'];
         rows = fullData.map(c => [
-          c.payment_date.split('T')[0],
+          c.payment_date.split(/[T ]/)[0],
           c.customer_name,
           c.customer_code,
           c.mobile,
@@ -164,7 +164,7 @@ export default function ReportsPage() {
         const fullData = await api.getPendingReport(filters);
         headers = ['Due Date', 'Cust Name', 'Cust Code', 'Mobile', 'Loan Code', 'Loan Type', 'EMI Due (₹)', 'Paid (₹)', 'Outstanding (₹)', 'Inst No', 'Disbursed By'];
         rows = fullData.map(p => [
-          p.due_date.split('T')[0],
+          p.due_date.split(/[T ]/)[0],
           p.customer_name,
           p.customer_code,
           p.mobile,
@@ -529,7 +529,7 @@ export default function ReportsPage() {
                       ) : (
                         paginatedData.map(c => (
                           <tr key={c.id}>
-                            <td>{c.payment_date.split('T')[0]}</td>
+                            <td>{c.payment_date.split(/[T ]/)[0]}</td>
                             <td><strong>{c.customer_name}</strong></td>
                             <td><span className="badge badge-info">{c.customer_code}</span></td>
                             <td><span className="badge badge-info">{c.loan_code}</span></td>
@@ -620,7 +620,7 @@ export default function ReportsPage() {
                           const outstanding = parseFloat(p.amount_due) - parseFloat(p.amount_paid);
                           return (
                             <tr key={p.id}>
-                              <td>{p.due_date.split('T')[0]}</td>
+                              <td>{p.due_date.split(/[T ]/)[0]}</td>
                               <td><strong>{p.customer_name}</strong></td>
                               <td><span className="badge badge-info">{p.customer_code}</span></td>
                               <td><span className="badge badge-info">{p.loan_code}</span></td>

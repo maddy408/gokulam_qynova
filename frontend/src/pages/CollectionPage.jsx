@@ -58,10 +58,10 @@ export default function CollectionPage() {
     const headers = ['Inst. No', 'Due Date', 'EMI Due (₹)', 'EMI Paid (₹)', 'Paid Date', 'Status'];
     const rows = selectedLoan.schedules.map(inst => [
       `#${inst.installment_number}`,
-      inst.due_date.split('T')[0],
+      inst.due_date.split(/[T ]/)[0],
       inst.amount_due,
       inst.amount_paid,
-      inst.paid_date ? inst.paid_date.split('T')[0] : '-',
+      inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '-',
       inst.status
     ]);
 
@@ -265,7 +265,7 @@ export default function CollectionPage() {
                     <td>₹{loan.loan_amount}</td>
                     <td>₹{loan.emi_amount}</td>
                     <td><span className="badge badge-success">{loan.loan_type}</span></td>
-                    <td>{loan.start_date ? loan.start_date.split('T')[0] : '-'}</td>
+                    <td>{loan.start_date ? loan.start_date.split(/[T ]/)[0] : '-'}</td>
                     <td>
                       <button className="btn btn-primary btn-sm" onClick={() => selectLoan(loan)}>
                         Select
@@ -321,7 +321,7 @@ export default function CollectionPage() {
             </div>
             <div className="customer-detail-row">
               <div className="detail-label">START DATE</div>
-              <div className="detail-value">{selectedLoan.start_date.split('T')[0]}</div>
+              <div className="detail-value">{selectedLoan.start_date.split(/[T ]/)[0]}</div>
             </div>
             <div className="customer-detail-row">
               <div className="detail-label">LOAN STATUS</div>
@@ -369,10 +369,10 @@ export default function CollectionPage() {
                   {selectedLoan.schedules && selectedLoan.schedules.map(inst => (
                     <tr key={inst.id}>
                       <td><strong>#{inst.installment_number}</strong></td>
-                      <td>{inst.due_date.split('T')[0]}</td>
+                      <td>{inst.due_date.split(/[T ]/)[0]}</td>
                       <td>₹{inst.amount_due}</td>
                       <td>₹{inst.amount_paid}</td>
-                      <td>{inst.paid_date ? inst.paid_date.split('T')[0] : '-'}</td>
+                      <td>{inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '-'}</td>
                       <td>
                         <span className={`badge badge-${
                           inst.status === 'paid' ? 'success' : (inst.status === 'partially_paid' ? 'info' : 'warning')
