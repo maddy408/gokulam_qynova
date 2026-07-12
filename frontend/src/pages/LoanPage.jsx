@@ -16,21 +16,50 @@ export default function LoanPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  // Search combobox state
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [selectedCustomerText, setSelectedCustomerText] = useState('');
+
   // Fetch customers on mount
   useEffect(() => {
     const fetchCustomersList = async () => {
       try {
         const data = await api.getCustomers();
         setCustomers(data);
-        if (data.length > 0) {
-          setCustomerId(data[0].id.toString());
-        }
       } catch (err) {
         console.error('Error fetching customers:', err);
       }
     };
     fetchCustomersList();
   }, []);
+
+  // Sync selected customer text on selection change or load
+  useEffect(() => {
+    if (customers.length > 0 && customerId) {
+      const selected = customers.find(c => c.id.toString() === customerId);
+      if (selected) {
+        setSelectedCustomerText(`${selected.name} (${selected.customer_code}) - ${selected.mobile}`);
+      }
+    }
+  }, [customers, customerId]);
+
+  // Filter list based on search term
+  const filteredCustomers = customers.filter(c => {
+    const q = customerSearch.toLowerCase();
+    return (
+      c.name.toLowerCase().includes(q) ||
+      c.customer_code.toLowerCase().includes(q) ||
+      c.mobile.toLowerCase().includes(q)
+    );
+  });
+
+  const handleSelectCustomer = (c) => {
+    setCustomerId(c.id.toString());
+    setSelectedCustomerText(`${c.name} (${c.customer_code}) - ${c.mobile}`);
+    setCustomerSearch('');
+    setShowDropdown(false);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -102,24 +131,112 @@ export default function LoanPage() {
         {error && <div className="alert alert-danger"><AlertCircle size={18} /> {error}</div>}
 
         <form onSubmit={handleSubmit}>
-          <div className="form-group">
+          <div className="form-group" style={{ position: 'relative' }}>
             <label className="form-label">Select Customer <span style={{ color: 'var(--danger)' }}>*</span></label>
-            <select
-              className="form-control"
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-              required
-            >
-              {customers.length === 0 ? (
-                <option value="">No registered customers found</option>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <input
+                type="text"
+                className="form-control"
+                placeholder="Type name, code, or mobile to search..."
+                value={showDropdown ? customerSearch : selectedCustomerText}
+                onFocus={() => {
+                  setCustomerSearch('');
+                  setShowDropdown(true);
+                }}
+                onChange={(e) => {
+                  if (!showDropdown) setShowDropdown(true);
+                  setCustomerSearch(e.target.value);
+                }}
+                onBlur={() => {
+                  // Delay closing slightly so option clicks register
+                  setTimeout(() => setShowDropdown(false), 200);
+                }}
+                style={{ paddingRight: '2.5rem' }}
+                required={!customerId}
+              />
+              {customerId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerId('');
+                    setSelectedCustomerText('');
+                    setCustomerSearch('');
+                  }}
+                  style={{
+                    position: 'absolute',
+                    right: '12px',
+                    background: 'transparent',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '1.25rem',
+                    color: 'var(--text-muted)',
+                    lineHeight: 1
+                  }}
+                  title="Clear selection"
+                >
+                  &times;
+                </button>
               ) : (
-                customers.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.customer_code}) - {c.mobile}
-                  </option>
-                ))
+                <span
+                  style={{
+                    position: 'absolute',
+                    right: '15px',
+                    pointerEvents: 'none',
+                    fontSize: '0.75rem',
+                    color: 'var(--text-muted)'
+                  }}
+                >
+                  &#9662;
+                </span>
               )}
-            </select>
+            </div>
+
+            {showDropdown && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  backgroundColor: 'var(--bg-secondary)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--border-radius-sm)',
+                  boxShadow: 'var(--card-shadow)',
+                  zIndex: 200,
+                  maxHeight: '220px',
+                  overflowY: 'auto',
+                  marginTop: '4px'
+                }}
+              >
+                {filteredCustomers.length === 0 ? (
+                  <div style={{ padding: '0.75rem 1rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                    No matching customers found. Register them first.
+                  </div>
+                ) : (
+                  filteredCustomers.map(c => (
+                    <div
+                      key={c.id}
+                      onClick={() => handleSelectCustomer(c)}
+                      style={{
+                        padding: '0.65rem 1rem',
+                        cursor: 'pointer',
+                        borderBottom: '1px solid var(--bg-tertiary)',
+                        fontSize: '0.9rem',
+                        transition: 'background-color 0.15s ease'
+                      }}
+                      onMouseDown={(e) => {
+                        // Prevent input blur before click registers
+                        e.preventDefault();
+                      }}
+                      onMouseEnter={(e) => e.target.style.backgroundColor = 'var(--bg-tertiary)'}
+                      onMouseLeave={(e) => e.target.style.backgroundColor = 'transparent'}
+                    >
+                      <strong>{c.name}</strong> <span style={{ color: 'var(--primary)', fontSize: '0.8rem' }}>({c.customer_code})</span> - {c.mobile}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
           </div>
 
           <div className="form-group">
