@@ -6,7 +6,7 @@ const auth = require('../middleware/auth');
 // GET /api/reports/collected
 // Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all')
 router.get('/collected', auth, async (req, res) => {
-  const { startDate, endDate, loanType, page, limit, customerId } = req.query;
+  const { startDate, endDate, loanType, page, limit, customerId, staffId } = req.query;
 
   try {
     let baseWhere = ' WHERE 1=1';
@@ -27,6 +27,10 @@ router.get('/collected', auth, async (req, res) => {
     if (customerId) {
       baseWhere += ' AND cust.id = ?';
       params.push(customerId);
+    }
+    if (staffId) {
+      baseWhere += ' AND c.created_by = ?';
+      params.push(staffId);
     }
 
     if (page && limit) {
@@ -55,9 +59,22 @@ router.get('/collected', auth, async (req, res) => {
       `;
       const [rows] = await db.query(dataQuery, [...params, l, offset]);
 
+      const sumQuery = `
+        SELECT 
+          COALESCE(SUM(c.amount_received), 0) as totalCollected,
+          COALESCE(SUM(c.amount_cash), 0) as totalCash,
+          COALESCE(SUM(c.amount_upi), 0) as totalUpi
+        FROM collections c
+        JOIN loans l ON c.loan_id = l.id
+        JOIN customers cust ON l.customer_id = cust.id
+        ${baseWhere}
+      `;
+      const [[summary]] = await db.query(sumQuery, params);
+
       return res.json({
         data: rows,
-        total: total
+        total: total,
+        summary: summary
       });
     }
 
@@ -81,7 +98,7 @@ router.get('/collected', auth, async (req, res) => {
 // GET /api/reports/pending
 // Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all')
 router.get('/pending', auth, async (req, res) => {
-  const { startDate, endDate, loanType, page, limit, customerId } = req.query;
+  const { startDate, endDate, loanType, page, limit, customerId, staffId } = req.query;
 
   try {
     let baseWhere = ' WHERE es.status != \'paid\'';
@@ -102,6 +119,10 @@ router.get('/pending', auth, async (req, res) => {
     if (customerId) {
       baseWhere += ' AND cust.id = ?';
       params.push(customerId);
+    }
+    if (staffId) {
+      baseWhere += ' AND l.created_by = ?';
+      params.push(staffId);
     }
 
     if (page && limit) {
@@ -130,9 +151,22 @@ router.get('/pending', auth, async (req, res) => {
       `;
       const [rows] = await db.query(dataQuery, [...params, l, offset]);
 
+      const sumQuery = `
+        SELECT 
+          COALESCE(SUM(es.amount_due - es.amount_paid), 0) as totalOutstanding,
+          COALESCE(SUM(es.amount_due), 0) as totalDue,
+          COALESCE(SUM(es.amount_paid), 0) as totalPaid
+        FROM emi_schedules es
+        JOIN loans l ON es.loan_id = l.id
+        JOIN customers cust ON l.customer_id = cust.id
+        ${baseWhere}
+      `;
+      const [[summary]] = await db.query(sumQuery, params);
+
       return res.json({
         data: rows,
-        total: total
+        total: total,
+        summary: summary
       });
     }
 

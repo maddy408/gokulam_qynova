@@ -85,4 +85,14 @@ router.post('/logout', auth, async (req, res) => {
   }
 });
 
+// GET /api/auth/users
+router.get('/users', auth, async (req, res) => {
+  try {
+    const [rows] = await db.query('SELECT id, username, name, role FROM users ORDER BY name ASC');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: 'Database error' });
+  }
+});
+
 module.exports = router;

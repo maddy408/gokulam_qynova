@@ -69,6 +69,13 @@ export const api = {
     return !!localStorage.getItem('gokulam_token');
   },
 
+  getUsers: async () => {
+    const res = await fetch(`${API_URL}/auth/users`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   // Settings
   getSettings: async () => {
     const res = await fetch(`${API_URL}/settings`, {

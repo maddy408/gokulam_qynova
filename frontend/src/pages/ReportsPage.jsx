@@ -17,10 +17,15 @@ export default function ReportsPage() {
   const [showCustDropdown, setShowCustDropdown] = useState(false);
   const [selectedCustomerText, setSelectedCustomerText] = useState('All Customers');
 
+  // Employee/Staff filter states
+  const [employees, setEmployees] = useState([]);
+  const [selectedStaffId, setSelectedStaffId] = useState('');
+
   // Data states
   const [collectedData, setCollectedData] = useState([]);
   const [pendingData, setPendingData] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [reportSummary, setReportSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -29,7 +34,7 @@ export default function ReportsPage() {
   const [totalItems, setTotalItems] = useState(0);
   const pageSize = 10;
 
-  // Load customer directory on mount
+  // Load customer directory and employees list on mount
   useEffect(() => {
     const fetchCustomersList = async () => {
       try {
@@ -39,7 +44,16 @@ export default function ReportsPage() {
         console.error('Error fetching customers in reports:', err);
       }
     };
+    const fetchEmployeesList = async () => {
+      try {
+        const data = await api.getUsers();
+        setEmployees(data);
+      } catch (err) {
+        console.error('Error fetching employees in reports:', err);
+      }
+    };
     fetchCustomersList();
+    fetchEmployeesList();
   }, []);
 
   // Filter customers matching text search query
@@ -61,7 +75,8 @@ export default function ReportsPage() {
       loanType,
       page: pageNumber,
       limit: pageSize,
-      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {})
+      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
+      ...(selectedStaffId ? { staffId: selectedStaffId } : {})
     };
 
     try {
@@ -69,14 +84,17 @@ export default function ReportsPage() {
         const res = await api.getCollectedReport(filters);
         setCollectedData(res.data || []);
         setTotalItems(res.total || 0);
+        setReportSummary(res.summary || null);
       } else if (activeTab === 'pending') {
         const res = await api.getPendingReport(filters);
         setPendingData(res.data || []);
         setTotalItems(res.total || 0);
+        setReportSummary(res.summary || null);
       } else {
         const res = await api.getAuditLogs({ page: pageNumber, limit: pageSize });
         setAuditLogs(res.data || []);
         setTotalItems(res.total || 0);
+        setReportSummary(null);
       }
     } catch (err) {
       setError(err.message || 'Error fetching report.');
@@ -91,7 +109,7 @@ export default function ReportsPage() {
     if (currentPage === 1) {
       fetchReportData(1);
     }
-  }, [activeTab, loanType, selectedCustomerId]);
+  }, [activeTab, loanType, selectedCustomerId, selectedStaffId]);
 
   // Fetch when page changes
   useEffect(() => {
@@ -119,7 +137,8 @@ export default function ReportsPage() {
       ...(startDate ? { startDate } : {}),
       ...(endDate ? { endDate } : {}),
       loanType,
-      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {})
+      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
+      ...(selectedStaffId ? { staffId: selectedStaffId } : {})
     };
 
     try {
@@ -389,6 +408,24 @@ export default function ReportsPage() {
                 </div>
               )}
             </div>
+
+            {/* Staff / Employee Filter */}
+            <div className="filter-group">
+              <span className="filter-label"><User size={16} /> Employee:</span>
+              <select
+                className="form-control"
+                style={{ padding: '0.4rem 0.65rem', minWidth: '150px' }}
+                value={selectedStaffId}
+                onChange={(e) => setSelectedStaffId(e.target.value)}
+              >
+                <option value="">All Staff</option>
+                {employees.map(emp => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.name} ({emp.role})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <button className="btn btn-secondary btn-sm" onClick={fetchReportData} disabled={loading}>
@@ -398,6 +435,48 @@ export default function ReportsPage() {
       )}
 
       {error && <div className="alert alert-danger no-print">{error}</div>}
+
+      {/* Financial Summary Dashboard Cards */}
+      {reportSummary && activeTab !== 'logs' && (
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gap: '1rem',
+          marginBottom: '1.5rem'
+        }}>
+          {activeTab === 'collected' ? (
+            <>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Total Collections</span>
+                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>₹{parseFloat(reportSummary.totalCollected).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Cash Collections</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCash).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>UPI Collections</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalUpi).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--danger)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Total Outstanding Dues</span>
+                <strong style={{ fontSize: '1.5rem', color: 'var(--danger)' }}>₹{parseFloat(reportSummary.totalOutstanding).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Total Expected Due</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--primary)' }}>₹{parseFloat(reportSummary.totalDue).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Total Collected/Paid Portion</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalPaid).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Report Table */}
       {(() => {
