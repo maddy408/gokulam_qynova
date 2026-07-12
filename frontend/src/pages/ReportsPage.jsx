@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
-import { FileDown, Printer, Filter, Calendar, Search, RefreshCw, Landmark } from 'lucide-react';
+import { FileDown, Printer, Filter, Calendar, Search, RefreshCw, Landmark, User } from 'lucide-react';
 
 export default function ReportsPage() {
   const [activeTab, setActiveTab] = useState('collected'); // 'collected' or 'pending'
@@ -9,6 +9,13 @@ export default function ReportsPage() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [loanType, setLoanType] = useState('all');
+
+  // Customer filter states
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [showCustDropdown, setShowCustDropdown] = useState(false);
+  const [selectedCustomerText, setSelectedCustomerText] = useState('All Customers');
 
   // Data states
   const [collectedData, setCollectedData] = useState([]);
@@ -22,6 +29,28 @@ export default function ReportsPage() {
   const [totalItems, setTotalItems] = useState(0);
   const pageSize = 10;
 
+  // Load customer directory on mount
+  useEffect(() => {
+    const fetchCustomersList = async () => {
+      try {
+        const data = await api.getCustomers();
+        setCustomers(data);
+      } catch (err) {
+        console.error('Error fetching customers in reports:', err);
+      }
+    };
+    fetchCustomersList();
+  }, []);
+
+  // Filter customers matching text search query
+  const filteredCustomers = customers.filter(c => {
+    const q = customerSearch.toLowerCase();
+    return (
+      c.name.toLowerCase().includes(q) ||
+      c.customer_code.toLowerCase().includes(q)
+    );
+  });
+
   // Fetch report data based on active tab and filters
   const fetchReportData = async (pageNumber = currentPage) => {
     setLoading(true);
@@ -31,7 +60,8 @@ export default function ReportsPage() {
       ...(endDate ? { endDate } : {}),
       loanType,
       page: pageNumber,
-      limit: pageSize
+      limit: pageSize,
+      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {})
     };
 
     try {
@@ -61,7 +91,7 @@ export default function ReportsPage() {
     if (currentPage === 1) {
       fetchReportData(1);
     }
-  }, [activeTab, loanType]);
+  }, [activeTab, loanType, selectedCustomerId]);
 
   // Fetch when page changes
   useEffect(() => {
@@ -88,7 +118,8 @@ export default function ReportsPage() {
     const filters = {
       ...(startDate ? { startDate } : {}),
       ...(endDate ? { endDate } : {}),
-      loanType
+      loanType,
+      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {})
     };
 
     try {
@@ -242,6 +273,121 @@ export default function ReportsPage() {
                 <option value="weekly">Weekly Chit</option>
                 <option value="monthly">Monthly Chit</option>
               </select>
+            </div>
+
+            {/* Customer Search Filter */}
+            <div className="filter-group" style={{ position: 'relative', minWidth: '220px' }}>
+              <span className="filter-label"><User size={16} /> Customer:</span>
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center', width: '100%' }}>
+                <input
+                  type="text"
+                  className="form-control"
+                  style={{ padding: '0.4rem 2rem 0.4rem 0.65rem', fontSize: '0.85rem' }}
+                  placeholder="All Customers"
+                  value={showCustDropdown ? customerSearch : selectedCustomerText}
+                  onFocus={() => {
+                    setCustomerSearch('');
+                    setShowCustDropdown(true);
+                  }}
+                  onChange={(e) => {
+                    if (!showCustDropdown) setShowCustDropdown(true);
+                    setCustomerSearch(e.target.value);
+                  }}
+                  onBlur={() => {
+                    setTimeout(() => setShowCustDropdown(false), 200);
+                  }}
+                />
+                {selectedCustomerId ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCustomerId('');
+                      setSelectedCustomerText('All Customers');
+                      setCustomerSearch('');
+                    }}
+                    style={{
+                      position: 'absolute',
+                      right: '8px',
+                      background: 'transparent',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '1rem',
+                      color: 'var(--text-muted)'
+                    }}
+                  >
+                    &times;
+                  </button>
+                ) : (
+                  <span style={{ position: 'absolute', right: '10px', pointerEvents: 'none', fontSize: '0.65rem', color: 'var(--text-muted)' }}>
+                    &#9662;
+                  </span>
+                )}
+              </div>
+
+              {showCustDropdown && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '100%',
+                    left: 0,
+                    right: 0,
+                    backgroundColor: 'var(--bg-secondary)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 'var(--border-radius-sm)',
+                    boxShadow: 'var(--card-shadow)',
+                    zIndex: 200,
+                    maxHeight: '180px',
+                    overflowY: 'auto',
+                    marginTop: '4px'
+                  }}
+                >
+                  <div
+                    onClick={() => {
+                      setSelectedCustomerId('');
+                      setSelectedCustomerText('All Customers');
+                      setShowCustDropdown(false);
+                    }}
+                    style={{
+                      padding: '0.5rem 0.75rem',
+                      cursor: 'pointer',
+                      borderBottom: '1px solid var(--bg-tertiary)',
+                      fontSize: '0.85rem',
+                      fontWeight: 600,
+                      color: 'var(--primary)'
+                    }}
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    [All Customers]
+                  </div>
+                  {filteredCustomers.length === 0 ? (
+                    <div style={{ padding: '0.5rem 0.75rem', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                      No matches
+                    </div>
+                  ) : (
+                    filteredCustomers.map(c => (
+                      <div
+                        key={c.id}
+                        onClick={() => {
+                          setSelectedCustomerId(c.id.toString());
+                          setSelectedCustomerText(`${c.name} (${c.customer_code})`);
+                          setShowCustDropdown(false);
+                        }}
+                        style={{
+                          padding: '0.5rem 0.75rem',
+                          cursor: 'pointer',
+                          borderBottom: '1px solid var(--bg-tertiary)',
+                          fontSize: '0.85rem'
+                        }}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onMouseEnter={(e) => e.target.style.backgroundColor = 'var(--bg-tertiary)'}
+                        onMouseLeave={(e) => e.target.style.backgroundColor = 'transparent'}
+                      >
+                        <strong>{c.name}</strong> <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>({c.customer_code})</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

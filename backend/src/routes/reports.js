@@ -6,7 +6,7 @@ const auth = require('../middleware/auth');
 // GET /api/reports/collected
 // Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all')
 router.get('/collected', auth, async (req, res) => {
-  const { startDate, endDate, loanType, page, limit } = req.query;
+  const { startDate, endDate, loanType, page, limit, customerId } = req.query;
 
   try {
     let baseWhere = ' WHERE 1=1';
@@ -23,6 +23,10 @@ router.get('/collected', auth, async (req, res) => {
     if (loanType && loanType !== 'all') {
       baseWhere += ' AND l.loan_type = ?';
       params.push(loanType);
+    }
+    if (customerId) {
+      baseWhere += ' AND cust.id = ?';
+      params.push(customerId);
     }
 
     if (page && limit) {
@@ -77,7 +81,7 @@ router.get('/collected', auth, async (req, res) => {
 // GET /api/reports/pending
 // Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all')
 router.get('/pending', auth, async (req, res) => {
-  const { startDate, endDate, loanType, page, limit } = req.query;
+  const { startDate, endDate, loanType, page, limit, customerId } = req.query;
 
   try {
     let baseWhere = ' WHERE es.status != \'paid\'';
@@ -94,6 +98,10 @@ router.get('/pending', auth, async (req, res) => {
     if (loanType && loanType !== 'all') {
       baseWhere += ' AND l.loan_type = ?';
       params.push(loanType);
+    }
+    if (customerId) {
+      baseWhere += ' AND cust.id = ?';
+      params.push(customerId);
     }
 
     if (page && limit) {

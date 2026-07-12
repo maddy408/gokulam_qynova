@@ -48,6 +48,62 @@ export default function CollectionPage() {
     }
   };
 
+  const handlePrintStatement = () => {
+    window.print();
+  };
+
+  const handleExportStatementCSV = () => {
+    if (!selectedLoan || !selectedLoan.schedules) return;
+
+    const headers = ['Inst. No', 'Due Date', 'EMI Due (₹)', 'EMI Paid (₹)', 'Paid Date', 'Status'];
+    const rows = selectedLoan.schedules.map(inst => [
+      `#${inst.installment_number}`,
+      inst.due_date.split('T')[0],
+      inst.amount_due,
+      inst.amount_paid,
+      inst.paid_date ? inst.paid_date.split('T')[0] : '-',
+      inst.status
+    ]);
+
+    const escapeCSV = (val) => {
+      if (val === null || val === undefined) return '';
+      let str = String(val);
+      str = str.replace(/"/g, '""');
+      if (str.includes(',') || str.includes('\n') || str.includes('"')) {
+        return `"${str}"`;
+      }
+      return str;
+    };
+
+    const metaRows = [
+      ['GOKULAM FINANCE - REPAYMENT STATEMENT'],
+      ['Generated Date', new Date().toLocaleDateString('en-IN')],
+      [],
+      ['Customer Name', selectedLoan.customer_name],
+      ['Customer Code', selectedLoan.customer_code],
+      ['Mobile Number', selectedLoan.mobile],
+      ['Loan Code', selectedLoan.loan_code],
+      ['Loan Type', selectedLoan.loan_type],
+      ['Total Loan Amount', `₹${selectedLoan.loan_amount}`],
+      ['EMI Amount', `₹${selectedLoan.emi_amount}`],
+      [],
+    ];
+
+    const csvContent = "\uFEFF"
+      + metaRows.map(row => row.map(escapeCSV).join(',')).join('\n') + '\n'
+      + headers.map(escapeCSV).join(',') + '\n'
+      + rows.map(row => row.map(escapeCSV).join(',')).join('\n');
+
+    const filename = `Statement_${selectedLoan.customer_name.replace(/\s+/g, '_')}_${selectedLoan.loan_code}.csv`;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.setAttribute("download", filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   // Select loan from multiple results
   const selectLoan = (loan) => {
     setSelectedLoan(loan);
@@ -148,15 +204,25 @@ export default function CollectionPage() {
 
   return (
     <div>
-      <div className="page-header">
+      {selectedLoan && (
+        <div className="print-banner">
+          <div className="print-title">Gokulam Finance</div>
+          <p style={{ margin: '0.25rem 0 0 0', fontWeight: 600 }}>Loan Repayment Statement & Schedule</p>
+          <div className="print-date" style={{ marginTop: '0.4rem' }}>
+            Generated On: {new Date().toLocaleString('en-IN')}
+          </div>
+        </div>
+      )}
+
+      <div className="page-header no-print">
         <h1 className="page-title">Quick EMI Collection</h1>
       </div>
 
-      {successMsg && <div className="alert alert-success"><CheckCircle2 size={18} /> {successMsg}</div>}
-      {error && <div className="alert alert-danger"><AlertCircle size={18} /> {error}</div>}
+      {successMsg && <div className="alert alert-success no-print"><CheckCircle2 size={18} /> {successMsg}</div>}
+      {error && <div className="alert alert-danger no-print"><AlertCircle size={18} /> {error}</div>}
 
       {/* Search Bar */}
-      <form onSubmit={handleSearch} className="search-container card">
+      <form onSubmit={handleSearch} className="search-container card no-print">
         <div className="search-input-wrapper">
           <Search className="search-icon" size={20} />
           <input
@@ -186,6 +252,7 @@ export default function CollectionPage() {
                   <th>Loan Amount</th>
                   <th>EMI</th>
                   <th>Type</th>
+                  <th>Start Date</th>
                   <th>Action</th>
                 </tr>
               </thead>
@@ -198,6 +265,7 @@ export default function CollectionPage() {
                     <td>₹{loan.loan_amount}</td>
                     <td>₹{loan.emi_amount}</td>
                     <td><span className="badge badge-success">{loan.loan_type}</span></td>
+                    <td>{loan.start_date ? loan.start_date.split('T')[0] : '-'}</td>
                     <td>
                       <button className="btn btn-primary btn-sm" onClick={() => selectLoan(loan)}>
                         Select
@@ -273,7 +341,17 @@ export default function CollectionPage() {
 
           {/* Right panel: Installment Schedule */}
           <div className="card" style={{ margin: 0 }}>
-            <h3 className="card-title">Repayment Installment Schedule</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <h3 className="card-title" style={{ margin: 0 }}>Repayment Installment Schedule</h3>
+              <div className="no-print" style={{ display: 'flex', gap: '0.5rem' }}>
+                <button className="btn btn-secondary btn-sm" onClick={handlePrintStatement}>
+                  Print Statement
+                </button>
+                <button className="btn btn-secondary btn-sm" onClick={handleExportStatementCSV}>
+                  Export CSV
+                </button>
+              </div>
+            </div>
             <div className="table-wrapper">
               <table className="table">
                 <thead>
