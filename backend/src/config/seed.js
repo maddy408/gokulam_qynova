@@ -26,6 +26,14 @@ const seedDatabase = async () => {
         ['employee', employeePasswordHash, 'Gokulam Staff', 'employee']
       );
       employeeUserId = empResult.insertId;
+
+      // Seed 5 employee testing accounts (employee1 to employee5)
+      for (let i = 1; i <= 5; i++) {
+        await db.query(
+          'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
+          [`employee${i}`, employeePasswordHash, `Gokulam Staff ${i}`, 'employee']
+        );
+      }
       console.log('Users created successfully.');
     } else {
       // Find existing user IDs
