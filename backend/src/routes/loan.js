@@ -27,7 +27,8 @@ function getNthWeekdayOfMonth(year, month, dayOfWeek, n) {
 // Helper to generate schedule dates
 function generateScheduleDates(loanType, startDateStr, count, settings) {
   const dates = [];
-  const start = new Date(startDateStr);
+  const parts = startDateStr.split('T')[0].split('-');
+  const start = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
 
   if (loanType === 'weekly') {
     const targetDay = settings.weekly_collection_day !== undefined ? settings.weekly_collection_day : 1; // 1 = Monday
@@ -79,7 +80,12 @@ function generateScheduleDates(loanType, startDateStr, count, settings) {
     }
   }
 
-  return dates.map(d => d.toISOString().split('T')[0]);
+  return dates.map(d => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  });
 }
 
 // POST /api/loans
