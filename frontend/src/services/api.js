@@ -46,7 +46,16 @@ export const api = {
     return data;
   },
 
-  logout: () => {
+  logout: async () => {
+    try {
+      await fetch(`${API_URL}/auth/logout`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({})
+      });
+    } catch (e) {
+      console.error('Logout request failed:', e);
+    }
     localStorage.removeItem('gokulam_token');
     localStorage.removeItem('gokulam_user');
   },

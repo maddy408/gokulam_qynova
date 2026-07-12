@@ -29,8 +29,8 @@ export default function App() {
     setCurrentPage('collection'); // Redirect to home collection page on login
   };
 
-  const handleLogout = () => {
-    api.logout();
+  const handleLogout = async () => {
+    await api.logout();
     setAuthenticated(false);
     setCurrentUser(null);
   };
