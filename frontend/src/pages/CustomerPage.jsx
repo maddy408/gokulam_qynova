@@ -16,12 +16,16 @@ export default function CustomerPage() {
   // Customers list
   const [customers, setCustomers] = useState([]);
   const [listLoading, setListLoading] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+  const pageSize = 10;
 
-  const fetchCustomers = async () => {
+  const fetchCustomers = async (page = 1) => {
     setListLoading(true);
     try {
-      const data = await api.getCustomers();
-      setCustomers(data);
+      const res = await api.getCustomers({ page, limit: pageSize });
+      setCustomers(res.data || []);
+      setTotalItems(res.total || 0);
     } catch (err) {
       console.error(err);
     } finally {
@@ -30,8 +34,8 @@ export default function CustomerPage() {
   };
 
   useEffect(() => {
-    fetchCustomers();
-  }, []);
+    fetchCustomers(currentPage);
+  }, [currentPage]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -63,6 +67,7 @@ export default function CustomerPage() {
       setCheckNumbers('');
       
       // Refresh list
+      setCurrentPage(1);
       fetchCustomers();
     } catch (err) {
       setError(err.message || 'Error creating customer.');
@@ -70,6 +75,11 @@ export default function CustomerPage() {
       setLoading(false);
     }
   };
+
+  const totalPages = Math.ceil(totalItems / pageSize) || 1;
+  const startIndex = (currentPage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, totalItems);
+  const paginatedCustomers = customers;
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '1.5rem' }}>
@@ -139,15 +149,15 @@ export default function CustomerPage() {
       </div>
 
       {/* Customers List */}
-      <div className="card" style={{ margin: 0 }}>
+      <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
           <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> Registered Customers</h3>
-          <button className="btn btn-secondary btn-sm" onClick={fetchCustomers} disabled={listLoading}>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchCustomers(); }} disabled={listLoading}>
             {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'Refresh'}
           </button>
         </div>
 
-        <div className="table-wrapper" style={{ maxHeight: '550px' }}>
+        <div className="table-wrapper" style={{ flex: 1, maxHeight: '550px' }}>
           <table className="table">
             <thead>
               <tr>
@@ -158,14 +168,14 @@ export default function CustomerPage() {
               </tr>
             </thead>
             <tbody>
-              {customers.length === 0 ? (
+              {paginatedCustomers.length === 0 ? (
                 <tr>
                   <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                     No customers found. Register a customer on the left.
                   </td>
                 </tr>
               ) : (
-                customers.map(cust => (
+                paginatedCustomers.map(cust => (
                   <tr key={cust.id}>
                     <td><span className="badge badge-info">{cust.customer_code}</span></td>
                     <td><strong>{cust.name}</strong></td>
@@ -179,6 +189,40 @@ export default function CustomerPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Controls */}
+        {totalItems > pageSize && (
+          <div className="pagination-container no-print">
+            <div className="pagination-info">
+              Showing {startIndex + 1} to {endIndex} of {totalItems} entries
+            </div>
+            <div className="pagination-buttons">
+              <button
+                className="pagination-btn"
+                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                disabled={currentPage === 1}
+              >
+                Prev
+              </button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                <button
+                  key={page}
+                  className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
+                  onClick={() => setCurrentPage(page)}
+                >
+                  {page}
+                </button>
+              ))}
+              <button
+                className="pagination-btn"
+                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                disabled={currentPage === totalPages}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
       <style>{`
         @keyframes spin {

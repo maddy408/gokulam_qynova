@@ -6,35 +6,67 @@ const auth = require('../middleware/auth');
 // GET /api/reports/collected
 // Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all')
 router.get('/collected', auth, async (req, res) => {
-  const { startDate, endDate, loanType } = req.query;
+  const { startDate, endDate, loanType, page, limit } = req.query;
 
   try {
-    let query = `
+    let baseWhere = ' WHERE 1=1';
+    const params = [];
+
+    if (startDate) {
+      baseWhere += ' AND c.payment_date >= ?';
+      params.push(startDate);
+    }
+    if (endDate) {
+      baseWhere += ' AND c.payment_date <= ?';
+      params.push(endDate);
+    }
+    if (loanType && loanType !== 'all') {
+      baseWhere += ' AND l.loan_type = ?';
+      params.push(loanType);
+    }
+
+    if (page && limit) {
+      const p = parseInt(page) || 1;
+      const l = parseInt(limit) || 10;
+      const offset = (p - 1) * l;
+
+      const countQuery = `
+        SELECT COUNT(*) as total
+        FROM collections c
+        JOIN loans l ON c.loan_id = l.id
+        JOIN customers cust ON l.customer_id = cust.id
+        ${baseWhere}
+      `;
+      const [[{ total }]] = await db.query(countQuery, params);
+
+      const dataQuery = `
+        SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, u.name as collector_name
+        FROM collections c
+        JOIN loans l ON c.loan_id = l.id
+        JOIN customers cust ON l.customer_id = cust.id
+        LEFT JOIN users u ON c.created_by = u.id
+        ${baseWhere}
+        ORDER BY c.payment_date DESC, c.id DESC
+        LIMIT ? OFFSET ?
+      `;
+      const [rows] = await db.query(dataQuery, [...params, l, offset]);
+
+      return res.json({
+        data: rows,
+        total: total
+      });
+    }
+
+    const dataQuery = `
       SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, u.name as collector_name
       FROM collections c
       JOIN loans l ON c.loan_id = l.id
       JOIN customers cust ON l.customer_id = cust.id
       LEFT JOIN users u ON c.created_by = u.id
-      WHERE 1=1
+      ${baseWhere}
+      ORDER BY c.payment_date DESC, c.id DESC
     `;
-    const params = [];
-
-    if (startDate) {
-      query += ' AND c.payment_date >= ?';
-      params.push(startDate);
-    }
-    if (endDate) {
-      query += ' AND c.payment_date <= ?';
-      params.push(endDate);
-    }
-    if (loanType && loanType !== 'all') {
-      query += ' AND l.loan_type = ?';
-      params.push(loanType);
-    }
-
-    query += ' ORDER BY c.payment_date DESC, c.id DESC';
-
-    const [rows] = await db.query(query, params);
+    const [rows] = await db.query(dataQuery, params);
     res.json(rows);
   } catch (err) {
     console.error('Collected report error:', err);
@@ -45,35 +77,67 @@ router.get('/collected', auth, async (req, res) => {
 // GET /api/reports/pending
 // Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all')
 router.get('/pending', auth, async (req, res) => {
-  const { startDate, endDate, loanType } = req.query;
+  const { startDate, endDate, loanType, page, limit } = req.query;
 
   try {
-    let query = `
+    let baseWhere = ' WHERE es.status != \'paid\'';
+    const params = [];
+
+    if (startDate) {
+      baseWhere += ' AND es.due_date >= ?';
+      params.push(startDate);
+    }
+    if (endDate) {
+      baseWhere += ' AND es.due_date <= ?';
+      params.push(endDate);
+    }
+    if (loanType && loanType !== 'all') {
+      baseWhere += ' AND l.loan_type = ?';
+      params.push(loanType);
+    }
+
+    if (page && limit) {
+      const p = parseInt(page) || 1;
+      const l = parseInt(limit) || 10;
+      const offset = (p - 1) * l;
+
+      const countQuery = `
+        SELECT COUNT(*) as total
+        FROM emi_schedules es
+        JOIN loans l ON es.loan_id = l.id
+        JOIN customers cust ON l.customer_id = cust.id
+        ${baseWhere}
+      `;
+      const [[{ total }]] = await db.query(countQuery, params);
+
+      const dataQuery = `
+        SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, u.name as disbursed_by_name
+        FROM emi_schedules es
+        JOIN loans l ON es.loan_id = l.id
+        JOIN customers cust ON l.customer_id = cust.id
+        LEFT JOIN users u ON l.created_by = u.id
+        ${baseWhere}
+        ORDER BY es.due_date ASC, es.id ASC
+        LIMIT ? OFFSET ?
+      `;
+      const [rows] = await db.query(dataQuery, [...params, l, offset]);
+
+      return res.json({
+        data: rows,
+        total: total
+      });
+    }
+
+    const dataQuery = `
       SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, u.name as disbursed_by_name
       FROM emi_schedules es
       JOIN loans l ON es.loan_id = l.id
       JOIN customers cust ON l.customer_id = cust.id
       LEFT JOIN users u ON l.created_by = u.id
-      WHERE es.status != 'paid'
+      ${baseWhere}
+      ORDER BY es.due_date ASC, es.id ASC
     `;
-    const params = [];
-
-    if (startDate) {
-      query += ' AND es.due_date >= ?';
-      params.push(startDate);
-    }
-    if (endDate) {
-      query += ' AND es.due_date <= ?';
-      params.push(endDate);
-    }
-    if (loanType && loanType !== 'all') {
-      query += ' AND l.loan_type = ?';
-      params.push(loanType);
-    }
-
-    query += ' ORDER BY es.due_date ASC, es.id ASC';
-
-    const [rows] = await db.query(query, params);
+    const [rows] = await db.query(dataQuery, params);
     res.json(rows);
   } catch (err) {
     console.error('Pending report error:', err);
@@ -83,8 +147,10 @@ router.get('/pending', auth, async (req, res) => {
 
 // GET /api/reports/audit-logs
 router.get('/audit-logs', auth, async (req, res) => {
+  const { page, limit } = req.query;
+
   try {
-    const query = `
+    const unionQuery = `
       SELECT 
         'Customer Registered' as action_type,
         c.created_at as action_date,
@@ -115,11 +181,29 @@ router.get('/audit-logs', auth, async (req, res) => {
       JOIN loans l ON col.loan_id = l.id
       JOIN customers cust ON l.customer_id = cust.id
       LEFT JOIN users u ON col.created_by = u.id
-
-      ORDER BY action_date DESC
-      LIMIT 100
     `;
-    const [rows] = await db.query(query);
+
+    if (page && limit) {
+      const p = parseInt(page) || 1;
+      const l = parseInt(limit) || 10;
+      const offset = (p - 1) * l;
+
+      // Count query
+      const countQuery = `SELECT COUNT(*) as total FROM (${unionQuery}) as combined`;
+      const [[{ total }]] = await db.query(countQuery);
+
+      // Data query
+      const dataQuery = `${unionQuery} ORDER BY action_date DESC LIMIT ? OFFSET ?`;
+      const [rows] = await db.query(dataQuery, [l, offset]);
+
+      return res.json({
+        data: rows,
+        total: total
+      });
+    }
+
+    const dataQuery = `${unionQuery} ORDER BY action_date DESC LIMIT 100`;
+    const [rows] = await db.query(dataQuery);
     res.json(rows);
   } catch (err) {
     console.error('Audit logs query error:', err);

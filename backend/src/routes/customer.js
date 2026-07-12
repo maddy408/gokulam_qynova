@@ -42,10 +42,27 @@ router.post('/', auth, async (req, res) => {
 
 // GET /api/customers
 router.get('/', auth, async (req, res) => {
+  const { page, limit } = req.query;
+
   try {
+    if (page && limit) {
+      const p = parseInt(page) || 1;
+      const l = parseInt(limit) || 10;
+      const offset = (p - 1) * l;
+
+      const [[{ total }]] = await db.query('SELECT COUNT(*) as total FROM customers');
+      const [rows] = await db.query('SELECT * FROM customers ORDER BY name ASC LIMIT ? OFFSET ?', [l, offset]);
+
+      return res.json({
+        data: rows,
+        total: total
+      });
+    }
+
     const [rows] = await db.query('SELECT * FROM customers ORDER BY name ASC');
     res.json(rows);
   } catch (err) {
+    console.error('Fetch customers error:', err);
     res.status(500).json({ error: 'Database error' });
   }
 });

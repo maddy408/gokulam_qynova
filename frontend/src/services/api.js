@@ -87,8 +87,13 @@ export const api = {
   },
 
   // Customers
-  getCustomers: async () => {
-    const res = await fetch(`${API_URL}/customers`, {
+  getCustomers: async (filters = {}) => {
+    const params = new URLSearchParams();
+    if (filters.page) params.append('page', filters.page);
+    if (filters.limit) params.append('limit', filters.limit);
+    const queryString = params.toString();
+    const url = queryString ? `${API_URL}/customers?${queryString}` : `${API_URL}/customers`;
+    const res = await fetch(url, {
       headers: getHeaders()
     });
     return handleResponse(res);
@@ -155,8 +160,13 @@ export const api = {
     return handleResponse(res);
   },
 
-  getAuditLogs: async () => {
-    const res = await fetch(`${API_URL}/reports/audit-logs`, {
+  getAuditLogs: async (filters = {}) => {
+    const params = new URLSearchParams();
+    if (filters.page) params.append('page', filters.page);
+    if (filters.limit) params.append('limit', filters.limit);
+    const queryString = params.toString();
+    const url = queryString ? `${API_URL}/reports/audit-logs?${queryString}` : `${API_URL}/reports/audit-logs`;
+    const res = await fetch(url, {
       headers: getHeaders()
     });
     return handleResponse(res);
