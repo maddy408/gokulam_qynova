@@ -153,5 +153,12 @@ export const api = {
       headers: getHeaders()
     });
     return handleResponse(res);
+  },
+
+  getAuditLogs: async () => {
+    const res = await fetch(`${API_URL}/reports/audit-logs`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
   }
 };

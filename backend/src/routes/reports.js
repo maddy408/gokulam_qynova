@@ -49,10 +49,11 @@ router.get('/pending', auth, async (req, res) => {
 
   try {
     let query = `
-      SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile
+      SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, u.name as disbursed_by_name
       FROM emi_schedules es
       JOIN loans l ON es.loan_id = l.id
       JOIN customers cust ON l.customer_id = cust.id
+      LEFT JOIN users u ON l.created_by = u.id
       WHERE es.status != 'paid'
     `;
     const params = [];
@@ -76,6 +77,52 @@ router.get('/pending', auth, async (req, res) => {
     res.json(rows);
   } catch (err) {
     console.error('Pending report error:', err);
+    res.status(500).json({ error: 'Database error' });
+  }
+});
+
+// GET /api/reports/audit-logs
+router.get('/audit-logs', auth, async (req, res) => {
+  try {
+    const query = `
+      SELECT 
+        'Customer Registered' as action_type,
+        c.created_at as action_date,
+        IFNULL(u.name, 'System') as staff_name,
+        CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')') as details
+      FROM customers c
+      LEFT JOIN users u ON c.created_by = u.id
+
+      UNION ALL
+
+      SELECT 
+        'Loan Disbursed' as action_type,
+        l.created_at as action_date,
+        IFNULL(u.name, 'System') as staff_name,
+        CONCAT('Disbursed loan ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name) as details
+      FROM loans l
+      JOIN customers cust ON l.customer_id = cust.id
+      LEFT JOIN users u ON l.created_by = u.id
+
+      UNION ALL
+
+      SELECT 
+        'Payment Collected' as action_type,
+        col.created_at as action_date,
+        IFNULL(u.name, 'System') as staff_name,
+        CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code) as details
+      FROM collections col
+      JOIN loans l ON col.loan_id = l.id
+      JOIN customers cust ON l.customer_id = cust.id
+      LEFT JOIN users u ON col.created_by = u.id
+
+      ORDER BY action_date DESC
+      LIMIT 100
+    `;
+    const [rows] = await db.query(query);
+    res.json(rows);
+  } catch (err) {
+    console.error('Audit logs query error:', err);
     res.status(500).json({ error: 'Database error' });
   }
 });

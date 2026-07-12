@@ -151,9 +151,10 @@ router.get('/search', auth, async (req, res) => {
   try {
     const queryStr = `%${q}%`;
     const [loans] = await db.query(
-      `SELECT l.*, c.name as customer_name, c.customer_code, c.mobile
+      `SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, u.name as disbursed_by_name
        FROM loans l 
        JOIN customers c ON l.customer_id = c.id
+       LEFT JOIN users u ON l.created_by = u.id
        WHERE l.loan_code LIKE ? OR c.customer_code LIKE ? OR c.name LIKE ? OR c.mobile LIKE ?
        ORDER BY l.id DESC`,
       [queryStr, queryStr, queryStr, queryStr]

@@ -13,6 +13,7 @@ export default function ReportsPage() {
   // Data states
   const [collectedData, setCollectedData] = useState([]);
   const [pendingData, setPendingData] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -30,9 +31,12 @@ export default function ReportsPage() {
       if (activeTab === 'collected') {
         const data = await api.getCollectedReport(filters);
         setCollectedData(data);
-      } else {
+      } else if (activeTab === 'pending') {
         const data = await api.getPendingReport(filters);
         setPendingData(data);
+      } else {
+        const data = await api.getAuditLogs();
+        setAuditLogs(data);
       }
     } catch (err) {
       setError(err.message || 'Error fetching report.');
@@ -79,8 +83,8 @@ export default function ReportsPage() {
         c.remarks || ''
       ]);
       filename = `Collected_List_${new Date().toISOString().split('T')[0]}.csv`;
-    } else {
-      headers = ['Due Date', 'Cust Name', 'Cust Code', 'Mobile', 'Loan Code', 'Loan Type', 'EMI Due (₹)', 'Paid (₹)', 'Outstanding (₹)', 'Inst No'];
+    } else if (activeTab === 'pending') {
+      headers = ['Due Date', 'Cust Name', 'Cust Code', 'Mobile', 'Loan Code', 'Loan Type', 'EMI Due (₹)', 'Paid (₹)', 'Outstanding (₹)', 'Inst No', 'Disbursed By'];
       rows = pendingData.map(p => [
         p.due_date.split('T')[0],
         p.customer_name,
@@ -91,9 +95,19 @@ export default function ReportsPage() {
         p.amount_due,
         p.amount_paid,
         parseFloat(p.amount_due) - parseFloat(p.amount_paid),
-        `#${p.installment_number}`
+        `#${p.installment_number}`,
+        p.disbursed_by_name || 'Staff'
       ]);
       filename = `Pending_Due_List_${new Date().toISOString().split('T')[0]}.csv`;
+    } else {
+      headers = ['Action Type', 'Date/Time', 'User (Staff)', 'Details'];
+      rows = auditLogs.map(l => [
+        l.action_type,
+        new Date(l.action_date).toLocaleString('en-IN'),
+        l.staff_name,
+        l.details
+      ]);
+      filename = `Audit_Logs_${new Date().toISOString().split('T')[0]}.csv`;
     }
 
     const csvContent = "data:text/csv;charset=utf-8,\uFEFF" // Include UTF-8 BOM
@@ -151,50 +165,58 @@ export default function ReportsPage() {
         >
           Pending List
         </button>
+        <button
+          className={`tab ${activeTab === 'logs' ? 'active' : ''}`}
+          onClick={() => setActiveTab('logs')}
+        >
+          Audit Logs
+        </button>
       </div>
 
       {/* Filter toolbar */}
-      <div className="card report-toolbar no-print">
-        <div className="filters-wrapper">
-          <div className="filter-group">
-            <span className="filter-label"><Calendar size={16} /> From:</span>
-            <input
-              type="date"
-              className="form-control"
-              style={{ padding: '0.4rem 0.65rem' }}
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
+      {activeTab !== 'logs' && (
+        <div className="card report-toolbar no-print">
+          <div className="filters-wrapper">
+            <div className="filter-group">
+              <span className="filter-label"><Calendar size={16} /> From:</span>
+              <input
+                type="date"
+                className="form-control"
+                style={{ padding: '0.4rem 0.65rem' }}
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+              />
+            </div>
+            <div className="filter-group">
+              <span className="filter-label"><Calendar size={16} /> To:</span>
+              <input
+                type="date"
+                className="form-control"
+                style={{ padding: '0.4rem 0.65rem' }}
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+              />
+            </div>
+            <div className="filter-group">
+              <span className="filter-label"><Filter size={16} /> Type:</span>
+              <select
+                className="form-control"
+                style={{ padding: '0.4rem 0.65rem' }}
+                value={loanType}
+                onChange={(e) => setLoanType(e.target.value)}
+              >
+                <option value="all">All Chits</option>
+                <option value="weekly">Weekly Chit</option>
+                <option value="monthly">Monthly Chit</option>
+              </select>
+            </div>
           </div>
-          <div className="filter-group">
-            <span className="filter-label"><Calendar size={16} /> To:</span>
-            <input
-              type="date"
-              className="form-control"
-              style={{ padding: '0.4rem 0.65rem' }}
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-            />
-          </div>
-          <div className="filter-group">
-            <span className="filter-label"><Filter size={16} /> Type:</span>
-            <select
-              className="form-control"
-              style={{ padding: '0.4rem 0.65rem' }}
-              value={loanType}
-              onChange={(e) => setLoanType(e.target.value)}
-            >
-              <option value="all">All Chits</option>
-              <option value="weekly">Weekly Chit</option>
-              <option value="monthly">Monthly Chit</option>
-            </select>
-          </div>
-        </div>
 
-        <button className="btn btn-secondary btn-sm" onClick={fetchReportData} disabled={loading}>
-          {loading ? <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> : 'Apply Filters'}
-        </button>
-      </div>
+          <button className="btn btn-secondary btn-sm" onClick={fetchReportData} disabled={loading}>
+            {loading ? <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> : 'Apply Filters'}
+          </button>
+        </div>
+      )}
 
       {error && <div className="alert alert-danger no-print">{error}</div>}
 
@@ -260,7 +282,7 @@ export default function ReportsPage() {
             </table>
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'pending' ? (
         <div className="card" style={{ margin: 0, padding: '1rem' }}>
           <h3 className="card-title print-only">Outstanding / Pending Dues Ledger</h3>
           <div className="table-wrapper">
@@ -276,12 +298,13 @@ export default function ReportsPage() {
                   <th>EMI Paid (₹)</th>
                   <th>Outstanding (₹)</th>
                   <th>Inst No.</th>
+                  <th className="no-print">Disbursed By</th>
                 </tr>
               </thead>
               <tbody>
                 {pendingData.length === 0 ? (
                   <tr>
-                    <td colSpan="9" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                    <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                       No pending due records found for matching filters.
                     </td>
                   </tr>
@@ -299,9 +322,50 @@ export default function ReportsPage() {
                         <td>₹{p.amount_paid}</td>
                         <td style={{ color: 'var(--danger)', fontWeight: 700 }}>₹{outstanding}</td>
                         <td><span className="badge badge-warning">#{p.installment_number}</span></td>
+                        <td className="no-print">{p.disbursed_by_name || 'Staff'}</td>
                       </tr>
                     );
                   })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="card" style={{ margin: 0, padding: '1rem' }}>
+          <h3 className="card-title print-only">Audit Logs / History</h3>
+          <div className="table-wrapper">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Date & Time</th>
+                  <th>Action Type</th>
+                  <th>Performed By (Staff)</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                      No audit logs found.
+                    </td>
+                  </tr>
+                ) : (
+                  auditLogs.map((log, index) => (
+                    <tr key={index}>
+                      <td>{new Date(log.action_date).toLocaleString('en-IN')}</td>
+                      <td>
+                        <span className={`badge badge-${
+                          log.action_type.includes('Register') ? 'info' : (log.action_type.includes('Disbursed') ? 'warning' : 'success')
+                        }`}>
+                          {log.action_type}
+                        </span>
+                      </td>
+                      <td><strong>{log.staff_name}</strong></td>
+                      <td>{log.details}</td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>

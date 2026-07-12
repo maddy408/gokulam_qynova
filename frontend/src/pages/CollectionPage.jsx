@@ -263,6 +263,12 @@ export default function CollectionPage() {
                 </span>
               </div>
             </div>
+            {selectedLoan.disbursed_by_name && (
+              <div className="customer-detail-row">
+                <div className="detail-label">DISBURSED BY (CREATED BY)</div>
+                <div className="detail-value" style={{ fontWeight: 600 }}>{selectedLoan.disbursed_by_name}</div>
+              </div>
+            )}
           </div>
 
           {/* Right panel: Installment Schedule */}
