@@ -1,6 +1,4 @@
-const API_URL = window.location.hostname.includes('qynova.in') 
-  ? 'https://qynova.in/api-gokulam-fincance/api' 
-  : 'http://localhost:5000/api';
+const API_URL = 'https://qynova.in/api-gokulam-fincance/api';
 
 const getHeaders = () => {
   const token = localStorage.getItem('gokulam_token');

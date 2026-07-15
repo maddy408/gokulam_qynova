@@ -120,7 +120,9 @@ DB_NAME=hustle_822_gokulamfinance
         // 5. Ensure Apache configuration is loaded and permissions are correct
         console.log('--- Running Post-Deployment Checks ---');
         // Stop any background node instances on port 5001 if they are running
-        await runCommand(conn, 'pkill -f "node app.js.*api-gokulam-fincance" || true');
+        await runCommand(conn, 'fuser -k 5001/tcp || true');
+        // Explicitly start the new node app.js adapter bridge in the background
+        await runCommand(conn, `cd ${BACKEND_REMOTE_DIR} && nohup node app.js > node_server.log 2>&1 & disown`);
         
         console.log('Deployment Completed Successfully!');
 

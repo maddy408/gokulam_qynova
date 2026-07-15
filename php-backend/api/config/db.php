@@ -1,6 +1,6 @@
 <?php
 // Load .env file if it exists to read environment variables (matching Node's dotenv)
-$envPath = dirname(dirname(__DIR__)) . '/.env';
+$envPath = dirname(__DIR__) . '/.env';
 if (file_exists($envPath)) {
     $lines = file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     foreach ($lines as $line) {
