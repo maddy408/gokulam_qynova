@@ -1,6 +1,14 @@
 <?php
 require_once __DIR__ . '/db.php';
 
+function logProgress($message) {
+    if (php_sapi_name() === 'cli') {
+        echo $message . "\n";
+    } else {
+        error_log($message);
+    }
+}
+
 function ensureIndex($pdo, $tableName, $indexName, $columnName) {
     try {
         $stmt = $pdo->prepare("
@@ -13,18 +21,18 @@ function ensureIndex($pdo, $tableName, $indexName, $columnName) {
         $row = $stmt->fetch();
 
         if (!$row) {
-            echo "Creating index {$indexName} on {$tableName}({$columnName})...\n";
+            logProgress("Creating index {$indexName} on {$tableName}({$columnName})...");
             $pdo->exec("CREATE INDEX {$indexName} ON {$tableName} ({$columnName})");
         }
     } catch (PDOException $e) {
-        echo "Failed to ensure index {$indexName}: " . $e->getMessage() . "\n";
+        logProgress("Failed to ensure index {$indexName}: " . $e->getMessage());
     }
 }
 
 function initDatabase() {
     $pdo = getDbConnection();
     try {
-        echo "Initializing MySQL Database schema...\n";
+        logProgress("Initializing MySQL Database schema...");
 
         // Read schema.sql from current directory
         $schemaPath = dirname(__DIR__) . '/schema.sql';
@@ -48,7 +56,7 @@ function initDatabase() {
         try {
             $pdo->query("SELECT last_token FROM users LIMIT 1");
         } catch (PDOException $e) {
-            echo "Adding last_token column to users table...\n";
+            logProgress("Adding last_token column to users table...");
             $pdo->exec("ALTER TABLE users ADD COLUMN last_token VARCHAR(500) NULL");
         }
 
@@ -56,7 +64,7 @@ function initDatabase() {
         try {
             $pdo->query("SELECT disbursed_amount FROM loans LIMIT 1");
         } catch (PDOException $e) {
-            echo "Adding disbursed_amount and disbursed_date columns to loans table...\n";
+            logProgress("Adding disbursed_amount and disbursed_date columns to loans table...");
             $pdo->exec("ALTER TABLE loans ADD COLUMN disbursed_amount DECIMAL(15, 2) NULL, ADD COLUMN disbursed_date DATE NULL");
         }
 
@@ -64,7 +72,7 @@ function initDatabase() {
         try {
             $pdo->query("SELECT customer_type FROM customers LIMIT 1");
         } catch (PDOException $e) {
-            echo "Adding customer_type column to customers table...\n";
+            logProgress("Adding customer_type column to customers table...");
             $pdo->exec("ALTER TABLE customers ADD COLUMN customer_type ENUM('default', 'special') DEFAULT 'default'");
         }
 
@@ -74,13 +82,13 @@ function initDatabase() {
             try {
                 $pdo->query("SELECT is_deleted FROM {$table} LIMIT 1");
             } catch (PDOException $e) {
-                echo "Adding is_deleted column to {$table} table...\n";
+                logProgress("Adding is_deleted column to {$table} table...");
                 $pdo->exec("ALTER TABLE {$table} ADD COLUMN is_deleted TINYINT(1) DEFAULT 0");
             }
         }
 
         // Seeding database
-        echo "Seeding database...\n";
+        logProgress("Seeding database...");
 
         // Seed Users
         $stmt = $pdo->query("SELECT COUNT(*) FROM users");
@@ -89,7 +97,7 @@ function initDatabase() {
         $employeeUserId = null;
 
         if ($userCount == 0) {
-            echo "Creating default users...\n";
+            logProgress("Creating default users...");
             $adminHash = password_hash('admin123', PASSWORD_BCRYPT);
             $empHash = password_hash('employee123', PASSWORD_BCRYPT);
 
@@ -105,7 +113,7 @@ function initDatabase() {
             for ($i = 1; $i <= 5; $i++) {
                 $stmt->execute(["employee{$i}", $empHash, "Gokulam Staff {$i}", 'employee']);
             }
-            echo "Users created successfully.\n";
+            logProgress("Users created successfully.");
         } else {
             $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ?");
             $stmt->execute(['admin']);
@@ -124,20 +132,20 @@ function initDatabase() {
         // Seed Loan Settings
         $stmt = $pdo->query("SELECT COUNT(*) FROM loan_settings");
         if ($stmt->fetchColumn() == 0) {
-            echo "Creating default loan settings...\n";
+            logProgress("Creating default loan settings...");
             $stmt = $pdo->prepare("
                 INSERT INTO loan_settings 
                 (weekly_collection_day, monthly_collection_type, monthly_collection_day_week_number, monthly_collection_day_of_week, monthly_collection_date_number, updated_by) 
                 VALUES (?, ?, ?, ?, ?, ?)
             ");
             $stmt->execute([1, 'day_of_week', 4, 1, 4, $adminUserId]);
-            echo "Loan settings created successfully.\n";
+            logProgress("Loan settings created successfully.");
         }
 
         // Seed Customers (10 entries)
         $stmt = $pdo->query("SELECT COUNT(*) FROM customers");
         if ($stmt->fetchColumn() == 0) {
-            echo "Creating 10 sample customers...\n";
+            logProgress("Creating 10 sample customers...");
             $customersData = [
                 ['GFCUST0001', 'Ramesh Kumar', '9876543210', '12, Anna Nagar, Chennai', 'CHQ10023, CHQ10024'],
                 ['GFCUST0002', 'Suresh Babu', '9876543211', '45, Gandhipuram, Coimbatore', 'CHQ20091'],
@@ -155,10 +163,10 @@ function initDatabase() {
             foreach ($customersData as $cust) {
                 $stmt->execute([$cust[0], $cust[1], $cust[2], $cust[3], $cust[4], $adminUserId]);
             }
-            echo "Customers created successfully.\n";
+            logProgress("Customers created successfully.");
 
             // Seed active loans and EMI schedules
-            echo "Creating sample loans and schedules...\n";
+            logProgress("Creating sample loans and schedules...");
             $custIds = $pdo->query("SELECT id FROM customers ORDER BY id LIMIT 4")->fetchAll(PDO::FETCH_COLUMN);
             $startDates = ['2026-06-01', '2026-06-15', '2026-05-01', '2026-05-15'];
 
@@ -193,10 +201,10 @@ function initDatabase() {
                     ]);
                 }
             }
-            echo "Loans and schedules seeded.\n";
+            logProgress("Loans and schedules seeded.");
 
             // Seed collections
-            echo "Seeding collection transactions...\n";
+            logProgress("Seeding collection transactions...");
             $schedules = $pdo->query("
                 SELECT es.id, es.loan_id, es.amount_due, l.loan_type 
                 FROM emi_schedules es 
@@ -239,13 +247,13 @@ function initDatabase() {
                     $updScheduleStmt->execute([20000.00, 'paid', '2026-05-25', $row['id']]);
                 }
             }
-            echo "Collection transactions seeded.\n";
+            logProgress("Collection transactions seeded.");
         } else {
-            echo "Customers already exist. Skipping seed data.\n";
+            logProgress("Customers already exist. Skipping seed data.");
         }
 
         // Verify and generate Performance Indexes
-        echo "Verifying performance indexes...\n";
+        logProgress("Verifying performance indexes...");
         ensureIndex($pdo, 'customers', 'idx_cust_deleted', 'is_deleted');
         ensureIndex($pdo, 'customers', 'idx_cust_type', 'customer_type');
         ensureIndex($pdo, 'customers', 'idx_cust_name', 'name');
@@ -260,9 +268,9 @@ function initDatabase() {
 
         ensureIndex($pdo, 'collections', 'idx_coll_deleted', 'is_deleted');
 
-        echo "Database tables verified/created successfully.\n";
+        logProgress("Database tables verified/created successfully.");
     } catch (Exception $e) {
-        echo "Critical database initialization error: " . $e->getMessage() . "\n";
+        logProgress("Critical database initialization error: " . $e->getMessage());
     }
 }
 
