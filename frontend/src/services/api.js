@@ -115,7 +115,44 @@ export const api = {
     return handleResponse(res);
   },
 
+  updateCustomer: async (id, customer) => {
+    const res = await fetch(`${API_URL}/customers/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(customer)
+    });
+    return handleResponse(res);
+  },
+
+  deleteCustomer: async (id, cascade) => {
+    const res = await fetch(`${API_URL}/customers/${id}?cascade=${cascade}`, {
+      method: 'DELETE',
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   // Loans
+  getLoans: async (filters = {}) => {
+    const params = new URLSearchParams();
+    if (filters.page) params.append('page', filters.page);
+    if (filters.limit) params.append('limit', filters.limit);
+    if (filters.customer_type) params.append('customer_type', filters.customer_type);
+    const queryString = params.toString();
+    const url = queryString ? `${API_URL}/loans?${queryString}` : `${API_URL}/loans`;
+    const res = await fetch(url, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
+  getLoanById: async (id) => {
+    const res = await fetch(`${API_URL}/loans/${id}`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   createLoan: async (loan) => {
     const res = await fetch(`${API_URL}/loans`, {
       method: 'POST',
@@ -125,8 +162,20 @@ export const api = {
     return handleResponse(res);
   },
 
-  searchLoans: async (query) => {
-    const res = await fetch(`${API_URL}/loans/search?q=${encodeURIComponent(query)}`, {
+  deleteLoan: async (id) => {
+    const res = await fetch(`${API_URL}/loans/${id}`, {
+      method: 'DELETE',
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
+  searchLoans: async (query, customerType) => {
+    const params = new URLSearchParams({ q: query });
+    if (customerType) {
+      params.append('customer_type', customerType);
+    }
+    const res = await fetch(`${API_URL}/loans/search?${params.toString()}`, {
       headers: getHeaders()
     });
     return handleResponse(res);
@@ -175,6 +224,40 @@ export const api = {
     const url = queryString ? `${API_URL}/reports/audit-logs?${queryString}` : `${API_URL}/reports/audit-logs`;
     const res = await fetch(url, {
       headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
+  // Chit Disbursement Settings & Execution
+  getDisbursementRules: async () => {
+    const res = await fetch(`${API_URL}/settings/disbursement`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
+  saveDisbursementRule: async (rule) => {
+    const res = await fetch(`${API_URL}/settings/disbursement`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(rule)
+    });
+    return handleResponse(res);
+  },
+
+  deleteDisbursementRule: async (id) => {
+    const res = await fetch(`${API_URL}/settings/disbursement/${id}`, {
+      method: 'DELETE',
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
+  disburseLoan: async (loanId, payload) => {
+    const res = await fetch(`${API_URL}/loans/${loanId}/disburse`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload)
     });
     return handleResponse(res);
   }

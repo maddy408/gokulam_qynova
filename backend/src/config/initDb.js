@@ -3,6 +3,25 @@ const path = require('path');
 const db = require('./db');
 const seedDatabase = require('./seed');
 
+const ensureIndex = async (dbPool, tableName, indexName, columnName) => {
+  try {
+    const [rows] = await dbPool.query(
+      `SELECT INDEX_NAME 
+       FROM INFORMATION_SCHEMA.STATISTICS 
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? 
+       LIMIT 1`,
+      [tableName, indexName]
+    );
+
+    if (rows.length === 0) {
+      console.log(`Creating index ${indexName} on ${tableName}(${columnName})...`);
+      await dbPool.query(`CREATE INDEX ${indexName} ON ${tableName} (${columnName})`);
+    }
+  } catch (e) {
+    console.error(`Failed to ensure index ${indexName}:`, e.message);
+  }
+};
+
 const initDatabase = async () => {
   try {
     console.log('Initializing MySQL Database schema...');
@@ -36,6 +55,49 @@ const initDatabase = async () => {
       console.log('Adding last_token column to users table...');
       await db.query('ALTER TABLE users ADD COLUMN last_token VARCHAR(500) NULL');
     }
+
+    // Dynamically alter loans table to add disbursed_amount and disbursed_date if they don't exist
+    try {
+      await db.query('SELECT disbursed_amount FROM loans LIMIT 1');
+    } catch (e) {
+      console.log('Adding disbursed_amount and disbursed_date columns to loans table...');
+      await db.query('ALTER TABLE loans ADD COLUMN disbursed_amount DECIMAL(15, 2) NULL, ADD COLUMN disbursed_date DATE NULL');
+    }
+
+    // Dynamically alter customers table to add customer_type if it doesn't exist
+    try {
+      await db.query('SELECT customer_type FROM customers LIMIT 1');
+    } catch (e) {
+      console.log('Adding customer_type column to customers table...');
+      await db.query("ALTER TABLE customers ADD COLUMN customer_type ENUM('default', 'special') DEFAULT 'default'");
+    }
+
+    // Dynamically alter tables to add is_deleted if they don't exist
+    const tablesToAlter = ['customers', 'loans', 'collections', 'emi_schedules'];
+    for (const table of tablesToAlter) {
+      try {
+        await db.query(`SELECT is_deleted FROM ${table} LIMIT 1`);
+      } catch (e) {
+        console.log(`Adding is_deleted column to ${table} table...`);
+        await db.query(`ALTER TABLE ${table} ADD COLUMN is_deleted TINYINT(1) DEFAULT 0`);
+      }
+    }
+
+    // Ensure database performance indexes
+    console.log('Verifying performance indexes...');
+    await ensureIndex(db, 'customers', 'idx_cust_deleted', 'is_deleted');
+    await ensureIndex(db, 'customers', 'idx_cust_type', 'customer_type');
+    await ensureIndex(db, 'customers', 'idx_cust_name', 'name');
+    await ensureIndex(db, 'customers', 'idx_cust_mobile', 'mobile');
+
+    await ensureIndex(db, 'loans', 'idx_loans_deleted', 'is_deleted');
+    await ensureIndex(db, 'loans', 'idx_loans_type', 'loan_type');
+    await ensureIndex(db, 'loans', 'idx_loans_status', 'status');
+
+    await ensureIndex(db, 'emi_schedules', 'idx_emi_deleted', 'is_deleted');
+    await ensureIndex(db, 'emi_schedules', 'idx_emi_status', 'status');
+
+    await ensureIndex(db, 'collections', 'idx_coll_deleted', 'is_deleted');
     
     console.log('Database tables verified/created successfully.');
     

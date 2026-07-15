@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS customers (
     mobile VARCHAR(20) NOT NULL,
     address TEXT,
     check_numbers TEXT,
+    customer_type ENUM('default', 'special') DEFAULT 'default',
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -50,6 +51,8 @@ CREATE TABLE IF NOT EXISTS loans (
     no_of_count INT NOT NULL,
     start_date DATE NOT NULL,
     status ENUM('active', 'completed', 'foreclosed') DEFAULT 'active',
+    disbursed_amount DECIMAL(15, 2) DEFAULT NULL,
+    disbursed_date DATE DEFAULT NULL,
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -97,4 +100,25 @@ CREATE TABLE IF NOT EXISTS collections (
     FOREIGN KEY (emi_schedule_id) REFERENCES emi_schedules(id),
     FOREIGN KEY (created_by) REFERENCES users(id),
     FOREIGN KEY (updated_by) REFERENCES users(id)
+);
+
+-- 7. Disbursement Settings Table
+CREATE TABLE IF NOT EXISTS disbursement_settings (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    loan_type ENUM('weekly', 'monthly') NOT NULL,
+    min_count INT NOT NULL,
+    disburse_amount DECIMAL(15, 2) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_type_count (loan_type, min_count)
+);
+
+-- 8. Audit Logs Table
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    action_type VARCHAR(100) NOT NULL,
+    action_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    user_id INT NULL,
+    details TEXT,
+    FOREIGN KEY (user_id) REFERENCES users(id)
 );

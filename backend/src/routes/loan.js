@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
 const auth = require('../middleware/auth');
+const { logActivity } = require('../utils/audit');
 
 // Helper to get N-th occurrence of a weekday in a month
 function getNthWeekdayOfMonth(year, month, dayOfWeek, n) {
@@ -88,6 +89,66 @@ function generateScheduleDates(loanType, startDateStr, count, settings) {
   });
 }
 
+// GET /api/loans
+router.get('/', auth, async (req, res) => {
+  const { page, limit, customer_type } = req.query;
+  const filterType = customer_type; // 'default', 'special', or undefined/all
+  
+  try {
+    let disbursedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
+    let disbursedAmountQuery = 'SELECT IFNULL(SUM(l.disbursed_amount), 0) as amount FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
+    let pendingCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
+    let countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
+    let listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
+    
+    const queryParams = [];
+    if (filterType) {
+      disbursedCountQuery += ' AND c.customer_type = ?';
+      disbursedAmountQuery += ' AND c.customer_type = ?';
+      pendingCountQuery += ' AND c.customer_type = ?';
+      countQuery += ' AND c.customer_type = ?';
+      listQuery += ' AND c.customer_type = ?';
+      queryParams.push(filterType);
+    }
+    
+    const [[{ count: disbursedCount }]] = await db.query(disbursedCountQuery, queryParams);
+    const [[{ amount: disbursedAmount }]] = await db.query(disbursedAmountQuery, queryParams);
+    const [[{ count: pendingCount }]] = await db.query(pendingCountQuery, queryParams);
+
+    let loans;
+    let total = 0;
+    if (page && limit) {
+      const p = parseInt(page) || 1;
+      const l = parseInt(limit) || 10;
+      const offset = (p - 1) * l;
+
+      const [[{ total: totalLoans }]] = await db.query(countQuery, queryParams);
+      total = totalLoans;
+
+      const paginatedQuery = `${listQuery} ORDER BY l.id DESC LIMIT ? OFFSET ?`;
+      const paginatedParams = [...queryParams, l, offset];
+      [loans] = await db.query(paginatedQuery, paginatedParams);
+    } else {
+      const fullQuery = `${listQuery} ORDER BY l.id DESC`;
+      [loans] = await db.query(fullQuery, queryParams);
+      total = loans.length;
+    }
+
+    res.json({
+      loans,
+      total,
+      stats: {
+        disbursedCount,
+        disbursedAmount: parseFloat(disbursedAmount),
+        pendingCount
+      }
+    });
+  } catch (err) {
+    console.error('Fetch loans error:', err);
+    res.status(500).json({ error: 'Database error' });
+  }
+});
+
 // POST /api/loans
 router.post('/', auth, async (req, res) => {
   const { customer_id, loan_code, loan_amount, emi_amount, loan_type, no_of_count, start_date } = req.body;
@@ -103,9 +164,46 @@ router.post('/', auth, async (req, res) => {
     // 1. Generate/verify loan code
     let finalLoanCode = loan_code;
     if (!finalLoanCode || finalLoanCode.trim() === '') {
-      const [lastLoan] = await conn.query('SELECT id FROM loans ORDER BY id DESC LIMIT 1');
-      const nextId = lastLoan.length > 0 ? lastLoan[0].id + 1 : 1;
-      finalLoanCode = `GF-LN-${String(nextId).padStart(4, '0')}`;
+      const prefix = loan_type === 'weekly' ? 'W' : 'M';
+      let nextId = 1;
+      
+      // Find the last auto-generated code for this loan type to determine the next ID
+      const [lastLoanOfType] = await conn.query(
+        'SELECT loan_code FROM loans WHERE loan_type = ? AND loan_code LIKE ? ORDER BY id DESC LIMIT 1',
+        [loan_type, `${prefix}%`]
+      );
+      
+      if (lastLoanOfType.length > 0) {
+        const lastCode = lastLoanOfType[0].loan_code;
+        const numericPart = parseInt(lastCode.replace(prefix, ''), 10);
+        if (!isNaN(numericPart)) {
+          nextId = numericPart + 1;
+        }
+      } else {
+        // Fallback to total chits count + 1 if no existing type codes
+        const [lastLoan] = await conn.query('SELECT id FROM loans ORDER BY id DESC LIMIT 1');
+        nextId = lastLoan.length > 0 ? lastLoan[0].id + 1 : 1;
+      }
+      
+      // Ensure generated code is unique
+      let attempts = 0;
+      do {
+        finalLoanCode = `${prefix}${String(nextId).padStart(4, '0')}`;
+        const [dup] = await conn.query('SELECT id FROM loans WHERE loan_code = ?', [finalLoanCode]);
+        if (dup.length === 0) {
+          break;
+        }
+        nextId++;
+        attempts++;
+      } while (attempts < 100);
+      
+    } else {
+      // User entered a custom code. Verify its uniqueness.
+      const [dup] = await conn.query('SELECT id FROM loans WHERE loan_code = ?', [finalLoanCode]);
+      if (dup.length > 0) {
+        await conn.rollback();
+        return res.status(400).json({ error: `Loan code "${finalLoanCode}" is already in use. Please enter a unique code.` });
+      }
     }
 
     // 2. Insert Loan
@@ -136,6 +234,16 @@ router.post('/', auth, async (req, res) => {
       );
     }
 
+    // Write to audit log
+    const [custRows] = await conn.query('SELECT name FROM customers WHERE id = ?', [customer_id]);
+    const customerName = custRows.length > 0 ? custRows[0].name : 'Unknown';
+    await logActivity(
+      conn,
+      req.userId,
+      'Loan Agreement Created',
+      `Created loan agreement ${finalLoanCode} of ₹${loan_amount} for ${customerName}`
+    );
+
     await conn.commit();
     res.json({ message: 'Loan and schedules created successfully', loan_id: loanId, loan_code: finalLoanCode });
   } catch (err) {
@@ -149,27 +257,36 @@ router.post('/', auth, async (req, res) => {
 
 // GET /api/loans/search?q=XYZ
 router.get('/search', auth, async (req, res) => {
-  const { q } = req.query;
+  const { q, customer_type } = req.query;
   if (!q) {
     return res.json([]);
   }
 
   try {
     const queryStr = `%${q}%`;
-    const [loans] = await db.query(
-      `SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, u.name as disbursed_by_name
-       FROM loans l 
-       JOIN customers c ON l.customer_id = c.id
-       LEFT JOIN users u ON l.created_by = u.id
-       WHERE l.loan_code LIKE ? OR c.customer_code LIKE ? OR c.name LIKE ? OR c.mobile LIKE ?
-       ORDER BY l.id DESC`,
-      [queryStr, queryStr, queryStr, queryStr]
-    );
+    let query = `
+      SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type,
+             u.name as disbursed_by_name, u2.name as disburser_name
+      FROM loans l 
+      JOIN customers c ON l.customer_id = c.id
+      LEFT JOIN users u ON l.created_by = u.id
+      LEFT JOIN users u2 ON l.updated_by = u2.id
+      WHERE l.is_deleted = 0 AND (l.loan_code LIKE ? OR c.customer_code LIKE ? OR c.name LIKE ? OR c.mobile LIKE ?)
+    `;
+    const params = [queryStr, queryStr, queryStr, queryStr];
+    
+    if (customer_type) {
+      query += ' AND c.customer_type = ?';
+      params.push(customer_type);
+    }
+    
+    query += ' ORDER BY l.id DESC';
+    const [loans] = await db.query(query, params);
 
     // Fetch schedules for these loans
     for (const loan of loans) {
       const [schedules] = await db.query(
-        'SELECT * FROM emi_schedules WHERE loan_id = ? ORDER BY installment_number ASC',
+        'SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 ORDER BY installment_number ASC',
         [loan.id]
       );
       loan.schedules = schedules;
@@ -179,6 +296,169 @@ router.get('/search', auth, async (req, res) => {
   } catch (err) {
     console.error('Loan search error:', err);
     res.status(500).json({ error: 'Database error' });
+  }
+});
+
+// GET /api/loans/:id
+router.get('/:id', auth, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const [loans] = await db.query(
+      `SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type,
+              u.name as disbursed_by_name, u2.name as disburser_name
+       FROM loans l 
+       JOIN customers c ON l.customer_id = c.id
+       LEFT JOIN users u ON l.created_by = u.id
+       LEFT JOIN users u2 ON l.updated_by = u2.id
+       WHERE l.id = ? AND l.is_deleted = 0`,
+      [id]
+    );
+
+    if (loans.length === 0) {
+      return res.status(404).json({ error: 'Loan agreement not found' });
+    }
+
+    const loan = loans[0];
+    const [schedules] = await db.query(
+      'SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 ORDER BY installment_number ASC',
+      [loan.id]
+    );
+    loan.schedules = schedules;
+
+    res.json(loan);
+  } catch (err) {
+    console.error('Fetch loan by ID error:', err);
+    res.status(500).json({ error: 'Database error' });
+  }
+});
+
+// POST /api/loans/:id/disburse
+router.post('/:id/disburse', auth, async (req, res) => {
+  const { id } = req.params;
+  const { disbursed_amount, disbursed_date, new_emi_amount } = req.body;
+
+  if (disbursed_amount === undefined || !disbursed_date || new_emi_amount === undefined) {
+    return res.status(400).json({ error: 'All fields (disbursed_amount, disbursed_date, new_emi_amount) are required' });
+  }
+
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    // 1. Verify loan exists and is active
+    const [loanRows] = await conn.query('SELECT * FROM loans WHERE id = ? FOR UPDATE', [id]);
+    if (loanRows.length === 0) {
+      return res.status(404).json({ error: 'Loan not found' });
+    }
+
+    const loan = loanRows[0];
+    if (loan.status !== 'active') {
+      return res.status(400).json({ error: 'Loan is not active' });
+    }
+
+    if (loan.disbursed_amount !== null && loan.disbursed_amount > 0) {
+      return res.status(400).json({ error: 'Loan is already disbursed' });
+    }
+
+    // 2. Update loan table
+    await conn.query(
+      `UPDATE loans 
+       SET disbursed_amount = ?, disbursed_date = ?, emi_amount = ?, updated_by = ? 
+       WHERE id = ?`,
+      [parseFloat(disbursed_amount), disbursed_date, parseFloat(new_emi_amount), req.userId, id]
+    );
+
+    // 3. Update all pending/partially-paid schedules for this loan
+    const [schedules] = await conn.query(
+      'SELECT id, amount_paid FROM emi_schedules WHERE loan_id = ? AND status != "paid"',
+      [id]
+    );
+
+    const newDue = parseFloat(new_emi_amount);
+    for (const schedule of schedules) {
+      const paid = parseFloat(schedule.amount_paid);
+      let status = 'pending';
+      if (paid >= newDue - 0.01) {
+        status = 'paid';
+      } else if (paid > 0) {
+        status = 'partially_paid';
+      }
+
+      await conn.query(
+        `UPDATE emi_schedules 
+         SET amount_due = ?, status = ?, updated_by = ? 
+         WHERE id = ?`,
+        [newDue, status, req.userId, schedule.id]
+      );
+    }
+
+    // Write to audit log
+    const [custLoanRows] = await conn.query(
+      `SELECT l.loan_code, c.name FROM loans l 
+       JOIN customers c ON l.customer_id = c.id 
+       WHERE l.id = ?`,
+      [id]
+    );
+    const loanCode = custLoanRows.length > 0 ? custLoanRows[0].loan_code : 'Unknown';
+    const custName = custLoanRows.length > 0 ? custLoanRows[0].name : 'Unknown';
+    
+    await logActivity(
+      conn,
+      req.userId,
+      'Loan Disbursed',
+      `Disbursed ₹${disbursed_amount} for loan ${loanCode} (${custName})`
+    );
+
+    await conn.commit();
+    res.json({ message: 'Loan disbursed successfully' });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Disbursal error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// DELETE /api/loans/:id
+router.delete('/:id', auth, async (req, res) => {
+  const { id } = req.params;
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [existing] = await conn.query('SELECT * FROM loans WHERE id = ? AND is_deleted = 0', [id]);
+    if (existing.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Loan agreement not found' });
+    }
+
+    const [custRows] = await conn.query('SELECT name FROM customers WHERE id = ?', [existing[0].customer_id]);
+    const customerName = custRows.length > 0 ? custRows[0].name : 'Unknown';
+
+    // Soft delete loan
+    await conn.query('UPDATE loans SET is_deleted = 1, updated_by = ? WHERE id = ?', [req.userId, id]);
+    // Soft delete emi schedules
+    await conn.query('UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ?', [id]);
+    // Soft delete collections
+    await conn.query('UPDATE collections SET is_deleted = 1 WHERE loan_id = ?', [id]);
+
+    // Audit Log
+    await logActivity(
+      conn,
+      req.userId,
+      'Loan Agreement Deleted',
+      `Soft deleted loan agreement ${existing[0].loan_code} (₹${existing[0].loan_amount}) for customer ${customerName} and all its collections`
+    );
+
+    await conn.commit();
+    res.json({ message: 'Loan agreement and its collections deleted successfully' });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Loan delete error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  } finally {
+    conn.release();
   }
 });
 

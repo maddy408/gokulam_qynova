@@ -51,6 +51,8 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  max-width: 100vw;
+  overflow-x: hidden;
 }
 
 button, input, select, textarea {
@@ -80,6 +82,8 @@ button, input, select, textarea {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  max-width: 100vw;
+  overflow-x: hidden;
 }
 
 /* Header & Navigation */
@@ -1033,6 +1037,66 @@ button, input, select, textarea {
     align-items: center;
     gap: 0.5rem;
     padding-top: 0.75rem;
+  }
+}
+
+/* Responsive Split Layout Grids */
+.split-layout {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 1.5rem;
+  position: relative;
+}
+
+.split-layout-loans {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 1.5rem;
+  position: relative;
+}
+
+@media (max-width: 992px) {
+  .split-layout, .split-layout-loans {
+    grid-template-columns: 1fr;
+  }
+  .mobile-toggle-btn {
+    display: flex !important;
+  }
+  .mobile-collapsed-form {
+    display: none !important;
+  }
+  .mobile-expanded-form {
+    display: block !important;
+  }
+}
+
+/* Tablet & Mobile Header navigation horizontal swiping */
+@media (max-width: 1024px) {
+  .app-header {
+    height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0.75rem 1rem;
+    gap: 0.75rem;
+  }
+  .brand {
+    justify-content: space-between;
+  }
+  .nav-links {
+    overflow-x: auto;
+    width: 100%;
+    justify-content: flex-start;
+    padding-bottom: 6px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .nav-links::-webkit-scrollbar {
+    display: none;
+  }
+  .user-info {
+    justify-content: space-between;
+    border-top: 1px solid var(--border-color);
+    padding-top: 0.5rem;
   }
 }
 

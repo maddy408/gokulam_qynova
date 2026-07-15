@@ -1,0 +1,491 @@
+<?php
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../utils/audit.php';
+
+// Helper to get N-th occurrence of a weekday in a month
+function getNthWeekdayOfMonth($year, $month, $dayOfWeek, $n) {
+    $date = new DateTime(sprintf("%04d-%02d-01", $year, $month));
+    $count = 0;
+    while ((int)$date->format('n') === $month) {
+        if ((int)$date->format('w') === $dayOfWeek) {
+            $count++;
+            if ($count === $n) {
+                return clone $date;
+            }
+        }
+        $date->modify('+1 day');
+    }
+    // Fallback: last occurrence of dayOfWeek in month
+    $date = new DateTime(sprintf("%04d-%02d-01", $year, $month));
+    $date->modify('last day of this month');
+    while ((int)$date->format('w') !== $dayOfWeek) {
+        $date->modify('-1 day');
+    }
+    return $date;
+}
+
+// Helper to generate schedule dates
+function generateScheduleDates($loanType, $startDateStr, $count, $settings) {
+    $dates = [];
+    $start = new DateTime($startDateStr);
+    
+    if ($loanType === 'weekly') {
+        $targetDay = isset($settings['weekly_collection_day']) ? (int)$settings['weekly_collection_day'] : 1; // 1 = Monday
+        $current = clone $start;
+        while ((int)$current->format('w') !== $targetDay) {
+            $current->modify('+1 day');
+        }
+        for ($i = 0; $i < $count; $i++) {
+            $dates[] = $current->format('Y-m-d');
+            $current->modify('+7 days');
+        }
+    } else {
+        $year = (int)$start->format('Y');
+        $month = (int)$start->format('n');
+        
+        if (isset($settings['monthly_collection_type']) && $settings['monthly_collection_type'] === 'date_of_month') {
+            $targetDate = isset($settings['monthly_collection_date_number']) ? (int)$settings['monthly_collection_date_number'] : 4;
+            if ((int)$start->format('j') > $targetDate) {
+                $month++;
+            }
+            for ($i = 0; $i < $count; $i++) {
+                $m = $month + $i;
+                $y = $year + (int)(($m - 1) / 12);
+                $m = (($m - 1) % 12) + 1;
+                
+                $lastDay = (int)(new DateTime("$y-$m-01"))->format('t');
+                $actualDate = min($targetDate, $lastDay);
+                $dates[] = sprintf("%04d-%02d-%02d", $y, $m, $actualDate);
+            }
+        } else {
+            $weekNum = isset($settings['monthly_collection_day_week_number']) ? (int)$settings['monthly_collection_day_week_number'] : 4;
+            $dayOfWeek = isset($settings['monthly_collection_day_of_week']) ? (int)$settings['monthly_collection_day_of_week'] : 1;
+            
+            $currentMonthTarget = getNthWeekdayOfMonth($year, $month, $dayOfWeek, $weekNum);
+            if ($start > $currentMonthTarget) {
+                $month++;
+            }
+            for ($i = 0; $i < $count; $i++) {
+                $m = $month + $i;
+                $y = $year + (int)(($m - 1) / 12);
+                $m = (($m - 1) % 12) + 1;
+                
+                $targetDate = getNthWeekdayOfMonth($y, $m, $dayOfWeek, $weekNum);
+                $dates[] = $targetDate->format('Y-m-d');
+            }
+        }
+    }
+    return $dates;
+}
+
+function handleGetLoans() {
+    getAuthPayload();
+    $pdo = getDbConnection();
+    
+    $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
+    $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
+    $customer_type = isset($_GET['customer_type']) ? trim($_GET['customer_type']) : null;
+
+    try {
+        $disbursedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
+        $disbursedAmountQuery = 'SELECT IFNULL(SUM(l.disbursed_amount), 0) as amount FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
+        $pendingCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
+        $countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
+        $listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
+        
+        $params = [];
+        if ($customer_type) {
+            $disbursedCountQuery .= ' AND c.customer_type = ?';
+            $disbursedAmountQuery .= ' AND c.customer_type = ?';
+            $pendingCountQuery .= ' AND c.customer_type = ?';
+            $countQuery .= ' AND c.customer_type = ?';
+            $listQuery .= ' AND c.customer_type = ?';
+            $params[] = $customer_type;
+        }
+
+        // Stats calculation
+        $stmt = $pdo->prepare($disbursedCountQuery);
+        $stmt->execute($params);
+        $disbursedCount = (int)$stmt->fetchColumn();
+
+        $stmt = $pdo->prepare($disbursedAmountQuery);
+        $stmt->execute($params);
+        $disbursedAmount = (float)$stmt->fetchColumn();
+
+        $stmt = $pdo->prepare($pendingCountQuery);
+        $stmt->execute($params);
+        $pendingCount = (int)$stmt->fetchColumn();
+
+        $loans = [];
+        $total = 0;
+
+        if ($page && $limit) {
+            $offset = ($page - 1) * $limit;
+            
+            $stmt = $pdo->prepare($countQuery);
+            $stmt->execute($params);
+            $total = (int)$stmt->fetchColumn();
+
+            $paginatedQuery = $listQuery . " ORDER BY l.id DESC LIMIT ? OFFSET ?";
+            $stmt = $pdo->prepare($paginatedQuery);
+            // Bind value parameters for SQL limits
+            $bindIdx = 1;
+            foreach ($params as $p) {
+                $stmt->bindValue($bindIdx++, $p);
+            }
+            $stmt->bindValue($bindIdx++, $limit, PDO::PARAM_INT);
+            $stmt->bindValue($bindIdx++, $offset, PDO::PARAM_INT);
+            $stmt->execute();
+            $loans = $stmt->fetchAll();
+        } else {
+            $fullQuery = $listQuery . " ORDER BY l.id DESC";
+            $stmt = $pdo->prepare($fullQuery);
+            $stmt->execute($params);
+            $loans = $stmt->fetchAll();
+            $total = count($loans);
+        }
+
+        // Format float values
+        foreach ($loans as &$loan) {
+            $loan['loan_amount'] = (float)$loan['loan_amount'];
+            $loan['emi_amount'] = (float)$loan['emi_amount'];
+            if ($loan['disbursed_amount'] !== null) {
+                $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
+            }
+        }
+
+        echo json_encode([
+            "loans" => $loans,
+            "total" => $total,
+            "stats" => [
+                "disbursedCount" => $disbursedCount,
+                "disbursedAmount" => $disbursedAmount,
+                "pendingCount" => $pendingCount
+            ]
+        ]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleSearchLoans() {
+    getAuthPayload();
+    $pdo = getDbConnection();
+    $q = isset($_GET['q']) ? trim($_GET['q']) : '';
+    $customer_type = isset($_GET['customer_type']) ? trim($_GET['customer_type']) : null;
+
+    if (empty($q)) {
+        echo json_encode([]);
+        return;
+    }
+
+    try {
+        $queryStr = "%$q%";
+        $query = "
+            SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type,
+                   u.name as disbursed_by_name, u2.name as disburser_name
+            FROM loans l 
+            JOIN customers c ON l.customer_id = c.id
+            LEFT JOIN users u ON l.created_by = u.id
+            LEFT JOIN users u2 ON l.updated_by = u2.id
+            WHERE l.is_deleted = 0 AND (l.loan_code LIKE ? OR c.customer_code LIKE ? OR c.name LIKE ? OR c.mobile LIKE ?)
+        ";
+        $params = [$queryStr, $queryStr, $queryStr, $queryStr];
+        
+        if ($customer_type) {
+            $query .= " AND c.customer_type = ?";
+            $params[] = $customer_type;
+        }
+
+        $query .= " ORDER BY l.id DESC";
+        
+        $stmt = $pdo->prepare($query);
+        $stmt->execute($params);
+        $loans = $stmt->fetchAll();
+
+        // Fetch schedules
+        $schedStmt = $pdo->prepare("SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 ORDER BY installment_number ASC");
+        foreach ($loans as &$loan) {
+            $loan['loan_amount'] = (float)$loan['loan_amount'];
+            $loan['emi_amount'] = (float)$loan['emi_amount'];
+            if ($loan['disbursed_amount'] !== null) {
+                $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
+            }
+            
+            $schedStmt->execute([$loan['id']]);
+            $schedules = $schedStmt->fetchAll();
+            foreach ($schedules as &$s) {
+                $s['amount_due'] = (float)$s['amount_due'];
+                $s['amount_paid'] = (float)$s['amount_paid'];
+            }
+            $loan['schedules'] = $schedules;
+        }
+
+        echo json_encode($loans);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleGetLoanById($id) {
+    getAuthPayload();
+    $pdo = getDbConnection();
+    try {
+        $stmt = $pdo->prepare("
+            SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type,
+                   u.name as disbursed_by_name, u2.name as disburser_name
+            FROM loans l 
+            JOIN customers c ON l.customer_id = c.id
+            LEFT JOIN users u ON l.created_by = u.id
+            LEFT JOIN users u2 ON l.updated_by = u2.id
+            WHERE l.id = ? AND l.is_deleted = 0
+            LIMIT 1
+        ");
+        $stmt->execute([$id]);
+        $loan = $stmt->fetch();
+
+        if (!$loan) {
+            http_response_code(404);
+            echo json_encode(["error" => "Loan agreement not found"]);
+            return;
+        }
+
+        $loan['loan_amount'] = (float)$loan['loan_amount'];
+        $loan['emi_amount'] = (float)$loan['emi_amount'];
+        if ($loan['disbursed_amount'] !== null) {
+            $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
+        }
+
+        // Fetch schedules
+        $stmt = $pdo->prepare("SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 ORDER BY installment_number ASC");
+        $stmt->execute([$id]);
+        $schedules = $stmt->fetchAll();
+        foreach ($schedules as &$s) {
+            $s['amount_due'] = (float)$s['amount_due'];
+            $s['amount_paid'] = (float)$s['amount_paid'];
+        }
+        $loan['schedules'] = $schedules;
+
+        echo json_encode($loan);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleCreateLoan() {
+    $payload = getAuthPayload();
+    $body = getJsonBody();
+
+    $customer_id = isset($body['customer_id']) ? (int)$body['customer_id'] : null;
+    $loan_code = isset($body['loan_code']) ? trim($body['loan_code']) : '';
+    $loan_amount = isset($body['loan_amount']) ? (float)$body['loan_amount'] : null;
+    $emi_amount = isset($body['emi_amount']) ? (float)$body['emi_amount'] : null;
+    $loan_type = isset($body['loan_type']) ? trim($body['loan_type']) : '';
+    $no_of_count = isset($body['no_of_count']) ? (int)$body['no_of_count'] : null;
+    $start_date = isset($body['start_date']) ? trim($body['start_date']) : '';
+
+    if (!$customer_id || !$loan_amount || !$emi_amount || empty($loan_type) || !$no_of_count || empty($start_date)) {
+        http_response_code(400);
+        echo json_encode(["error" => "All fields (customer_id, loan_amount, emi_amount, loan_type, no_of_count, start_date) are required"]);
+        return;
+    }
+
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        $finalLoanCode = $loan_code;
+        if (empty($finalLoanCode)) {
+            $prefix = ($loan_type === 'weekly') ? 'W' : 'M';
+            $nextId = 1;
+
+            // Find last sequential code
+            $stmt = $pdo->prepare("SELECT loan_code FROM loans WHERE loan_type = ? AND loan_code LIKE ? AND is_deleted = 0 ORDER BY id DESC LIMIT 1");
+            $stmt->execute([$loan_type, "$prefix%"]);
+            $lastCode = $stmt->fetchColumn();
+
+            if ($lastCode) {
+                $numericPart = (int)str_replace($prefix, '', $lastCode);
+                $nextId = $numericPart + 1;
+            } else {
+                $stmt = $pdo->query("SELECT id FROM loans ORDER BY id DESC LIMIT 1");
+                $lastId = $stmt->fetchColumn() ?: 0;
+                $nextId = $lastId + 1;
+            }
+
+            // Ensure uniqueness
+            $attempts = 0;
+            $dupStmt = $pdo->prepare("SELECT id FROM loans WHERE loan_code = ?");
+            do {
+                $finalLoanCode = $prefix . str_pad($nextId, 4, '0', STR_PAD_LEFT);
+                $dupStmt->execute([$finalLoanCode]);
+                if (!$dupStmt->fetch()) {
+                    break;
+                }
+                $nextId++;
+                $attempts++;
+            } while ($attempts < 100);
+        } else {
+            // Verify custom code
+            $stmt = $pdo->prepare("SELECT id FROM loans WHERE loan_code = ?");
+            $stmt->execute([$finalLoanCode]);
+            if ($stmt->fetch()) {
+                $pdo->rollBack();
+                http_response_code(400);
+                echo json_encode(["error" => "Loan code \"{$finalLoanCode}\" is already in use. Please enter a unique code."]);
+                return;
+            }
+        }
+
+        // Insert Loan
+        $stmt = $pdo->prepare("
+            INSERT INTO loans 
+            (customer_id, loan_code, loan_amount, emi_amount, loan_type, no_of_count, start_date, created_by) 
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ");
+        $stmt->execute([$customer_id, $finalLoanCode, $loan_amount, $emi_amount, $loan_type, $no_of_count, $start_date, $payload['userId']]);
+        $loanId = $pdo->lastInsertId();
+
+        // Get settings
+        $stmt = $pdo->query("SELECT * FROM loan_settings ORDER BY id DESC LIMIT 1");
+        $settings = $stmt->fetch() ?: [
+            "weekly_collection_day" => 1,
+            "monthly_collection_type" => "day_of_week",
+            "monthly_collection_day_week_number" => 4,
+            "monthly_collection_day_of_week" => 1,
+            "monthly_collection_date_number" => 4
+        ];
+
+        // Generate schedule
+        $dueDates = generateScheduleDates($loan_type, $start_date, $no_of_count, $settings);
+        $schedStmt = $pdo->prepare("
+            INSERT INTO emi_schedules (loan_id, installment_number, due_date, amount_due, created_by) 
+            VALUES (?, ?, ?, ?, ?)
+        ");
+        for ($i = 0; $i < count($dueDates); $i++) {
+            $schedStmt->execute([$loanId, $i + 1, $dueDates[$i], $emi_amount, $payload['userId']]);
+        }
+
+        // Audit Log
+        $stmt = $pdo->prepare("SELECT name FROM customers WHERE id = ?");
+        $stmt->execute([$customer_id]);
+        $customerName = $stmt->fetchColumn() ?: 'Unknown';
+        
+        logActivity($pdo, $payload['userId'], 'Loan Agreement Created', "Created loan agreement {$finalLoanCode} of ₹{$loan_amount} for {$customerName}");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Loan and schedules created successfully", "loan_id" => $loanId, "loan_code" => $finalLoanCode]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleDisburseLoan($id) {
+    $payload = getAuthPayload();
+    $body = getJsonBody();
+
+    $disbursed_amount = isset($body['disbursed_amount']) ? (float)$body['disbursed_amount'] : null;
+    $disbursed_date = isset($body['disbursed_date']) ? trim($body['disbursed_date']) : '';
+    $new_emi_amount = isset($body['new_emi_amount']) ? (float)$body['new_emi_amount'] : null;
+
+    if ($disbursed_amount === null || empty($disbursed_date) || $new_emi_amount === null) {
+        http_response_code(400);
+        echo json_encode(["error" => "All fields (disbursed_amount, disbursed_date, new_emi_amount) are required"]);
+        return;
+    }
+
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 LIMIT 1");
+        $stmt->execute([$id]);
+        $loan = $stmt->fetch();
+
+        if (!$loan) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Loan not found"]);
+            return;
+        }
+
+        // Update Loan
+        $stmt = $pdo->prepare("
+            UPDATE loans 
+            SET disbursed_amount = ?, disbursed_date = ?, emi_amount = ?, status = 'active', updated_by = ? 
+            WHERE id = ?
+        ");
+        $stmt->execute([$disbursed_amount, $disbursed_date, $new_emi_amount, $payload['userId'], $id]);
+
+        // Update remaining unpaid schedules
+        $stmt = $pdo->prepare("
+            UPDATE emi_schedules 
+            SET amount_due = ? 
+            WHERE loan_id = ? AND status != 'paid' AND is_deleted = 0
+        ");
+        $stmt->execute([$new_emi_amount, $id]);
+
+        // Audit Log
+        $stmt = $pdo->prepare("SELECT name FROM customers WHERE id = ?");
+        $stmt->execute([$loan['customer_id']]);
+        $custName = $stmt->fetchColumn() ?: 'Unknown';
+
+        logActivity($pdo, $payload['userId'], 'Loan Disbursed', "Disbursed ₹{$disbursed_amount} for loan {$loan['loan_code']} ({$custName})");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Loan disbursed successfully"]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleDeleteLoan($id) {
+    $payload = getAuthPayload();
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 LIMIT 1");
+        $stmt->execute([$id]);
+        $existing = $stmt->fetch();
+
+        if (!$existing) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Loan agreement not found"]);
+            return;
+        }
+
+        // Soft delete loan
+        $stmt = $pdo->prepare("UPDATE loans SET is_deleted = 1, updated_by = ? WHERE id = ?");
+        $stmt->execute([$payload['userId'], $id]);
+
+        // Soft delete schedules & collections
+        $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ?");
+        $stmt->execute([$id]);
+
+        $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1 WHERE loan_id = ?");
+        $stmt->execute([$id]);
+
+        // Audit log details
+        $stmt = $pdo->prepare("SELECT name FROM customers WHERE id = ?");
+        $stmt->execute([$existing['customer_id']]);
+        $customerName = $stmt->fetchColumn() ?: 'Unknown';
+
+        logActivity($pdo, $payload['userId'], 'Loan Agreement Deleted', "Deleted loan agreement {$existing['loan_code']} (₹{$existing['loan_amount']}) for customer {$customerName} and all its collections");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Loan agreement and its collections deleted successfully"]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}

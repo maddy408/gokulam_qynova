@@ -1,0 +1,141 @@
+<?php
+// Main Front Controller & Router
+
+// Set CORS Headers
+header("Access-Control-Allow-Origin: *");
+header("Access-Control-Allow-Headers: Content-Type, Authorization");
+header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
+header("Content-Type: application/json; charset=UTF-8");
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    exit(0);
+}
+
+// Global DB Connection initialization check on first request
+require_once __DIR__ . '/config/db.php';
+require_once __DIR__ . '/config/init_db.php';
+
+// Auto-run schema/seeds initialization on start
+static $dbInitialized = false;
+if (!$dbInitialized) {
+    initDatabase();
+    $dbInitialized = true;
+}
+
+$requestUri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+if (strpos($requestUri, '/api-gokulam-fincance') === 0) {
+    $requestUri = substr($requestUri, strlen('/api-gokulam-fincance'));
+}
+$method = $_SERVER['REQUEST_METHOD'];
+
+// Normalise Uri (strip trailing slash)
+$requestUri = rtrim($requestUri, '/');
+if (empty($requestUri)) {
+    $requestUri = '/';
+}
+
+// Router Configurations
+$routes = [
+    // Auth
+    ['POST', '#^/api/auth/login$#', 'routes/auth.php', 'handleLogin'],
+    ['GET', '#^/api/auth/verify$#', 'routes/auth.php', 'handleVerify'],
+    ['POST', '#^/api/auth/change-password$#', 'routes/auth.php', 'handleChangePassword'],
+    
+    // Settings
+    ['GET', '#^/api/settings$#', 'routes/settings.php', 'handleGetSettings'],
+    ['PUT', '#^/api/settings$#', 'routes/settings.php', 'handleUpdateSettings'],
+    ['GET', '#^/api/settings/disbursement$#', 'routes/settings.php', 'handleGetDisbursementRules'],
+    ['POST', '#^/api/settings/disbursement$#', 'routes/settings.php', 'handleSaveDisbursementRule'],
+    ['DELETE', '#^/api/settings/disbursement/(\d+)$#', 'routes/settings.php', 'handleDeleteDisbursementRule'],
+    
+    // Customers
+    ['GET', '#^/api/customers$#', 'routes/customers.php', 'handleGetCustomers'],
+    ['POST', '#^/api/customers$#', 'routes/customers.php', 'handleCreateCustomer'],
+    ['PUT', '#^/api/customers/(\d+)$#', 'routes/customers.php', 'handleUpdateCustomer'],
+    ['DELETE', '#^/api/customers/(\d+)$#', 'routes/customers.php', 'handleDeleteCustomer'],
+    
+    // Loans
+    ['GET', '#^/api/loans$#', 'routes/loans.php', 'handleGetLoans'],
+    ['GET', '#^/api/loans/search$#', 'routes/loans.php', 'handleSearchLoans'],
+    ['GET', '#^/api/loans/(\d+)$#', 'routes/loans.php', 'handleGetLoanById'],
+    ['POST', '#^/api/loans$#', 'routes/loans.php', 'handleCreateLoan'],
+    ['POST', '#^/api/loans/(\d+)/disburse$#', 'routes/loans.php', 'handleDisburseLoan'],
+    ['DELETE', '#^/api/loans/(\d+)$#', 'routes/loans.php', 'handleDeleteLoan'],
+    
+    // Collections
+    ['POST', '#^/api/collections$#', 'routes/collections.php', 'handleCreateCollection'],
+    
+    // Dashboard
+    ['GET', '#^/api/dashboard/stats$#', 'routes/dashboard.php', 'handleGetDashboardStats'],
+    
+    // Reports
+    ['GET', '#^/api/reports/collected$#', 'routes/reports.php', 'handleGetCollectedReport'],
+    ['GET', '#^/api/reports/pending$#', 'routes/reports.php', 'handleGetPendingReport'],
+    ['GET', '#^/api/reports/audit-logs$#', 'routes/reports.php', 'handleGetAuditLogs'],
+];
+
+// Helper to get raw request JSON body inputs
+function getJsonBody() {
+    $input = file_get_contents('php://input');
+    return json_decode($input, true) ?: [];
+}
+
+// Authentication check helper
+function getAuthPayload() {
+    $authHeader = '';
+    if (function_exists('getallheaders')) {
+        $headers = getallheaders();
+        if (isset($headers['Authorization'])) {
+            $authHeader = $headers['Authorization'];
+        } elseif (isset($headers['authorization'])) {
+            $authHeader = $headers['authorization'];
+        }
+    }
+    if (empty($authHeader) && isset($_SERVER['HTTP_AUTHORIZATION'])) {
+        $authHeader = $_SERVER['HTTP_AUTHORIZATION'];
+    }
+    
+    if (empty($authHeader)) {
+        http_response_code(401);
+        echo json_encode(["error" => "No token provided"]);
+        exit;
+    }
+    
+    $parts = explode(' ', $authHeader);
+    $token = count($parts) === 2 ? $parts[1] : $authHeader;
+    
+    require_once __DIR__ . '/utils/auth.php';
+    $payload = JWT::verify($token);
+    
+    if (!$payload) {
+        http_response_code(401);
+        echo json_encode(["error" => "Invalid or expired token"]);
+        exit;
+    }
+    
+    return $payload;
+}
+
+// Match Request with Router Patterns
+$routeMatched = false;
+foreach ($routes as $route) {
+    list($routeMethod, $pattern, $file, $function) = $route;
+    if ($method === $routeMethod && preg_match($pattern, $requestUri, $matches)) {
+        array_shift($matches); // shift off full match
+        
+        try {
+            require_once __DIR__ . '/' . $file;
+            call_user_func_array($function, $matches);
+        } catch (Exception $e) {
+            http_response_code(500);
+            echo json_encode(["error" => "Internal Server Error: " . $e->getMessage()]);
+        }
+        $routeMatched = true;
+        break;
+    }
+}
+
+if (!$routeMatched) {
+    http_response_code(404);
+    echo json_encode(["error" => "Endpoint not found: $method $requestUri"]);
+}

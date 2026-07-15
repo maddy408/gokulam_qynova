@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
 const auth = require('../middleware/auth');
+const { logActivity } = require('../utils/audit');
 
 // POST /api/collections
 router.post('/', auth, async (req, res) => {
@@ -31,7 +32,7 @@ router.post('/', auth, async (req, res) => {
     await conn.beginTransaction();
 
     // 1. Get schedule row
-    const [scheduleRows] = await conn.query('SELECT * FROM emi_schedules WHERE id = ? FOR UPDATE', [emi_schedule_id]);
+    const [scheduleRows] = await conn.query('SELECT * FROM emi_schedules WHERE id = ? AND is_deleted = 0 FOR UPDATE', [emi_schedule_id]);
     if (scheduleRows.length === 0) {
       return res.status(404).json({ error: 'EMI schedule not found' });
     }
@@ -63,11 +64,28 @@ router.post('/', auth, async (req, res) => {
     );
 
     // 4. Check if loan is now fully completed
-    const [allSchedules] = await conn.query('SELECT status FROM emi_schedules WHERE loan_id = ?', [loan_id]);
+    const [allSchedules] = await conn.query('SELECT status FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0', [loan_id]);
     const allPaid = allSchedules.every(s => s.status === 'paid');
     if (allPaid) {
       await conn.query('UPDATE loans SET status = "completed", updated_by = ? WHERE id = ?', [req.userId, loan_id]);
     }
+
+    // Write to audit log
+    const [custLoanRows] = await conn.query(
+      `SELECT l.loan_code, c.name FROM loans l 
+       JOIN customers c ON l.customer_id = c.id 
+       WHERE l.id = ?`,
+      [loan_id]
+    );
+    const loanCode = custLoanRows.length > 0 ? custLoanRows[0].loan_code : 'Unknown';
+    const custName = custLoanRows.length > 0 ? custLoanRows[0].name : 'Unknown';
+    
+    await logActivity(
+      conn,
+      req.userId,
+      'Payment Collected',
+      `Collected ₹${amount_received} (${payment_mode}) from ${custName} for loan ${loanCode}`
+    );
 
     await conn.commit();
     res.json({ message: 'Payment collected successfully', new_status: newStatus });

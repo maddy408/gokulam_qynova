@@ -58,7 +58,7 @@ const seedDatabase = async () => {
 
     // 3. Seed Customers (10 entries)
     const [existingCustomers] = await db.query('SELECT * FROM customers LIMIT 1');
-    if (existingCustomers.length === 0) {
+    if (existingCustomers.length === 0 && process.env.SEED_SAMPLE_DATA === 'true') {
       console.log('Creating 10 sample customers...');
       const customersData = [
         { code: 'GF-CUST-0001', name: 'Ramesh Kumar', mobile: '9876543210', address: '12, Anna Nagar, Chennai', checks: 'CHQ10023, CHQ10024' },

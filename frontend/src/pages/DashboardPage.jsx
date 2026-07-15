@@ -4,9 +4,9 @@ import { Wallet, RefreshCw, CalendarRange, Clock, TrendingUp, AlertCircle } from
 
 export default function DashboardPage() {
   const [stats, setStats] = useState({
-    weekly: { collected: 0, pending: 0 },
-    monthly: { collected: 0, pending: 0 },
-    total: { collected: 0, pending: 0 }
+    weekly: { collected: 0, pending: 0, disbursed: 0 },
+    monthly: { collected: 0, pending: 0, disbursed: 0 },
+    total: { collected: 0, pending: 0, disbursed: 0 }
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -96,6 +96,24 @@ export default function DashboardPage() {
             <div className="stat-breakdown">
               <span>Weekly: <strong>₹{stats.weekly.pending.toLocaleString('en-IN')}</strong></span>
               <span>Monthly: <strong>₹{stats.monthly.pending.toLocaleString('en-IN')}</strong></span>
+            </div>
+          </div>
+        </div>
+
+        {/* Total Disbursed */}
+        <div className="stat-card info">
+          <div className="stat-icon-wrapper">
+            <Wallet size={24} />
+          </div>
+          <div className="stat-details">
+            <div className="stat-label">Total Disbursed</div>
+            <div className="stat-value" style={{ color: 'var(--info)' }}>
+              ₹{stats.total.disbursed.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            <div className="stat-subtext">Overall disbursed funds to date</div>
+            <div className="stat-breakdown">
+              <span>Weekly: <strong>₹{stats.weekly.disbursed.toLocaleString('en-IN')}</strong></span>
+              <span>Monthly: <strong>₹{stats.monthly.disbursed.toLocaleString('en-IN')}</strong></span>
             </div>
           </div>
         </div>

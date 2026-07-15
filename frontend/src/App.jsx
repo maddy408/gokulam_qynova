@@ -7,7 +7,7 @@ import CustomerPage from './pages/CustomerPage';
 import LoanPage from './pages/LoanPage';
 import ReportsPage from './pages/ReportsPage';
 import SettingsPage from './pages/SettingsPage';
-import { Landmark, UserPlus, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users } from 'lucide-react';
+import { Landmark, UserPlus, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles } from 'lucide-react';
 
 export default function App() {
   const [authenticated, setAuthenticated] = useState(api.isAuthenticated());
@@ -42,7 +42,9 @@ export default function App() {
   const renderPage = () => {
     switch (currentPage) {
       case 'collection':
-        return <CollectionPage />;
+        return <CollectionPage customerType="default" />;
+      case 'special_collection':
+        return <CollectionPage customerType="special" />;
       case 'dashboard':
         return <DashboardPage />;
       case 'customer':
@@ -54,7 +56,7 @@ export default function App() {
       case 'settings':
         return <SettingsPage />;
       default:
-        return <CollectionPage />;
+        return <CollectionPage customerType="default" />;
     }
   };
 
@@ -75,6 +77,12 @@ export default function App() {
             onClick={() => setCurrentPage('collection')}
           >
             <Receipt size={18} /> Collection
+          </button>
+          <button
+            className={`nav-item ${currentPage === 'special_collection' ? 'active' : ''}`}
+            onClick={() => setCurrentPage('special_collection')}
+          >
+            <Sparkles size={18} /> Special Collection
           </button>
           <button
             className={`nav-item ${currentPage === 'dashboard' ? 'active' : ''}`}
@@ -100,7 +108,7 @@ export default function App() {
           >
             <Users size={18} /> Reports
           </button>
-          {currentUser && currentUser.role === 'admin' && (
+          {currentUser && (
             <button
               className={`nav-item ${currentPage === 'settings' ? 'active' : ''}`}
               onClick={() => setCurrentPage('settings')}

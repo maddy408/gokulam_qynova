@@ -194,23 +194,60 @@ router.get('/audit-logs', auth, async (req, res) => {
   try {
     const unionQuery = `
       SELECT 
+        a.action_type,
+        a.action_date,
+        IFNULL(u.name, 'System') as staff_name,
+        a.details
+      FROM audit_logs a
+      LEFT JOIN users u ON a.user_id = u.id
+
+      UNION ALL
+
+      SELECT 
         'Customer Registered' as action_type,
         c.created_at as action_date,
         IFNULL(u.name, 'System') as staff_name,
         CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')') as details
       FROM customers c
       LEFT JOIN users u ON c.created_by = u.id
+      WHERE NOT EXISTS (
+        SELECT 1 FROM audit_logs al 
+        WHERE al.action_type = 'Customer Registered' 
+          AND al.details = CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')')
+      )
+
+      UNION ALL
+
+      SELECT 
+        'Loan Agreement Created' as action_type,
+        l.created_at as action_date,
+        IFNULL(u.name, 'System') as staff_name,
+        CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name) as details
+      FROM loans l
+      JOIN customers cust ON l.customer_id = cust.id
+      LEFT JOIN users u ON l.created_by = u.id
+      WHERE NOT EXISTS (
+        SELECT 1 FROM audit_logs al 
+        WHERE al.action_type = 'Loan Agreement Created' 
+          AND al.details = CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name)
+      )
 
       UNION ALL
 
       SELECT 
         'Loan Disbursed' as action_type,
-        l.created_at as action_date,
+        l.updated_at as action_date,
         IFNULL(u.name, 'System') as staff_name,
-        CONCAT('Disbursed loan ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name) as details
+        CONCAT('Disbursed ₹', l.disbursed_amount, ' for loan ', l.loan_code, ' (', cust.name, ')') as details
       FROM loans l
       JOIN customers cust ON l.customer_id = cust.id
-      LEFT JOIN users u ON l.created_by = u.id
+      LEFT JOIN users u ON l.updated_by = u.id
+      WHERE l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0
+        AND NOT EXISTS (
+          SELECT 1 FROM audit_logs al 
+          WHERE al.action_type = 'Loan Disbursed' 
+            AND al.details = CONCAT('Disbursed ₹', l.disbursed_amount, ' for loan ', l.loan_code, ' (', cust.name, ')')
+        )
 
       UNION ALL
 
@@ -223,6 +260,11 @@ router.get('/audit-logs', auth, async (req, res) => {
       JOIN loans l ON col.loan_id = l.id
       JOIN customers cust ON l.customer_id = cust.id
       LEFT JOIN users u ON col.created_by = u.id
+      WHERE NOT EXISTS (
+        SELECT 1 FROM audit_logs al 
+        WHERE al.action_type = 'Payment Collected' 
+          AND al.details = CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code)
+      )
     `;
 
     if (page && limit) {

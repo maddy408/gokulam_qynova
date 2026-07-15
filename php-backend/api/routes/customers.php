@@ -1,0 +1,208 @@
+<?php
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../utils/audit.php';
+
+function handleGetCustomers() {
+    getAuthPayload();
+    $pdo = getDbConnection();
+    
+    $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
+    $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
+
+    try {
+        if ($page && $limit) {
+            $offset = ($page - 1) * $limit;
+
+            $stmt = $pdo->query("SELECT COUNT(*) FROM customers WHERE is_deleted = 0");
+            $total = $stmt->fetchColumn();
+
+            $stmt = $pdo->prepare("SELECT * FROM customers WHERE is_deleted = 0 ORDER BY name ASC LIMIT ? OFFSET ?");
+            $stmt->bindValue(1, $limit, PDO::PARAM_INT);
+            $stmt->bindValue(2, $offset, PDO::PARAM_INT);
+            $stmt->execute();
+            $rows = $stmt->fetchAll();
+
+            echo json_encode([
+                "data" => $rows,
+                "total" => $total
+            ]);
+            return;
+        }
+
+        $stmt = $pdo->query("SELECT * FROM customers WHERE is_deleted = 0 ORDER BY name ASC");
+        $rows = $stmt->fetchAll();
+        echo json_encode($rows);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleCreateCustomer() {
+    $payload = getAuthPayload();
+    $body = getJsonBody();
+
+    $name = isset($body['name']) ? trim($body['name']) : '';
+    $mobile = isset($body['mobile']) ? trim($body['mobile']) : '';
+    $address = isset($body['address']) ? trim($body['address']) : null;
+    $check_numbers = isset($body['check_numbers']) ? trim($body['check_numbers']) : null;
+    $customer_type = isset($body['customer_type']) ? trim($body['customer_type']) : 'default';
+
+    if (empty($name) || empty($mobile)) {
+        http_response_code(400);
+        echo json_encode(["error" => "Name and mobile number are mandatory"]);
+        return;
+    }
+
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        // Get last ID to generate customer code (hyphenless)
+        $stmt = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
+        $lastId = $stmt->fetchColumn() ?: 0;
+        $nextId = $lastId + 1;
+        $customer_code = "GFCUST" . str_pad($nextId, 4, '0', STR_PAD_LEFT);
+
+        $stmt = $pdo->prepare("
+            INSERT INTO customers 
+            (customer_code, name, mobile, address, check_numbers, customer_type, created_by) 
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ");
+        $stmt->execute([$customer_code, $name, $mobile, $address, $check_numbers, $customer_type, $payload['userId']]);
+        $customerId = $pdo->lastInsertId();
+
+        // Audit Log
+        logActivity($pdo, $payload['userId'], 'Customer Added', "Registered new customer {$name} ({$customer_code}) as {$customer_type} customer.");
+
+        $pdo->commit();
+
+        echo json_encode([
+            "message" => "Customer created successfully",
+            "customer" => [
+                "id" => $customerId,
+                "customer_code" => $customer_code,
+                "name" => $name,
+                "mobile" => $mobile,
+                "address" => $address,
+                "check_numbers" => $check_numbers,
+                "customer_type" => $customer_type
+            ]
+        ]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleUpdateCustomer($id) {
+    $payload = getAuthPayload();
+    $body = getJsonBody();
+
+    $name = isset($body['name']) ? trim($body['name']) : '';
+    $mobile = isset($body['mobile']) ? trim($body['mobile']) : '';
+    $address = isset($body['address']) ? trim($body['address']) : null;
+    $check_numbers = isset($body['check_numbers']) ? trim($body['check_numbers']) : null;
+    $customer_type = isset($body['customer_type']) ? trim($body['customer_type']) : 'default';
+
+    if (empty($name) || empty($mobile)) {
+        http_response_code(400);
+        echo json_encode(["error" => "Name and mobile number are mandatory"]);
+        return;
+    }
+
+    $pdo = getDbConnection();
+    try {
+        // Check existing
+        $stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ? AND is_deleted = 0 LIMIT 1");
+        $stmt->execute([$id]);
+        $existing = $stmt->fetch();
+
+        if (!$existing) {
+            http_response_code(404);
+            echo json_encode(["error" => "Customer not found"]);
+            return;
+        }
+
+        $stmt = $pdo->prepare("
+            UPDATE customers 
+            SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, updated_by = ?
+            WHERE id = ?
+        ");
+        $stmt->execute([$name, $mobile, $address, $check_numbers, $customer_type, $payload['userId'], $id]);
+
+        // Audit Log
+        logActivity($pdo, $payload['userId'], 'Customer Updated', "Updated customer details for {$name} ({$existing['customer_code']}).");
+
+        echo json_encode(["message" => "Customer updated successfully"]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleDeleteCustomer($id) {
+    $payload = getAuthPayload();
+    $cascade = isset($_GET['cascade']) ? $_GET['cascade'] : 'false';
+    $isCascade = ($cascade === 'true');
+
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ? AND is_deleted = 0 LIMIT 1");
+        $stmt->execute([$id]);
+        $existing = $stmt->fetch();
+
+        if (!$existing) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Customer not found"]);
+            return;
+        }
+
+        // Soft delete customer
+        $stmt = $pdo->prepare("UPDATE customers SET is_deleted = 1, updated_by = ? WHERE id = ?");
+        $stmt->execute([$payload['userId'], $id]);
+
+        $logMsg = "Deleted customer {$existing['name']} ({$existing['customer_code']})";
+
+        if ($isCascade) {
+            // Find loans
+            $stmt = $pdo->prepare("SELECT id, loan_code FROM loans WHERE customer_id = ? AND is_deleted = 0");
+            $stmt->execute([$id]);
+            $loans = $stmt->fetchAll();
+
+            if (count($loans) > 0) {
+                $loanIds = array_column($loans, 'id');
+                $loanCodes = implode(', ', array_column($loans, 'loan_code'));
+
+                // Soft delete loans
+                $stmt = $pdo->prepare("UPDATE loans SET is_deleted = 1, updated_by = ? WHERE customer_id = ?");
+                $stmt->execute([$payload['userId'], $id]);
+
+                // Soft delete schedules & collections
+                $inClause = implode(',', array_fill(0, count($loanIds), '?'));
+                
+                $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id IN ($inClause)");
+                $stmt->execute($loanIds);
+
+                $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1 WHERE loan_id IN ($inClause)");
+                $stmt->execute($loanIds);
+
+                $logMsg .= " and all associated loans ({$loanCodes}) & collections";
+            }
+        }
+
+        // Audit Log
+        logActivity($pdo, $payload['userId'], 'Customer Deleted', $logMsg);
+
+        $pdo->commit();
+        echo json_encode(["message" => "Customer deleted successfully"]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}

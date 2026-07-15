@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
-import { Landmark, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Landmark, CheckCircle2, AlertCircle, RefreshCw, FileText, Trash2 } from 'lucide-react';
 
 export default function LoanPage() {
   const [customers, setCustomers] = useState([]);
@@ -21,6 +21,19 @@ export default function LoanPage() {
   const [showDropdown, setShowDropdown] = useState(false);
   const [selectedCustomerText, setSelectedCustomerText] = useState('');
 
+  // Loans list and stats states
+  const [loansList, setLoansList] = useState([]);
+  const [listLoading, setListLoading] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+  const [stats, setStats] = useState({ disbursedCount: 0, disbursedAmount: 0, pendingCount: 0 });
+  const pageSize = 10;
+
+  // Deletion modal state
+  const [deletingLoan, setDeletingLoan] = useState(null);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [showFormMobile, setShowFormMobile] = useState(false);
+
   // Fetch customers on mount
   useEffect(() => {
     const fetchCustomersList = async () => {
@@ -33,6 +46,27 @@ export default function LoanPage() {
     };
     fetchCustomersList();
   }, []);
+
+  // Fetch loans list and stats
+  const fetchLoans = async (page = 1) => {
+    setListLoading(true);
+    try {
+      const res = await api.getLoans({ page, limit: pageSize });
+      setLoansList(res.loans || []);
+      setTotalItems(res.total || 0);
+      if (res.stats) {
+        setStats(res.stats);
+      }
+    } catch (err) {
+      console.error('Error fetching loans:', err);
+    } finally {
+      setListLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLoans(currentPage);
+  }, [currentPage]);
 
   // Sync selected customer text on selection change or load
   useEffect(() => {
@@ -113,6 +147,14 @@ export default function LoanPage() {
       setEmiAmount('');
       setNoOfCount('');
       setStartDate(new Date().toISOString().split('T')[0]);
+      setCustomerId('');
+      setSelectedCustomerText('');
+      setCustomerSearch('');
+      setShowFormMobile(false);
+
+      // Refresh list
+      setCurrentPage(1);
+      fetchLoans(1);
     } catch (err) {
       setError(err.message || 'Error creating loan.');
     } finally {
@@ -120,10 +162,47 @@ export default function LoanPage() {
     }
   };
 
+  const openDeleteConfirm = (loan) => {
+    setDeletingLoan(loan);
+    setShowDeleteModal(true);
+  };
+
+  const handleDeleteSubmit = async () => {
+    if (!deletingLoan) return;
+    setListLoading(true);
+    try {
+      await api.deleteLoan(deletingLoan.id);
+      setSuccess(`Loan agreement "${deletingLoan.loan_code}" successfully deleted.`);
+      setShowDeleteModal(false);
+      setDeletingLoan(null);
+      setCurrentPage(1);
+      fetchLoans(1);
+    } catch (err) {
+      setError(err.message || 'Error deleting loan agreement.');
+    } finally {
+      setListLoading(false);
+    }
+  };
+
+  const totalPages = Math.ceil(totalItems / pageSize) || 1;
+  const startIndex = (currentPage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, totalItems);
+
   return (
-    <div style={{ maxWidth: '600px', margin: '0 auto' }}>
-      <div className="card">
-        <h3 className="card-title" style={{ fontSize: '1.25rem' }}>
+    <div>
+      <button 
+        className="btn btn-primary mobile-toggle-btn"
+        onClick={() => setShowFormMobile(!showFormMobile)}
+        style={{ display: 'none', marginBottom: '1rem', width: '100%', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', height: '44px' }}
+      >
+        <Landmark size={18} />
+        {showFormMobile ? 'Hide Creation Form' : 'Create New Loan Agreement'}
+      </button>
+
+      <div className="split-layout-loans">
+        {/* Create New Loan Agreement Form */}
+        <div className={`card ${showFormMobile ? 'mobile-expanded-form' : 'mobile-collapsed-form'}`} style={{ height: 'fit-content' }}>
+        <h3 className="card-title" style={{ fontSize: '1.2rem' }}>
           <Landmark size={20} className="brand-icon" /> Create New Loan Agreement
         </h3>
         
@@ -225,7 +304,6 @@ export default function LoanPage() {
                         transition: 'background-color 0.15s ease'
                       }}
                       onMouseDown={(e) => {
-                        // Prevent input blur before click registers
                         e.preventDefault();
                       }}
                       onMouseEnter={(e) => e.target.style.backgroundColor = 'var(--bg-tertiary)'}
@@ -319,6 +397,179 @@ export default function LoanPage() {
           </button>
         </form>
       </div>
+
+      {/* Loan Agreements List & Stats */}
+      <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+          <h3 className="card-title" style={{ margin: 0 }}>
+            <FileText size={20} className="brand-icon" /> Loan Agreements
+          </h3>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchLoans(1); }} disabled={listLoading}>
+            {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'Refresh'}
+          </button>
+        </div>
+
+        {/* Micro Stats Panel */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
+          <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.75rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' }}>Disbursed Count</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--info)', marginTop: '0.25rem' }}>{stats.disbursedCount}</div>
+          </div>
+          <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.75rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' }}>Disbursed Amount</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--primary)', marginTop: '0.25rem' }}>₹{stats.disbursedAmount.toLocaleString('en-IN')}</div>
+          </div>
+          <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.75rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' }}>Pending Count</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--warning)', marginTop: '0.25rem' }}>{stats.pendingCount}</div>
+          </div>
+        </div>
+
+        {/* Agreements Table */}
+        <div className="table-wrapper" style={{ flex: 1, maxHeight: '550px' }}>
+          <table className="table" style={{ fontSize: '0.85rem' }}>
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Customer</th>
+                <th>Amount</th>
+                <th>Type</th>
+                <th>EMI</th>
+                <th>Disbursement</th>
+                <th>Status</th>
+                <th style={{ textAlign: 'right' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loansList.length === 0 ? (
+                <tr>
+                  <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                    No loan agreements found. Create one on the left.
+                  </td>
+                </tr>
+              ) : (
+                loansList.map(loan => (
+                  <tr key={loan.id}>
+                    <td><span className="badge badge-info">{loan.loan_code}</span></td>
+                    <td>
+                      <div><strong>{loan.customer_name}</strong></div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{loan.customer_code}</div>
+                    </td>
+                    <td><strong>₹{parseFloat(loan.loan_amount).toLocaleString('en-IN')}</strong></td>
+                    <td style={{ textTransform: 'capitalize' }}>
+                      <span className={`badge badge-${loan.loan_type === 'weekly' ? 'success' : 'info'}`}>
+                        {loan.loan_type}
+                      </span>
+                    </td>
+                    <td>₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}</td>
+                    <td>
+                      {loan.disbursed_amount ? (
+                        <div>
+                          <strong style={{ color: 'var(--info)' }}>₹{parseFloat(loan.disbursed_amount).toLocaleString('en-IN')}</strong>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{loan.disbursed_date ? loan.disbursed_date.split(/[T ]/)[0] : '-'}</div>
+                        </div>
+                      ) : (
+                        <span style={{ color: 'var(--warning)', fontWeight: 500 }}>Pending</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className={`badge badge-${loan.status === 'active' ? 'success' : (loan.status === 'completed' ? 'info' : 'warning')}`}>
+                        {loan.status}
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button
+                        className="btn btn-danger btn-sm"
+                        style={{ padding: '5px 8px' }}
+                        onClick={() => openDeleteConfirm(loan)}
+                        title="Delete Loan Agreement"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Controls */}
+        {totalItems > pageSize && (
+          <div className="pagination-container no-print" style={{ marginTop: '1rem' }}>
+            <div className="pagination-info">
+              Showing {startIndex + 1} to {endIndex} of {totalItems} entries
+            </div>
+            <div className="pagination-buttons">
+              <button
+                className="pagination-btn"
+                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                disabled={currentPage === 1}
+              >
+                Prev
+              </button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                <button
+                  key={page}
+                  className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
+                  onClick={() => setCurrentPage(page)}
+                >
+                  {page}
+                </button>
+              ))}
+              <button
+                className="pagination-btn"
+                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                disabled={currentPage === totalPages}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Delete Loan Confirmation Modal */}
+      {showDeleteModal && deletingLoan && (
+        <div className="modal-overlay" style={{ zIndex: 300 }}>
+          <div className="modal-content" style={{ maxWidth: '450px' }}>
+            <div className="modal-header">
+              <h3 className="modal-title" style={{ color: 'var(--danger)' }}>Confirm Agreement Deletion</h3>
+              <button className="modal-close" onClick={() => setShowDeleteModal(false)}>×</button>
+            </div>
+            <div className="modal-body" style={{ padding: '1.25rem' }}>
+              <p>
+                Are you sure you want to delete loan agreement <strong>{deletingLoan.loan_code}</strong> for customer <strong>{deletingLoan.customer_name}</strong>?
+              </p>
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
+                This will delete all payment schedules and collection receipts linked to this chit.
+              </p>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.5rem', justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowDeleteModal(false)}>
+                  Cancel
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary"
+                  style={{ background: 'var(--danger)', borderColor: 'var(--danger)' }}
+                  onClick={handleDeleteSubmit}
+                >
+                  Delete Agreement
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <style>{`
+        @keyframes spin {
+          0% { transform: rotate(0deg); }
+          100% { transform: rotate(360deg); }
+        }
+      `}</style>
     </div>
+  </div>
   );
 }
