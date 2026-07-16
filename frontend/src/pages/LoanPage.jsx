@@ -426,7 +426,7 @@ export default function LoanPage() {
         </div>
 
         {/* Agreements Table */}
-        <div className="table-wrapper" style={{ flex: 1, maxHeight: '550px' }}>
+        <div className="table-wrapper" style={{ flex: 1, maxHeight: '550px', maxWidth: '100%', overflowX: 'auto' }}>
           <table className="table" style={{ fontSize: '0.85rem' }}>
             <thead>
               <tr>

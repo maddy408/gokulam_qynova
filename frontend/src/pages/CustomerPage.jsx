@@ -278,7 +278,7 @@ export default function CustomerPage() {
           </button>
         </div>
 
-        <div className="table-wrapper" style={{ flex: 1, maxHeight: '550px' }}>
+        <div className="table-wrapper" style={{ flex: 1, maxHeight: '550px', maxWidth: '100%', overflowX: 'auto' }}>
           <table className="table">
             <thead>
               <tr>

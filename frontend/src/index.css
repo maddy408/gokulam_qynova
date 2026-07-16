@@ -614,6 +614,14 @@ button, input, select, textarea {
   margin-bottom: 1rem;
 }
 
+/* Special Collection Split Layout Grid */
+.split-layout {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
 /* Reports Filters and Actions */
 .report-toolbar {
   display: flex;
@@ -731,6 +739,12 @@ button, input, select, textarea {
 .print-banner {
   display: none;
 }
+.print-only {
+  display: none !important;
+}
+.screen-only {
+  display: block;
+}
 
 /* Printable CSS Settings */
 @media print {
@@ -771,6 +785,8 @@ button, input, select, textarea {
   
   .table-wrapper {
     border: none !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
   
   .table {
@@ -817,6 +833,12 @@ button, input, select, textarea {
   .print-date {
     font-size: 0.85rem !important;
     color: #475569 !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .screen-only {
+    display: none !important;
   }
 }
 
@@ -894,7 +916,7 @@ button, input, select, textarea {
   }
   
   /* Grid structures stack to 1 column */
-  .grid-2, .grid-3, .grid-4, .dashboard-stats, .stats-grid, .summary-cards {
+  .grid-2, .grid-3, .grid-4, .dashboard-stats, .stats-grid, .summary-cards, .split-layout {
     grid-template-columns: 1fr !important;
     gap: 1rem !important;
   }

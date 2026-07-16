@@ -119,11 +119,18 @@ DB_NAME=hustle_822_gokulamfinance
 
         // 5. Ensure Apache configuration is loaded and permissions are correct
         console.log('--- Running Post-Deployment Checks ---');
-        // Stop any background node instances on port 5001 if they are running
-        await runCommand(conn, 'fuser -k 5001/tcp || true');
-        // Explicitly start the new node app.js adapter bridge in the background
-        await runCommand(conn, `cd ${BACKEND_REMOTE_DIR} && nohup node app.js > node_server.log 2>&1 & disown`);
+        // Stop any background node and PHP instances on port 5001 if they are running
+        await runCommand(conn, 'pkill -f "node app.js.*api-gokulam-fincance" || true');
+        await runCommand(conn, 'pkill -f "php -S 0.0.0.0:5001" || true');
         
+        // Explicitly start the new node app.js adapter bridge in the background asynchronously
+        console.log('Starting PHP bridge adapter asynchronously...');
+        conn.exec(`export NVM_DIR="$HOME/.nvm" && [ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh" && cd ${BACKEND_REMOTE_DIR} && nohup node app.js </dev/null >node_server.log 2>&1 & disown`, (err, stream) => {
+          if (err) console.error('Error starting PHP bridge:', err);
+        });
+        
+        // Wait 2 seconds for server to bind
+        await new Promise(resolve => setTimeout(resolve, 2000));
         console.log('Deployment Completed Successfully!');
 
       } catch (uploadErr) {

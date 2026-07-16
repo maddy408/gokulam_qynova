@@ -3,11 +3,19 @@ import { api } from '../services/api';
 import { FileDown, Printer, Filter, Calendar, Search, RefreshCw, Landmark, User } from 'lucide-react';
 
 export default function ReportsPage() {
+  const getTodayDateString = () => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
+
   const [activeTab, setActiveTab] = useState('collected'); // 'collected' or 'pending'
   
   // Filter states
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [startDate, setStartDate] = useState(getTodayDateString());
+  const [endDate, setEndDate] = useState(getTodayDateString());
   const [loanType, setLoanType] = useState('all');
 
   // Customer filter states
@@ -28,6 +36,8 @@ export default function ReportsPage() {
   const [reportSummary, setReportSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [fullPrintData, setFullPrintData] = useState([]);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -208,8 +218,44 @@ export default function ReportsPage() {
   };
 
   // Print PDF Trigger
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    setLoading(true);
+    setError('');
+    const filters = {
+      ...(startDate ? { startDate } : {}),
+      ...(endDate ? { endDate } : {}),
+      loanType,
+      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
+      ...(selectedStaffId ? { staffId: selectedStaffId } : {})
+    };
+
+    try {
+      let data = [];
+      if (activeTab === 'collected') {
+        const res = await api.getCollectedReport(filters);
+        data = res.data || res;
+      } else if (activeTab === 'pending') {
+        const res = await api.getPendingReport(filters);
+        data = res.data || res;
+      } else {
+        const res = await api.getAuditLogs();
+        data = res.data || res;
+      }
+      setFullPrintData(data);
+      setIsPrinting(true);
+
+      // Short delay for React render cycle
+      setTimeout(() => {
+        window.print();
+        setIsPrinting(false);
+        setFullPrintData([]);
+      }, 300);
+    } catch (err) {
+      console.error(err);
+      setError('Failed to prepare printing data: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -492,7 +538,7 @@ export default function ReportsPage() {
         const totalPages = Math.ceil(totalItems / pageSize) || 1;
         const startIndex = (currentPage - 1) * pageSize;
         const endIndex = Math.min(startIndex + pageSize, totalItems);
-        const paginatedData = activeData;
+        const paginatedData = isPrinting ? fullPrintData : activeData;
 
         return (
           <>

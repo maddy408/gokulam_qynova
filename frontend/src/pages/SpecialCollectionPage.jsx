@@ -315,12 +315,12 @@ export default function SpecialCollectionPage() {
 
       {/* Main Split Repayments Grid */}
       {addedLoans.length > 0 ? (
-        <form onSubmit={handleSubmit} className="split-layout" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1.5rem', alignItems: 'start' }}>
+        <form onSubmit={handleSubmit} className="split-layout">
           
           {/* Left Side: Added Loans Table */}
           <div className="card" style={{ margin: 0, minHeight: '350px', display: 'flex', flexDirection: 'column' }}>
             <h3 className="card-title">Pending Repayment Basket ({addedLoans.length} Loans)</h3>
-            <div className="table-wrapper" style={{ flex: 1, maxHeight: '500px' }}>
+            <div className="table-wrapper" style={{ flex: 1, maxHeight: '500px', maxWidth: '100%', overflowX: 'auto' }}>
               <table className="table">
                 <thead>
                   <tr>
