@@ -47,6 +47,8 @@ function handleCreateCustomer() {
     $address = isset($body['address']) ? trim($body['address']) : null;
     $check_numbers = isset($body['check_numbers']) ? trim($body['check_numbers']) : null;
     $customer_type = isset($body['customer_type']) ? trim($body['customer_type']) : 'default';
+    $referer_name = isset($body['referer_name']) ? trim($body['referer_name']) : null;
+    $referer_mobile = isset($body['referer_mobile']) ? trim($body['referer_mobile']) : null;
 
     if (empty($name) || empty($mobile)) {
         http_response_code(400);
@@ -66,10 +68,10 @@ function handleCreateCustomer() {
 
         $stmt = $pdo->prepare("
             INSERT INTO customers 
-            (customer_code, name, mobile, address, check_numbers, customer_type, created_by) 
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            (customer_code, name, mobile, address, check_numbers, customer_type, referer_name, referer_mobile, created_by) 
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$customer_code, $name, $mobile, $address, $check_numbers, $customer_type, $payload['userId']]);
+        $stmt->execute([$customer_code, $name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $payload['userId']]);
         $customerId = $pdo->lastInsertId();
 
         // Audit Log
@@ -86,7 +88,9 @@ function handleCreateCustomer() {
                 "mobile" => $mobile,
                 "address" => $address,
                 "check_numbers" => $check_numbers,
-                "customer_type" => $customer_type
+                "customer_type" => $customer_type,
+                "referer_name" => $referer_name,
+                "referer_mobile" => $referer_mobile
             ]
         ]);
     } catch (PDOException $e) {
@@ -105,6 +109,8 @@ function handleUpdateCustomer($id) {
     $address = isset($body['address']) ? trim($body['address']) : null;
     $check_numbers = isset($body['check_numbers']) ? trim($body['check_numbers']) : null;
     $customer_type = isset($body['customer_type']) ? trim($body['customer_type']) : 'default';
+    $referer_name = isset($body['referer_name']) ? trim($body['referer_name']) : null;
+    $referer_mobile = isset($body['referer_mobile']) ? trim($body['referer_mobile']) : null;
 
     if (empty($name) || empty($mobile)) {
         http_response_code(400);
@@ -127,10 +133,10 @@ function handleUpdateCustomer($id) {
 
         $stmt = $pdo->prepare("
             UPDATE customers 
-            SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, updated_by = ?
+            SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, referer_name = ?, referer_mobile = ?, updated_by = ?
             WHERE id = ?
         ");
-        $stmt->execute([$name, $mobile, $address, $check_numbers, $customer_type, $payload['userId'], $id]);
+        $stmt->execute([$name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $payload['userId'], $id]);
 
         // Audit Log
         logActivity($pdo, $payload['userId'], 'Customer Updated', "Updated customer details for {$name} ({$existing['customer_code']}).");

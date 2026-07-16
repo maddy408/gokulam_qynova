@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from './services/api';
 import LoginPage from './pages/LoginPage';
 import CollectionPage from './pages/CollectionPage';
+import SpecialCollectionPage from './pages/SpecialCollectionPage';
 import DashboardPage from './pages/DashboardPage';
 import CustomerPage from './pages/CustomerPage';
 import LoanPage from './pages/LoanPage';
@@ -44,7 +45,7 @@ export default function App() {
       case 'collection':
         return <CollectionPage customerType="default" />;
       case 'special_collection':
-        return <CollectionPage customerType="special" />;
+        return <SpecialCollectionPage />;
       case 'dashboard':
         return <DashboardPage />;
       case 'customer':

@@ -39,6 +39,8 @@ $routes = [
     // Auth
     ['POST', '#^/api/auth/login$#', 'routes/auth.php', 'handleLogin'],
     ['GET', '#^/api/auth/verify$#', 'routes/auth.php', 'handleVerify'],
+    ['POST', '#^/api/auth/logout$#', 'routes/auth.php', 'handleLogout'],
+    ['GET', '#^/api/auth/users$#', 'routes/auth.php', 'handleGetUsers'],
     ['POST', '#^/api/auth/change-password$#', 'routes/auth.php', 'handleChangePassword'],
     
     // Settings
@@ -64,6 +66,7 @@ $routes = [
     
     // Collections
     ['POST', '#^/api/collections$#', 'routes/collections.php', 'handleCreateCollection'],
+    ['POST', '#^/api/collections/bulk$#', 'routes/collections.php', 'handleBulkCreateCollection'],
     
     // Dashboard
     ['GET', '#^/api/dashboard/stats$#', 'routes/dashboard.php', 'handleGetDashboardStats'],

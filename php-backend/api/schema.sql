@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS customers (
     address TEXT,
     check_numbers TEXT,
     customer_type ENUM('default', 'special') DEFAULT 'default',
+    referer_name VARCHAR(255) NULL,
+    referer_mobile VARCHAR(20) NULL,
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -92,6 +94,7 @@ CREATE TABLE IF NOT EXISTS collections (
     payment_mode ENUM('Cash', 'UPI', 'Split') NOT NULL DEFAULT 'Cash',
     payment_date DATE NOT NULL,
     remarks TEXT,
+    collection_group VARCHAR(50) NULL,
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -118,7 +121,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     id INT AUTO_INCREMENT PRIMARY KEY,
     action_type VARCHAR(100) NOT NULL,
     action_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    created_by INT NULL,
-    action_description TEXT,
-    FOREIGN KEY (created_by) REFERENCES users(id)
+    user_id INT NULL,
+    details TEXT,
+    FOREIGN KEY (user_id) REFERENCES users(id)
 );

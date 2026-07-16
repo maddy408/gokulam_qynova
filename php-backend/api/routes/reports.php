@@ -280,9 +280,9 @@ function handleGetAuditLogs() {
                 a.action_type,
                 a.action_date,
                 IFNULL(u.name, 'System') as staff_name,
-                a.action_description as details
+                a.details
             FROM audit_logs a
-            LEFT JOIN users u ON a.created_by = u.id
+            LEFT JOIN users u ON a.user_id = u.id
 
             UNION ALL
 
@@ -296,7 +296,7 @@ function handleGetAuditLogs() {
             WHERE NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Customer Registered' 
-                  AND al.action_description = CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')')
+                  AND al.details = CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')')
             )
 
             UNION ALL
@@ -312,7 +312,7 @@ function handleGetAuditLogs() {
             WHERE NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Loan Agreement Created' 
-                  AND al.action_description = CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name)
+                  AND al.details = CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name)
             )
 
             UNION ALL
@@ -329,7 +329,7 @@ function handleGetAuditLogs() {
               AND NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Loan Disbursed' 
-                  AND al.action_description = CONCAT('Disbursed ₹', l.disbursed_amount, ' for loan ', l.loan_code, ' (', cust.name, ')')
+                  AND al.details = CONCAT('Disbursed ₹', l.disbursed_amount, ' for loan ', l.loan_code, ' (', cust.name, ')')
               )
 
             UNION ALL
@@ -346,7 +346,7 @@ function handleGetAuditLogs() {
             WHERE NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Payment Collected' 
-                  AND al.action_description = CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code)
+                  AND al.details = CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code)
             )
         ";
 

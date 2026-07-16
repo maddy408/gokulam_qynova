@@ -144,7 +144,7 @@ export default function ReportsPage() {
     try {
       if (activeTab === 'collected') {
         const fullData = await api.getCollectedReport(filters);
-        headers = ['Payment Date', 'Cust Name', 'Cust Code', 'Mobile', 'Loan Code', 'Loan Type', 'Collected (₹)', 'Cash Portion (₹)', 'UPI Portion (₹)', 'Mode', 'Collector', 'Remarks'];
+        headers = ['Payment Date', 'Cust Name', 'Cust Code', 'Mobile', 'Loan Code', 'Loan Type', 'Collected (₹)', 'Cash Portion (₹)', 'UPI Portion (₹)', 'Mode', 'Bulk Group ID', 'Collector', 'Remarks'];
         rows = fullData.map(c => [
           c.payment_date.split(/[T ]/)[0],
           c.customer_name,
@@ -156,6 +156,7 @@ export default function ReportsPage() {
           c.amount_cash,
           c.amount_upi,
           c.payment_mode,
+          c.collection_group || '',
           c.collector_name || 'Staff',
           c.remarks || ''
         ]);
@@ -538,11 +539,18 @@ export default function ReportsPage() {
                             <td>₹{c.amount_cash}</td>
                             <td>₹{c.amount_upi}</td>
                             <td>
-                              <span className={`badge badge-${
-                                c.payment_mode === 'Cash' ? 'success' : (c.payment_mode === 'UPI' ? 'info' : 'warning')
-                              }`}>
-                                {c.payment_mode}
-                              </span>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'center' }}>
+                                <span className={`badge badge-${
+                                  c.payment_mode === 'Cash' ? 'success' : (c.payment_mode === 'UPI' ? 'info' : 'warning')
+                                }`}>
+                                  {c.payment_mode}
+                                </span>
+                                {c.collection_group && (
+                                  <span className="badge badge-secondary" style={{ fontSize: '0.65rem', padding: '0.1rem 0.25rem' }} title={`Group ID: ${c.collection_group}`}>
+                                    Bulk Pay
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="no-print">{c.collector_name || 'Staff'}</td>
                             <td className="no-print" style={{ fontSize: '0.8rem', maxWidth: '150px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

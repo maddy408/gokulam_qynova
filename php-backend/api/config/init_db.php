@@ -76,6 +76,30 @@ function initDatabase() {
             $pdo->exec("ALTER TABLE customers ADD COLUMN customer_type ENUM('default', 'special') DEFAULT 'default'");
         }
 
+        // Dynamically alter customers table to add referer_name if it doesn't exist
+        try {
+            $pdo->query("SELECT referer_name FROM customers LIMIT 1");
+        } catch (PDOException $e) {
+            logProgress("Adding referer_name column to customers table...");
+            $pdo->exec("ALTER TABLE customers ADD COLUMN referer_name VARCHAR(255) NULL");
+        }
+
+        // Dynamically alter customers table to add referer_mobile if it doesn't exist
+        try {
+            $pdo->query("SELECT referer_mobile FROM customers LIMIT 1");
+        } catch (PDOException $e) {
+            logProgress("Adding referer_mobile column to customers table...");
+            $pdo->exec("ALTER TABLE customers ADD COLUMN referer_mobile VARCHAR(20) NULL");
+        }
+
+        // Dynamically alter collections table to add collection_group if it doesn't exist
+        try {
+            $pdo->query("SELECT collection_group FROM collections LIMIT 1");
+        } catch (PDOException $e) {
+            logProgress("Adding collection_group column to collections table...");
+            $pdo->exec("ALTER TABLE collections ADD COLUMN collection_group VARCHAR(50) NULL");
+        }
+
         // Dynamically alter tables to add is_deleted if they don't exist
         $tablesToAlter = ['customers', 'loans', 'collections', 'emi_schedules'];
         foreach ($tablesToAlter as $table) {

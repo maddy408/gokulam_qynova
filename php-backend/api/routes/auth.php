@@ -122,3 +122,29 @@ function handleChangePassword() {
         echo json_encode(["error" => "Database error: " . $e->getMessage()]);
     }
 }
+
+function handleLogout() {
+    $payload = getAuthPayload();
+    $pdo = getDbConnection();
+    try {
+        $stmt = $pdo->prepare("UPDATE users SET last_token = NULL WHERE id = ?");
+        $stmt->execute([$payload['userId']]);
+        echo json_encode(["message" => "Logged out successfully"]);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleGetUsers() {
+    getAuthPayload();
+    $pdo = getDbConnection();
+    try {
+        $stmt = $pdo->query("SELECT id, username, name, role FROM users ORDER BY name ASC");
+        $rows = $stmt->fetchAll();
+        echo json_encode($rows);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}

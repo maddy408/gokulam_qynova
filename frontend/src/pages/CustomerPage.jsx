@@ -9,6 +9,8 @@ export default function CustomerPage() {
   const [address, setAddress] = useState('');
   const [checkNumbers, setCheckNumbers] = useState('');
   const [customerType, setCustomerType] = useState('default');
+  const [refererName, setRefererName] = useState('');
+  const [refererMobile, setRefererMobile] = useState('');
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -64,7 +66,9 @@ export default function CustomerPage() {
         mobile,
         address: address.trim() || null,
         check_numbers: checkNumbers.trim() || null,
-        customer_type: customerType
+        customer_type: 'default',
+        referer_name: refererName.trim() || null,
+        referer_mobile: refererMobile.trim() || null
       };
 
       if (editingCustomer) {
@@ -82,6 +86,8 @@ export default function CustomerPage() {
       setAddress('');
       setCheckNumbers('');
       setCustomerType('default');
+      setRefererName('');
+      setRefererMobile('');
       setShowFormMobile(false);
       
       // Refresh list
@@ -101,6 +107,8 @@ export default function CustomerPage() {
     setAddress(cust.address || '');
     setCheckNumbers(cust.check_numbers || '');
     setCustomerType(cust.customer_type || 'default');
+    setRefererName(cust.referer_name || '');
+    setRefererMobile(cust.referer_mobile || '');
     setShowFormMobile(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -112,6 +120,8 @@ export default function CustomerPage() {
     setAddress('');
     setCheckNumbers('');
     setCustomerType('default');
+    setRefererName('');
+    setRefererMobile('');
     setShowFormMobile(false);
   };
 
@@ -222,17 +232,28 @@ export default function CustomerPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-type">Customer Classification <span style={{ color: 'var(--danger)' }}>*</span></label>
-            <select
-              id="cust-type"
+            <label className="form-label" htmlFor="cust-referer-name">Referrer Name</label>
+            <input
+              type="text"
+              id="cust-referer-name"
               className="form-control"
-              value={customerType}
-              onChange={(e) => setCustomerType(e.target.value)}
-              required
-            >
-              <option value="default">Default Customer</option>
-              <option value="special">Special Customer</option>
-            </select>
+              placeholder="Referrer's full name (Optional)"
+              value={refererName}
+              onChange={(e) => setRefererName(e.target.value)}
+            />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label" htmlFor="cust-referer-mobile">Referrer Mobile Number</label>
+            <input
+              type="tel"
+              id="cust-referer-mobile"
+              className="form-control"
+              placeholder="10-digit number (Optional)"
+              pattern="[0-9]{10}"
+              value={refererMobile}
+              onChange={(e) => setRefererMobile(e.target.value)}
+            />
           </div>
 
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
@@ -280,10 +301,12 @@ export default function CustomerPage() {
                   <tr key={cust.id}>
                     <td><span className="badge badge-info">{cust.customer_code}</span></td>
                     <td>
-                      <strong>{cust.name}</strong>{' '}
-                      <span className={`badge badge-${cust.customer_type === 'special' ? 'warning' : 'secondary'}`} style={{ fontSize: '0.7rem', padding: '0.15rem 0.35rem', textTransform: 'capitalize' }}>
-                        {cust.customer_type || 'default'}
-                      </span>
+                      <strong>{cust.name}</strong>
+                      {(cust.referer_name || cust.referer_mobile) && (
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                          Ref: {cust.referer_name || '-'}{cust.referer_mobile ? ` (${cust.referer_mobile})` : ''}
+                        </div>
+                      )}
                     </td>
                     <td>{cust.mobile}</td>
                     <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>

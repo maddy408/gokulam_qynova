@@ -189,6 +189,15 @@ export const api = {
     return handleResponse(res);
   },
 
+  collectBulkPayments: async (payload) => {
+    const res = await fetch(`${API_URL}/collections/bulk`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
+  },
+
   // Dashboard
   getDashboardStats: async () => {
     const res = await fetch(`${API_URL}/dashboard/stats`, {
