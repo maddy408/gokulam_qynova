@@ -69,11 +69,12 @@ export default function ReportsPage() {
   const fetchReportData = async (pageNumber = currentPage) => {
     setLoading(true);
     setError('');
+    const page = typeof pageNumber === 'number' ? pageNumber : 1;
     const filters = {
       ...(startDate ? { startDate } : {}),
       ...(endDate ? { endDate } : {}),
       loanType,
-      page: pageNumber,
+      page: page,
       limit: pageSize,
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
       ...(selectedStaffId ? { staffId: selectedStaffId } : {})
@@ -91,7 +92,7 @@ export default function ReportsPage() {
         setTotalItems(res.total || 0);
         setReportSummary(res.summary || null);
       } else {
-        const res = await api.getAuditLogs({ page: pageNumber, limit: pageSize });
+        const res = await api.getAuditLogs({ page: page, limit: pageSize });
         setAuditLogs(res.data || []);
         setTotalItems(res.total || 0);
         setReportSummary(null);
@@ -429,7 +430,7 @@ export default function ReportsPage() {
             </div>
           </div>
 
-          <button className="btn btn-secondary btn-sm" onClick={fetchReportData} disabled={loading}>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchReportData(1); }} disabled={loading}>
             {loading ? <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> : 'Apply Filters'}
           </button>
         </div>
