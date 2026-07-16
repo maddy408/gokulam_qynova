@@ -199,7 +199,7 @@ export default function LoanPage() {
         {showFormMobile ? 'Hide Creation Form' : 'Create New Loan Agreement'}
       </button>
 
-      <div className="split-layout-loans">
+      <div className="split-layout-form">
         {/* Create New Loan Agreement Form */}
         <div className={`card ${showFormMobile ? 'mobile-expanded-form' : 'mobile-collapsed-form'}`} style={{ height: 'fit-content' }}>
         <h3 className="card-title" style={{ fontSize: '1.2rem' }}>

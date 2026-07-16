@@ -446,7 +446,7 @@ export default function CollectionPage({ customerType = 'default' }) {
               {customerType === 'special' ? 'Special Customer Loan Agreements' : 'Default Customer Loan Agreements'}
             </h3>
             
-            <div className="table-wrapper" style={{ maxHeight: '550px' }}>
+            <div className="table-wrapper" style={{ maxHeight: '550px', maxWidth: '100%', overflowX: 'auto' }}>
               <table className="table" style={{ fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
@@ -666,7 +666,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 </button>
               </div>
             </div>
-            <div className="table-wrapper">
+            <div className="table-wrapper" style={{ maxWidth: '100%', overflowX: 'auto' }}>
               <table className="table">
                 <thead>
                   <tr>

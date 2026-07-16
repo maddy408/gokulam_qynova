@@ -614,12 +614,26 @@ button, input, select, textarea {
   margin-bottom: 1rem;
 }
 
-/* Special Collection Split Layout Grid */
-.split-layout {
+/* Split Layout for Pages with Form (Left) & List (Right) */
+.split-layout-form {
   display: grid;
-  grid-template-columns: 2fr 1fr;
+  grid-template-columns: 360px 1fr;
   gap: 1.5rem;
   align-items: start;
+}
+.split-layout-form > * {
+  min-width: 0;
+}
+
+/* Split Layout for Basket Pages (Basket Left, Checkout Right) */
+.split-layout-basket {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 1.5rem;
+  align-items: start;
+}
+.split-layout-basket > * {
+  min-width: 0;
 }
 
 /* Reports Filters and Actions */
@@ -916,7 +930,7 @@ button, input, select, textarea {
   }
   
   /* Grid structures stack to 1 column */
-  .grid-2, .grid-3, .grid-4, .dashboard-stats, .stats-grid, .summary-cards, .split-layout {
+  .grid-2, .grid-3, .grid-4, .dashboard-stats, .stats-grid, .summary-cards, .split-layout-form, .split-layout-basket {
     grid-template-columns: 1fr !important;
     gap: 1rem !important;
   }

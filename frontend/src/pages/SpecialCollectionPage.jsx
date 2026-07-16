@@ -315,7 +315,7 @@ export default function SpecialCollectionPage() {
 
       {/* Main Split Repayments Grid */}
       {addedLoans.length > 0 ? (
-        <form onSubmit={handleSubmit} className="split-layout">
+        <form onSubmit={handleSubmit} className="split-layout-basket">
           
           {/* Left Side: Added Loans Table */}
           <div className="card" style={{ margin: 0, minHeight: '350px', display: 'flex', flexDirection: 'column' }}>

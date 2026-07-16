@@ -168,7 +168,7 @@ export default function CustomerPage() {
         {showFormMobile ? 'Hide Registration Form' : (editingCustomer ? 'Open Edit Form' : 'Register New Customer')}
       </button>
 
-      <div className="split-layout">
+      <div className="split-layout-form">
         {/* Add/Edit Customer Form */}
         <div className={`card ${showFormMobile ? 'mobile-expanded-form' : 'mobile-collapsed-form'}`} style={{ height: 'fit-content' }}>
         <h3 className="card-title">
