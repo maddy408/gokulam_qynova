@@ -306,7 +306,7 @@ export default function SpecialCollectionPage() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <h1 className="page-title">Special Collection (Bulk Repayments)</h1>
         
@@ -362,7 +362,7 @@ export default function SpecialCollectionPage() {
               <input
                 type="text"
                 className="form-control"
-                style={{ height: '44px' }}
+                style={{ height: '36px' }}
                 placeholder="Search by Customer Name, Customer Code, Mobile, or Loan Code..."
                 value={searchQuery}
                 onChange={handleSearchChange}
@@ -624,10 +624,10 @@ export default function SpecialCollectionPage() {
         </form>
       ) : (
         /* Empty basket view */
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3.5rem', color: 'var(--text-muted)', textAlign: 'center', border: '2px dashed var(--border-color)', background: 'transparent' }}>
-          <User size={48} style={{ strokeWidth: '1.5px', marginBottom: '1rem', color: 'var(--text-muted)' }} />
-          <h4 style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Repayment Basket is Empty</h4>
-          <p style={{ maxWidth: '400px', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '1.75rem 1rem', color: 'var(--text-muted)', textAlign: 'center', border: '1.5px dashed #cbd5e1', background: '#ffffff' }}>
+          <User size={32} style={{ strokeWidth: '1.5px', marginBottom: '0.5rem', color: 'var(--text-muted)' }} />
+          <h4 style={{ fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.25rem', fontSize: '0.95rem' }}>Repayment Basket is Empty</h4>
+          <p style={{ maxWidth: '400px', fontSize: '0.8rem', marginBottom: '0.85rem' }}>
             Please search for outstanding loans by typing a customer's name, code, or loan code in the search bar above to build your batch repayment list.
           </p>
 
