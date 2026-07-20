@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
-import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCircle2, RefreshCw, User, HelpCircle } from 'lucide-react';
+import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCircle2, RefreshCw, User, Eye, RotateCcw } from 'lucide-react';
 
 export default function SpecialCollectionPage() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -24,6 +24,29 @@ export default function SpecialCollectionPage() {
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitLoading, setSubmitLoading] = useState(false);
+
+  // Recent bulk summaries state
+  const [recentSummaries, setRecentSummaries] = useState([]);
+  const [recentLoading, setRecentLoading] = useState(false);
+  const [selectedSummaryModal, setSelectedSummaryModal] = useState(null);
+  const [loadLastLoading, setLoadLastLoading] = useState(false);
+
+  // Fetch recent summaries on mount
+  const fetchRecentSummaries = async () => {
+    setRecentLoading(true);
+    try {
+      const data = await api.getBulkSummary();
+      setRecentSummaries(data || []);
+    } catch (err) {
+      console.error('Error fetching bulk summary:', err);
+    } finally {
+      setRecentLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchRecentSummaries();
+  }, []);
 
   // Close search dropdown when clicking outside
   useEffect(() => {
@@ -52,7 +75,6 @@ export default function SpecialCollectionPage() {
 
     setSearchLoading(true);
     try {
-      // Search all loans (without customer type constraint)
       const data = await api.searchLoans(val);
       setSearchResults(data || []);
       setShowDropdown(true);
@@ -73,7 +95,6 @@ export default function SpecialCollectionPage() {
     setSuccessMsg('');
     setErrorMsg('');
 
-    // Check if already added
     if (addedLoans.some(item => item.loanId === loan.id)) {
       setSearchError(`Loan ${loan.loan_code} is already added in the batch list.`);
       return;
@@ -84,7 +105,6 @@ export default function SpecialCollectionPage() {
       return;
     }
 
-    // Find earliest pending installment
     const schedules = loan.schedules || [];
     const earliestPending = schedules.find(s => s.status !== 'paid');
 
@@ -108,10 +128,10 @@ export default function SpecialCollectionPage() {
       amountDue: parseFloat(earliestPending.amount_due),
       amountPaid: parseFloat(earliestPending.amount_paid),
       pendingAmount: pendingAmt,
-      amountToPay: pendingAmt // default to pay full due
+      amountToPay: pendingAmt
     };
 
-    setAddedLoans([...addedLoans, newItem]);
+    setAddedLoans(prev => [...prev, newItem]);
   };
 
   // Remove loan from batch list
@@ -133,6 +153,73 @@ export default function SpecialCollectionPage() {
     }));
   };
 
+  // Load batch items into active basket
+  const loadBatchToBasket = async (items) => {
+    if (!items || items.length === 0) return;
+    setLoadLastLoading(true);
+    setSearchError('');
+    setSuccessMsg('');
+    setErrorMsg('');
+
+    try {
+      const uniqueLoanIds = [...new Set(items.map(item => item.loan_id))];
+      let loadedCount = 0;
+      let skippedCount = 0;
+
+      const newBatchItems = [...addedLoans];
+
+      for (const loanId of uniqueLoanIds) {
+        try {
+          const loan = await api.getLoanById(loanId);
+          if (loan && loan.status === 'active') {
+            const schedules = loan.schedules || [];
+            const earliestPending = schedules.find(s => s.status !== 'paid');
+            if (earliestPending && !newBatchItems.some(existing => existing.loanId === loan.id)) {
+              const pendingAmt = parseFloat(earliestPending.amount_due) - parseFloat(earliestPending.amount_paid);
+              newBatchItems.push({
+                loanId: loan.id,
+                loanCode: loan.loan_code,
+                customerName: loan.customer_name,
+                customerCode: loan.customer_code,
+                mobile: loan.mobile,
+                emiAmount: parseFloat(loan.emi_amount),
+                scheduleId: earliestPending.id,
+                installmentNumber: earliestPending.installment_number,
+                dueDate: earliestPending.due_date,
+                amountDue: parseFloat(earliestPending.amount_due),
+                amountPaid: parseFloat(earliestPending.amount_paid),
+                pendingAmount: pendingAmt,
+                amountToPay: pendingAmt
+              });
+              loadedCount++;
+            } else {
+              skippedCount++;
+            }
+          }
+        } catch (e) {
+          console.error(`Failed to fetch loan ${loanId}:`, e);
+        }
+      }
+
+      setAddedLoans(newBatchItems);
+      setSuccessMsg(`Pre-loaded ${loadedCount} loans into your repayment basket! You can search and add more loan customers anytime.`);
+    } catch (err) {
+      setErrorMsg('Failed to pre-load batch: ' + err.message);
+    } finally {
+      setLoadLastLoading(false);
+    }
+  };
+
+  // Load last saved bulk batch
+  const handleLoadLastBulkBatch = () => {
+    if (recentSummaries.length === 0) {
+      setErrorMsg('No previous bulk repayment batch found.');
+      return;
+    }
+    const lastBatch = recentSummaries[0];
+    loadBatchToBasket(lastBatch.items || []);
+  };
+
   // Calculate totals
   const totalPendingDue = addedLoans.reduce((sum, item) => sum + item.pendingAmount, 0);
   const totalAmountToCollect = addedLoans.reduce((sum, item) => sum + item.amountToPay, 0);
@@ -146,14 +233,12 @@ export default function SpecialCollectionPage() {
       setAmountCash('0');
       setAmountUpi(totalAmountToCollect.toString());
     } else if (paymentMode === 'Split') {
-      // Set default split split half-half
       const half = totalAmountToCollect / 2;
       setAmountCash(half.toFixed(2));
       setAmountUpi(half.toFixed(2));
     }
   }, [paymentMode, totalAmountToCollect]);
 
-  // Form validations for split amounts
   const cashVal = parseFloat(amountCash) || 0;
   const upiVal = parseFloat(amountUpi) || 0;
   const isSplitValid = paymentMode !== 'Split' || Math.abs(totalAmountToCollect - (cashVal + upiVal)) < 0.01;
@@ -177,14 +262,12 @@ export default function SpecialCollectionPage() {
       return;
     }
 
-    // Ensure split sums match total if in Split mode
     if (paymentMode === 'Split' && !isSplitValid) {
       setErrorMsg('The sum of Cash split and UPI split must equal the Total Amount to Collect.');
       setSubmitLoading(false);
       return;
     }
 
-    // Ensure no loan has amountToPay <= 0
     const hasInvalidPayments = addedLoans.some(item => item.amountToPay <= 0);
     if (hasInvalidPayments) {
       setErrorMsg('Every loan in the list must have a payment amount greater than ₹0.');
@@ -192,7 +275,6 @@ export default function SpecialCollectionPage() {
       return;
     }
 
-    // Prepare payload
     const payload = {
       payments: addedLoans.map(item => ({
         loan_id: item.loanId,
@@ -211,10 +293,10 @@ export default function SpecialCollectionPage() {
       const res = await api.collectBulkPayments(payload);
       setSuccessMsg(`Successfully processed ${addedLoans.length} repayments! Transaction Code: ${res.bulk_group}`);
       
-      // Clear batch state
       setAddedLoans([]);
       setRemarks('');
       setSearchQuery('');
+      fetchRecentSummaries();
     } catch (err) {
       console.error(err);
       setErrorMsg(err.message || 'Failed to submit bulk repayments.');
@@ -225,8 +307,26 @@ export default function SpecialCollectionPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      <div className="page-header">
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <h1 className="page-title">Special Collection (Bulk Repayments)</h1>
+        
+        {recentSummaries.length > 0 && (
+          <button 
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleLoadLastBulkBatch}
+            disabled={loadLastLoading}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}
+            title="Load loan accounts from the last saved bulk batch"
+          >
+            {loadLastLoading ? (
+              <RefreshCw size={16} style={{ animation: 'spin 1.5s linear infinite' }} />
+            ) : (
+              <RotateCcw size={16} />
+            )}
+            Load Last Bulk Basket
+          </button>
+        )}
       </div>
 
       {successMsg && <div className="alert alert-success"><CheckCircle2 size={18} /> {successMsg}</div>}
@@ -235,7 +335,22 @@ export default function SpecialCollectionPage() {
 
       {/* Top Search bar */}
       <div className="card" style={{ zIndex: 10 }}>
-        <h3 className="card-title"><PlusCircle size={20} className="brand-icon" /> Search & Add Outstanding Loans</h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <h3 className="card-title" style={{ margin: 0 }}>
+            <PlusCircle size={20} className="brand-icon" /> Search & Add Outstanding Loans
+          </h3>
+          {recentSummaries.length > 0 && (
+            <button 
+              type="button" 
+              className="btn btn-secondary btn-sm"
+              onClick={handleLoadLastBulkBatch}
+              disabled={loadLastLoading}
+              style={{ fontSize: '0.8rem' }}
+            >
+              + Add Previous Bulk Customers ({recentSummaries[0]?.total_loans || 0})
+            </button>
+          )}
+        </div>
         <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1rem' }}>
           Enter details to fetch outstanding loans. Added loans will show their earliest pending/outstanding installment.
         </p>
@@ -366,7 +481,7 @@ export default function SpecialCollectionPage() {
                           type="number"
                           step="0.01"
                           min="0.01"
-                          max={item.pendingAmount + 100000} // allow higher for prepayments if desired, but limit is high
+                          max={item.pendingAmount + 100000}
                           className="form-control"
                           style={{ textAlign: 'right', padding: '0.35rem 0.5rem', fontWeight: '700', color: 'var(--primary)' }}
                           value={item.amountToPay}
@@ -457,7 +572,6 @@ export default function SpecialCollectionPage() {
                   />
                 </div>
                 
-                {/* Match Warning */}
                 {!isSplitValid ? (
                   <div style={{ color: 'var(--danger)', fontSize: '0.75rem', fontWeight: 500, display: 'flex', gap: '4px', alignItems: 'center' }}>
                     <AlertCircle size={12} /> Cash + UPI (₹{(cashVal + upiVal).toFixed(2)}) must equal Total ₹{totalAmountToCollect.toFixed(2)}
@@ -513,9 +627,186 @@ export default function SpecialCollectionPage() {
         <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3.5rem', color: 'var(--text-muted)', textAlign: 'center', border: '2px dashed var(--border-color)', background: 'transparent' }}>
           <User size={48} style={{ strokeWidth: '1.5px', marginBottom: '1rem', color: 'var(--text-muted)' }} />
           <h4 style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Repayment Basket is Empty</h4>
-          <p style={{ maxWidth: '400px', fontSize: '0.85rem' }}>
+          <p style={{ maxWidth: '400px', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
             Please search for outstanding loans by typing a customer's name, code, or loan code in the search bar above to build your batch repayment list.
           </p>
+
+          {recentSummaries.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleLoadLastBulkBatch}
+              disabled={loadLastLoading}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+            >
+              {loadLastLoading ? <RefreshCw size={16} style={{ animation: 'spin 1.5s linear infinite' }} /> : <RotateCcw size={16} />}
+              Load Last Saved Bulk Batch ({recentSummaries[0]?.total_loans || 0} Loans)
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Recent Bulk Repayments Summary Card */}
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+          <h3 className="card-title" style={{ margin: 0 }}>
+            <Calendar size={20} className="brand-icon" /> Recent Bulk Repayments Summary
+          </h3>
+          <button className="btn btn-secondary btn-sm" onClick={fetchRecentSummaries} disabled={recentLoading}>
+            {recentLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'Refresh'}
+          </button>
+        </div>
+
+        <div className="table-wrapper" style={{ maxHeight: '450px', maxWidth: '100%', overflowX: 'auto' }}>
+          <table className="table" style={{ fontSize: '0.85rem' }}>
+            <thead>
+              <tr>
+                <th>Batch Code</th>
+                <th>Payment Date</th>
+                <th>Loans Count</th>
+                <th>Total Collected</th>
+                <th>Cash / UPI Split</th>
+                <th>Mode</th>
+                <th>Collected By</th>
+                <th style={{ textAlign: 'right' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recentLoading ? (
+                <tr>
+                  <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                    <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> Loading summary...
+                  </td>
+                </tr>
+              ) : recentSummaries.length === 0 ? (
+                <tr>
+                  <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                    No recent bulk repayments found.
+                  </td>
+                </tr>
+              ) : (
+                recentSummaries.map((summary, idx) => (
+                  <tr key={summary.collection_group}>
+                    <td>
+                      <span className="badge badge-info">{summary.collection_group}</span>
+                      {idx === 0 && <span className="badge badge-success" style={{ marginLeft: '4px', fontSize: '0.65rem' }}>Latest</span>}
+                    </td>
+                    <td>{summary.payment_date ? summary.payment_date.split(/[T ]/)[0] : '-'}</td>
+                    <td><strong>{summary.total_loans} Loans</strong></td>
+                    <td style={{ color: 'var(--primary)', fontWeight: 700 }}>
+                      ₹{summary.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </td>
+                    <td>
+                      <div style={{ fontSize: '0.75rem' }}>Cash: ₹{summary.total_cash.toLocaleString('en-IN')}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>UPI: ₹{summary.total_upi.toLocaleString('en-IN')}</div>
+                    </td>
+                    <td><span className="badge badge-warning">{summary.payment_mode}</span></td>
+                    <td>{summary.created_by_name || 'Staff'}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                          onClick={() => setSelectedSummaryModal(summary)}
+                          title="View Details"
+                        >
+                          <Eye size={14} /> Breakdown
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                          onClick={() => loadBatchToBasket(summary.items || [])}
+                          title="Load into Basket to create new batch"
+                        >
+                          <RotateCcw size={14} /> Re-Use Basket
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Summary Breakdown Modal */}
+      {selectedSummaryModal && (
+        <div className="modal-overlay" style={{ zIndex: 300 }}>
+          <div className="modal-content" style={{ maxWidth: '650px' }}>
+            <div className="modal-header">
+              <h3 className="modal-title">Bulk Batch Details: {selectedSummaryModal.collection_group}</h3>
+              <button className="modal-close" onClick={() => setSelectedSummaryModal(null)}>×</button>
+            </div>
+            <div className="modal-body" style={{ padding: '1.25rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem', backgroundColor: 'var(--bg-tertiary)', padding: '0.85rem', borderRadius: 'var(--border-radius-md)' }}>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Payment Date</div>
+                  <strong>{selectedSummaryModal.payment_date ? selectedSummaryModal.payment_date.split(/[T ]/)[0] : '-'}</strong>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Total Amount Collected</div>
+                  <strong style={{ color: 'var(--primary)', fontSize: '1.1rem' }}>₹{selectedSummaryModal.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Payment Mode</div>
+                  <span>{selectedSummaryModal.payment_mode}</span>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Collected By</div>
+                  <span>{selectedSummaryModal.created_by_name || 'Staff'}</span>
+                </div>
+              </div>
+
+              <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>Individual Receipts ({selectedSummaryModal.items?.length || 0})</h4>
+              <div className="table-wrapper" style={{ maxHeight: '300px', overflowY: 'auto' }}>
+                <table className="table" style={{ fontSize: '0.8rem' }}>
+                  <thead>
+                    <tr>
+                      <th>Loan Code</th>
+                      <th>Customer Name</th>
+                      <th>Inst #</th>
+                      <th style={{ textAlign: 'right' }}>Amount Paid</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(selectedSummaryModal.items || []).map(item => (
+                      <tr key={item.id}>
+                        <td><span className="badge badge-info">{item.loan_code}</span></td>
+                        <td>
+                          <strong>{item.customer_name}</strong>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.customer_code}</div>
+                        </td>
+                        <td>#{item.installment_number}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary)' }}>
+                          ₹{item.amount_received.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', marginTop: '1.25rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const items = selectedSummaryModal.items || [];
+                    setSelectedSummaryModal(null);
+                    loadBatchToBasket(items);
+                  }}
+                >
+                  <RotateCcw size={16} /> Load Loans into Basket
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={() => setSelectedSummaryModal(null)}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

@@ -65,6 +65,7 @@ $routes = [
     ['DELETE', '#^/api/loans/(\d+)$#', 'routes/loans.php', 'handleDeleteLoan'],
     
     // Collections
+    ['GET', '#^/api/collections/bulk-summary$#', 'routes/collections.php', 'handleGetBulkSummary'],
     ['POST', '#^/api/collections$#', 'routes/collections.php', 'handleCreateCollection'],
     ['POST', '#^/api/collections/bulk$#', 'routes/collections.php', 'handleBulkCreateCollection'],
     

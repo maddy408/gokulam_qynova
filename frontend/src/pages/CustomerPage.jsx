@@ -7,7 +7,6 @@ export default function CustomerPage() {
   const [name, setName] = useState('');
   const [mobile, setMobile] = useState('');
   const [address, setAddress] = useState('');
-  const [checkNumbers, setCheckNumbers] = useState('');
   const [customerType, setCustomerType] = useState('default');
   const [refererName, setRefererName] = useState('');
   const [refererMobile, setRefererMobile] = useState('');
@@ -65,7 +64,6 @@ export default function CustomerPage() {
         name,
         mobile,
         address: address.trim() || null,
-        check_numbers: checkNumbers.trim() || null,
         customer_type: 'default',
         referer_name: refererName.trim() || null,
         referer_mobile: refererMobile.trim() || null
@@ -84,7 +82,6 @@ export default function CustomerPage() {
       setName('');
       setMobile('');
       setAddress('');
-      setCheckNumbers('');
       setCustomerType('default');
       setRefererName('');
       setRefererMobile('');
@@ -105,7 +102,6 @@ export default function CustomerPage() {
     setName(cust.name);
     setMobile(cust.mobile);
     setAddress(cust.address || '');
-    setCheckNumbers(cust.check_numbers || '');
     setCustomerType(cust.customer_type || 'default');
     setRefererName(cust.referer_name || '');
     setRefererMobile(cust.referer_mobile || '');
@@ -118,7 +114,6 @@ export default function CustomerPage() {
     setName('');
     setMobile('');
     setAddress('');
-    setCheckNumbers('');
     setCustomerType('default');
     setRefererName('');
     setRefererMobile('');
@@ -220,18 +215,6 @@ export default function CustomerPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-checks">Check Numbers (comma-separated)</label>
-            <input
-              type="text"
-              id="cust-checks"
-              className="form-control"
-              placeholder="e.g. CHQ1021, CHQ1022 (Optional)"
-              value={checkNumbers}
-              onChange={(e) => setCheckNumbers(e.target.value)}
-            />
-          </div>
-
-          <div className="form-group">
             <label className="form-label" htmlFor="cust-referer-name">Referrer Name</label>
             <input
               type="text"
@@ -285,14 +268,13 @@ export default function CustomerPage() {
                 <th>Code</th>
                 <th>Name</th>
                 <th>Mobile</th>
-                <th>Cheques</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {paginatedCustomers.length === 0 ? (
                 <tr>
-                  <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                  <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                     No customers found. Register a customer on the left.
                   </td>
                 </tr>
@@ -309,9 +291,6 @@ export default function CustomerPage() {
                       )}
                     </td>
                     <td>{cust.mobile}</td>
-                    <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                      {cust.check_numbers ? cust.check_numbers : '-'}
-                    </td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <button
                         className="btn btn-secondary btn-sm"

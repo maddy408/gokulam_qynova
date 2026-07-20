@@ -198,6 +198,13 @@ export const api = {
     return handleResponse(res);
   },
 
+  getBulkSummary: async () => {
+    const res = await fetch(`${API_URL}/collections/bulk-summary`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   // Dashboard
   getDashboardStats: async () => {
     const res = await fetch(`${API_URL}/dashboard/stats`, {

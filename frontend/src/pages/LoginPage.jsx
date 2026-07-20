@@ -30,7 +30,7 @@ export default function LoginPage({ onLoginSuccess }) {
           <span className="brand-icon">
             <Landmark size={32} />
           </span>
-          <span>GOKULAM FINANCE</span>
+          <span>GOKUL FINANCE</span>
         </div>
         <h2 className="login-title">Sign In</h2>
         <p className="login-subtitle">Enter your staff credentials to access</p>

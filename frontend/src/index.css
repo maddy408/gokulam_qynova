@@ -1,32 +1,32 @@
-/* Design System for Gokulam Finance */
+/* Design System for Gokul Finance */
 :root {
   --bg-primary: #f8fafc;
   --bg-secondary: #ffffff;
   --bg-tertiary: #f1f5f9;
   --border-color: #e2e8f0;
-  --border-focus: #800000;
+  --border-focus: #0080ff;
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #94a3b8;
   
-  --primary: #800000;
-  --primary-hover: #5a0000;
-  --primary-light: rgba(128, 0, 0, 0.08);
+  --primary: #0080ff;
+  --primary-hover: #0066cc;
+  --primary-light: rgba(0, 128, 255, 0.08);
   
-  --secondary: #4f46e5;
-  --secondary-hover: #3730a3;
+  --secondary: #6366f1;
+  --secondary-hover: #4f46e5;
   
-  --danger: #dc2626;
-  --danger-light: rgba(220, 38, 38, 0.08);
+  --danger: #ef4444;
+  --danger-light: rgba(239, 68, 68, 0.08);
   
-  --warning: #d97706;
-  --warning-light: rgba(217, 119, 6, 0.08);
+  --warning: #f59e0b;
+  --warning-light: rgba(245, 158, 11, 0.08);
   
   --info: #0284c7;
   --info-light: rgba(2, 132, 199, 0.08);
   
-  --card-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05), 0 0 0 1px rgba(0, 0, 0, 0.02);
-  --modal-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
+  --card-shadow: 0 4px 12px -2px rgba(0, 128, 255, 0.06), 0 2px 4px -2px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(226, 232, 240, 0.8);
+  --modal-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
   --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   
   --border-radius-sm: 6px;

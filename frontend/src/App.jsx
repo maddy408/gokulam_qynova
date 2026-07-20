@@ -69,7 +69,7 @@ export default function App() {
           <span className="brand-icon">
             <Landmark size={24} />
           </span>
-          <span>Gokulam Finance</span>
+          <span>Gokul Finance</span>
         </div>
 
         <nav className="nav-links">

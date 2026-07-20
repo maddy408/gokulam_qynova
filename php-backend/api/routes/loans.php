@@ -149,6 +149,7 @@ function handleGetLoans() {
         foreach ($loans as &$loan) {
             $loan['loan_amount'] = (float)$loan['loan_amount'];
             $loan['emi_amount'] = (float)$loan['emi_amount'];
+            $loan['excess_balance'] = (float)($loan['excess_balance'] ?? 0.00);
             if ($loan['disbursed_amount'] !== null) {
                 $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
             }
@@ -209,6 +210,7 @@ function handleSearchLoans() {
         foreach ($loans as &$loan) {
             $loan['loan_amount'] = (float)$loan['loan_amount'];
             $loan['emi_amount'] = (float)$loan['emi_amount'];
+            $loan['excess_balance'] = (float)($loan['excess_balance'] ?? 0.00);
             if ($loan['disbursed_amount'] !== null) {
                 $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
             }
@@ -254,6 +256,7 @@ function handleGetLoanById($id) {
 
         $loan['loan_amount'] = (float)$loan['loan_amount'];
         $loan['emi_amount'] = (float)$loan['emi_amount'];
+        $loan['excess_balance'] = (float)($loan['excess_balance'] ?? 0.00);
         if ($loan['disbursed_amount'] !== null) {
             $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
         }
@@ -439,6 +442,55 @@ function handleDisburseLoan($id) {
 
         $pdo->commit();
         echo json_encode(["message" => "Loan disbursed successfully"]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleUpdateExcessBalance($id) {
+    $payload = getAuthPayload();
+    $body = getJsonBody();
+
+    $amount = isset($body['amount']) ? (float)$body['amount'] : null;
+    $action = isset($body['action']) ? trim($body['action']) : 'add'; // 'add' or 'set'
+
+    if ($amount === null || $amount < 0) {
+        http_response_code(400);
+        echo json_encode(["error" => "Valid excess amount is required"]);
+        return;
+    }
+
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 FOR UPDATE");
+        $stmt->execute([$id]);
+        $loan = $stmt->fetch();
+
+        if (!$loan) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Loan not found"]);
+            return;
+        }
+
+        $currentExcess = (float)($loan['excess_balance'] ?? 0);
+        $newExcess = ($action === 'set') ? $amount : ($currentExcess + $amount);
+
+        $stmt = $pdo->prepare("UPDATE loans SET excess_balance = ?, updated_by = ? WHERE id = ?");
+        $stmt->execute([$newExcess, $payload['userId'], $id]);
+
+        $stmt = $pdo->prepare("SELECT name FROM customers WHERE id = ?");
+        $stmt->execute([$loan['customer_id']]);
+        $custName = $stmt->fetchColumn() ?: 'Unknown';
+
+        logActivity($pdo, $payload['userId'], 'Excess Balance Updated', "Updated excess balance for loan {$loan['loan_code']} ({$custName}) to ₹{$newExcess}");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Excess balance updated successfully", "excess_balance" => $newExcess]);
     } catch (PDOException $e) {
         $pdo->rollBack();
         http_response_code(500);

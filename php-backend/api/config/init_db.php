@@ -92,6 +92,22 @@ function initDatabase() {
             $pdo->exec("ALTER TABLE customers ADD COLUMN referer_mobile VARCHAR(20) NULL");
         }
 
+        // Dynamically alter loans table to add excess_balance if it doesn't exist
+        try {
+            $pdo->query("SELECT excess_balance FROM loans LIMIT 1");
+        } catch (PDOException $e) {
+            logProgress("Adding excess_balance column to loans table...");
+            $pdo->exec("ALTER TABLE loans ADD COLUMN excess_balance DECIMAL(15, 2) DEFAULT 0.00");
+        }
+
+        // Dynamically alter collections table to add amount_excess if it doesn't exist
+        try {
+            $pdo->query("SELECT amount_excess FROM collections LIMIT 1");
+        } catch (PDOException $e) {
+            logProgress("Adding amount_excess column to collections table...");
+            $pdo->exec("ALTER TABLE collections ADD COLUMN amount_excess DECIMAL(15, 2) DEFAULT 0.00");
+        }
+
         // Dynamically alter collections table to add collection_group if it doesn't exist
         try {
             $pdo->query("SELECT collection_group FROM collections LIMIT 1");
@@ -127,15 +143,15 @@ function initDatabase() {
 
             $stmt = $pdo->prepare("INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)");
             
-            $stmt->execute(['admin', $adminHash, 'Gokulam Admin', 'admin']);
+            $stmt->execute(['admin', $adminHash, 'Gokul Admin', 'admin']);
             $adminUserId = $pdo->lastInsertId();
 
-            $stmt->execute(['employee', $empHash, 'Gokulam Staff', 'employee']);
+            $stmt->execute(['employee', $empHash, 'Gokul Staff', 'employee']);
             $employeeUserId = $pdo->lastInsertId();
 
             // Seed 5 employee testing accounts (employee1 to employee5)
             for ($i = 1; $i <= 5; $i++) {
-                $stmt->execute(["employee{$i}", $empHash, "Gokulam Staff {$i}", 'employee']);
+                $stmt->execute(["employee{$i}", $empHash, "Gokul Staff {$i}", 'employee']);
             }
             logProgress("Users created successfully.");
         } else {

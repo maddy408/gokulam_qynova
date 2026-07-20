@@ -122,7 +122,7 @@ export default function CollectionPage({ customerType = 'default' }) {
     };
 
     const metaRows = [
-      ['GOKULAM FINANCE - REPAYMENT STATEMENT'],
+      ['GOKUL FINANCE - REPAYMENT STATEMENT'],
       ['Generated Date', new Date().toLocaleDateString('en-IN')],
       [],
       ['Customer Name', selectedLoan.customer_name],
@@ -260,7 +260,13 @@ export default function CollectionPage({ customerType = 'default' }) {
     if (!selectedLoan || !selectedLoan.schedules) return;
 
     setDisburseError('');
-    setDisburseDate(new Date().toISOString().split('T')[0]);
+    if (selectedLoan.disbursed_amount) {
+      setDisburseAmount(selectedLoan.disbursed_amount.toString());
+      setDisburseDate(selectedLoan.disbursed_date ? selectedLoan.disbursed_date.split(/[T ]/)[0] : new Date().toISOString().split('T')[0]);
+    } else {
+      setDisburseAmount('');
+      setDisburseDate(new Date().toISOString().split('T')[0]);
+    }
 
     // Calculate paid dues count and total paid amount
     const paidSchedules = selectedLoan.schedules.filter(s => s.status === 'paid');
@@ -270,8 +276,7 @@ export default function CollectionPage({ customerType = 'default' }) {
     setPaidDuesCount(duesCount);
     setTotalPaidAmount(paidSum);
 
-    setDisburseAmount(''); // Let user specify manually
-    setNewEmiAmount(selectedLoan.emi_amount.toString()); // default to current EMI
+    setNewEmiAmount(selectedLoan.emi_amount.toString());
     setShowDisburseModal(true);
   };
 
@@ -351,7 +356,7 @@ export default function CollectionPage({ customerType = 'default' }) {
     <div>
       {selectedLoan && (
         <div className="print-banner">
-          <div className="print-title">Gokulam Finance</div>
+          <div className="print-title">Gokul Finance</div>
           <p style={{ margin: '0.25rem 0 0 0', fontWeight: 600 }}>Loan Repayment Statement & Schedule</p>
           <div className="print-date" style={{ marginTop: '0.4rem' }}>
             Generated On: {new Date().toLocaleString('en-IN')}
@@ -631,25 +636,26 @@ export default function CollectionPage({ customerType = 'default' }) {
               </>
             )}
 
-            {!selectedLoan.disbursed_amount && (
-              selectedLoan.status === 'active' && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{
-                    width: '100%',
-                    marginTop: '1.25rem',
-                    background: 'linear-gradient(135deg, var(--primary), #1d4ed8)',
-                    border: 'none',
-                    height: '40px',
-                    fontWeight: 600,
-                    boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)'
-                  }}
-                  onClick={openDisburseModal}
-                >
-                  Disburse Chit
-                </button>
-              )
+            {selectedLoan.status === 'active' && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{
+                  width: '100%',
+                  marginTop: '1.25rem',
+                  background: selectedLoan.disbursed_amount 
+                    ? 'var(--bg-tertiary)' 
+                    : 'linear-gradient(135deg, var(--primary), #0066cc)',
+                  color: selectedLoan.disbursed_amount ? 'var(--text-primary)' : '#ffffff',
+                  border: selectedLoan.disbursed_amount ? '1px solid var(--border-color)' : 'none',
+                  height: '40px',
+                  fontWeight: 600,
+                  boxShadow: selectedLoan.disbursed_amount ? 'none' : '0 4px 6px -1px rgba(37, 99, 235, 0.2)'
+                }}
+                onClick={openDisburseModal}
+              >
+                {selectedLoan.disbursed_amount ? 'Edit Disbursement Details' : 'Disburse Chit'}
+              </button>
             )}
           </div>
 
@@ -904,7 +910,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 <button type="button" className="btn btn-secondary" onClick={() => setShowDisburseModal(false)}>
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary" style={{ background: 'linear-gradient(135deg, var(--primary), #1d4ed8)', border: 'none' }} disabled={disburseLoading}>
+                <button type="submit" className="btn btn-primary" style={{ background: 'linear-gradient(135deg, var(--primary), #0066cc)', border: 'none' }} disabled={disburseLoading}>
                   {disburseLoading ? 'Disbursing...' : 'Confirm Disbursal'}
                 </button>
               </div>

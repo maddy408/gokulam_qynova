@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
-import { Landmark, CheckCircle2, AlertCircle, RefreshCw, FileText, Trash2 } from 'lucide-react';
+import { Landmark, CheckCircle2, AlertCircle, RefreshCw, FileText, Trash2, Edit } from 'lucide-react';
 
 export default function LoanPage() {
   const [customers, setCustomers] = useState([]);
@@ -33,6 +33,15 @@ export default function LoanPage() {
   const [deletingLoan, setDeletingLoan] = useState(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showFormMobile, setShowFormMobile] = useState(false);
+
+  // Disburse edit modal state
+  const [editingDisburseLoan, setEditingDisburseLoan] = useState(null);
+  const [showDisburseModal, setShowDisburseModal] = useState(false);
+  const [disburseAmount, setDisburseAmount] = useState('');
+  const [disburseDate, setDisburseDate] = useState(new Date().toISOString().split('T')[0]);
+  const [newEmiAmount, setNewEmiAmount] = useState('');
+  const [disburseLoading, setDisburseLoading] = useState(false);
+  const [disburseError, setDisburseError] = useState('');
 
   // Fetch customers on mount
   useEffect(() => {
@@ -181,6 +190,58 @@ export default function LoanPage() {
       setError(err.message || 'Error deleting loan agreement.');
     } finally {
       setListLoading(false);
+    }
+  };
+
+  const openDisburseModal = (loan) => {
+    setEditingDisburseLoan(loan);
+    setDisburseError('');
+    if (loan.disbursed_amount) {
+      setDisburseAmount(loan.disbursed_amount.toString());
+      setDisburseDate(loan.disbursed_date ? loan.disbursed_date.split(/[T ]/)[0] : new Date().toISOString().split('T')[0]);
+    } else {
+      setDisburseAmount('');
+      setDisburseDate(new Date().toISOString().split('T')[0]);
+    }
+    setNewEmiAmount((loan.emi_amount || '').toString());
+    setShowDisburseModal(true);
+  };
+
+  const handleDisburseSubmit = async (e) => {
+    e.preventDefault();
+    if (!editingDisburseLoan) return;
+    setDisburseError('');
+    setDisburseLoading(true);
+
+    const amt = parseFloat(disburseAmount);
+    const newEmi = parseFloat(newEmiAmount);
+
+    if (isNaN(amt) || amt < 0) {
+      setDisburseError('Disbursement amount must be a positive number');
+      setDisburseLoading(false);
+      return;
+    }
+
+    if (isNaN(newEmi) || newEmi <= 0) {
+      setDisburseError('EMI amount must be a positive number');
+      setDisburseLoading(false);
+      return;
+    }
+
+    try {
+      await api.disburseLoan(editingDisburseLoan.id, {
+        disbursed_amount: amt,
+        disbursed_date: disburseDate,
+        new_emi_amount: newEmi
+      });
+      setSuccess(`Disbursement details for loan "${editingDisburseLoan.loan_code}" updated successfully.`);
+      setShowDisburseModal(false);
+      setEditingDisburseLoan(null);
+      fetchLoans(currentPage);
+    } catch (err) {
+      setDisburseError(err.message || 'Error updating disbursement.');
+    } finally {
+      setDisburseLoading(false);
     }
   };
 
@@ -478,14 +539,24 @@ export default function LoanPage() {
                       </span>
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      <button
-                        className="btn btn-danger btn-sm"
-                        style={{ padding: '5px 8px' }}
-                        onClick={() => openDeleteConfirm(loan)}
-                        title="Delete Loan Agreement"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '5px 8px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                          onClick={() => openDisburseModal(loan)}
+                          title={loan.disbursed_amount ? "Edit Disbursement Details" : "Disburse Loan"}
+                        >
+                          <Edit size={13} /> {loan.disbursed_amount ? 'Edit' : 'Disburse'}
+                        </button>
+                        <button
+                          className="btn btn-danger btn-sm"
+                          style={{ padding: '5px 8px' }}
+                          onClick={() => openDeleteConfirm(loan)}
+                          title="Delete Loan Agreement"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -559,6 +630,80 @@ export default function LoanPage() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Disburse / Edit Disbursement Modal */}
+      {showDisburseModal && editingDisburseLoan && (
+        <div className="modal-overlay" style={{ zIndex: 300 }}>
+          <div className="modal-content" style={{ maxWidth: '500px' }}>
+            <div className="modal-header">
+              <h3 className="modal-title">
+                {editingDisburseLoan.disbursed_amount ? 'Edit Disbursement Details' : 'Disburse Loan'}
+              </h3>
+              <button className="modal-close" onClick={() => setShowDisburseModal(false)}>×</button>
+            </div>
+            
+            {disburseError && <div className="alert alert-danger" style={{ padding: '0.5rem 0.75rem' }}>{disburseError}</div>}
+
+            <form onSubmit={handleDisburseSubmit} style={{ padding: '1rem 0 0 0' }}>
+              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.75rem 1rem', borderRadius: 'var(--border-radius-sm)', marginBottom: '1rem', fontSize: '0.85rem' }}>
+                <div><strong>Loan Code:</strong> {editingDisburseLoan.loan_code}</div>
+                <div><strong>Customer:</strong> {editingDisburseLoan.customer_name} ({editingDisburseLoan.customer_code})</div>
+                <div><strong>Total Loan Amount:</strong> ₹{parseFloat(editingDisburseLoan.loan_amount).toLocaleString('en-IN')}</div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Disbursement Date <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <input
+                  type="date"
+                  className="form-control"
+                  value={disburseDate}
+                  onChange={(e) => setDisburseDate(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Disbursed Amount (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  className="form-control"
+                  placeholder="e.g. 50000"
+                  value={disburseAmount}
+                  onChange={(e) => setDisburseAmount(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">EMI Amount (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.1"
+                  className="form-control"
+                  value={newEmiAmount}
+                  onChange={(e) => setNewEmiAmount(e.target.value)}
+                  required
+                />
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
+                  This amount will be updated across all unpaid installments for this loan.
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowDisburseModal(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={disburseLoading}>
+                  {disburseLoading ? 'Saving...' : (editingDisburseLoan.disbursed_amount ? 'Update Disbursement' : 'Confirm Disbursement')}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

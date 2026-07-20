@@ -72,6 +72,22 @@ const initDatabase = async () => {
       await db.query("ALTER TABLE customers ADD COLUMN customer_type ENUM('default', 'special') DEFAULT 'default'");
     }
 
+    // Dynamically alter loans table to add excess_balance if it doesn't exist
+    try {
+      await db.query('SELECT excess_balance FROM loans LIMIT 1');
+    } catch (e) {
+      console.log('Adding excess_balance column to loans table...');
+      await db.query('ALTER TABLE loans ADD COLUMN excess_balance DECIMAL(15, 2) DEFAULT 0.00');
+    }
+
+    // Dynamically alter collections table to add amount_excess if it doesn't exist
+    try {
+      await db.query('SELECT amount_excess FROM collections LIMIT 1');
+    } catch (e) {
+      console.log('Adding amount_excess column to collections table...');
+      await db.query('ALTER TABLE collections ADD COLUMN amount_excess DECIMAL(15, 2) DEFAULT 0.00');
+    }
+
     // Dynamically alter tables to add is_deleted if they don't exist
     const tablesToAlter = ['customers', 'loans', 'collections', 'emi_schedules'];
     for (const table of tablesToAlter) {
