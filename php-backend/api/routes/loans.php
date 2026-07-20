@@ -388,6 +388,101 @@ function handleCreateLoan() {
     }
 }
 
+function handleUpdateLoan($id) {
+    $payload = getAuthPayload();
+    $body = getJsonBody();
+
+    $customer_id = isset($body['customer_id']) ? (int)$body['customer_id'] : null;
+    $loan_code = isset($body['loan_code']) ? trim($body['loan_code']) : '';
+    $loan_amount = isset($body['loan_amount']) ? (float)$body['loan_amount'] : null;
+    $emi_amount = isset($body['emi_amount']) ? (float)$body['emi_amount'] : null;
+    $loan_type = isset($body['loan_type']) ? trim($body['loan_type']) : '';
+    $no_of_count = isset($body['no_of_count']) ? (int)$body['no_of_count'] : null;
+    $start_date = isset($body['start_date']) ? trim($body['start_date']) : '';
+
+    if (!$customer_id || !$loan_amount || !$emi_amount || empty($loan_type) || !$no_of_count || empty($start_date)) {
+        http_response_code(400);
+        echo json_encode(["error" => "All required fields (customer_id, loan_amount, emi_amount, loan_type, no_of_count, start_date) must be provided"]);
+        return;
+    }
+
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 LIMIT 1");
+        $stmt->execute([$id]);
+        $existing = $stmt->fetch();
+
+        if (!$existing) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Loan agreement not found"]);
+            return;
+        }
+
+        // Check if any EMI payment has already been collected
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM emi_schedules WHERE loan_id = ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0");
+        $stmt->execute([$id]);
+        $paidCount = (int)$stmt->fetchColumn();
+
+        if ($paidCount > 0) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(["error" => "Cannot edit loan parameters after first EMI repayment has been made."]);
+            return;
+        }
+
+        $finalLoanCode = !empty($loan_code) ? $loan_code : $existing['loan_code'];
+
+        // Update Loan Record
+        $stmt = $pdo->prepare("
+            UPDATE loans 
+            SET customer_id = ?, loan_code = ?, loan_amount = ?, emi_amount = ?, loan_type = ?, no_of_count = ?, start_date = ?, updated_by = ?
+            WHERE id = ?
+        ");
+        $stmt->execute([$customer_id, $finalLoanCode, $loan_amount, $emi_amount, $loan_type, $no_of_count, $start_date, $payload['userId'], $id]);
+
+        // Soft delete old schedules
+        $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ?");
+        $stmt->execute([$id]);
+
+        // Get settings
+        $stmt = $pdo->query("SELECT * FROM loan_settings ORDER BY id DESC LIMIT 1");
+        $settings = $stmt->fetch() ?: [
+            "weekly_collection_day" => 1,
+            "monthly_collection_type" => "day_of_week",
+            "monthly_collection_day_week_number" => 4,
+            "monthly_collection_day_of_week" => 1,
+            "monthly_collection_date_number" => 4
+        ];
+
+        // Generate new schedules
+        $dueDates = generateScheduleDates($loan_type, $start_date, $no_of_count, $settings);
+        $schedStmt = $pdo->prepare("
+            INSERT INTO emi_schedules (loan_id, installment_number, due_date, amount_due, created_by) 
+            VALUES (?, ?, ?, ?, ?)
+        ");
+        for ($i = 0; $i < count($dueDates); $i++) {
+            $schedStmt->execute([$id, $i + 1, $dueDates[$i], $emi_amount, $payload['userId']]);
+        }
+
+        // Audit log
+        $stmt = $pdo->prepare("SELECT name FROM customers WHERE id = ?");
+        $stmt->execute([$customer_id]);
+        $customerName = $stmt->fetchColumn() ?: 'Unknown';
+
+        logActivity($pdo, $payload['userId'], 'Loan Agreement Updated', "Updated loan agreement {$finalLoanCode} (₹{$loan_amount}) for customer {$customerName}");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Loan agreement updated successfully", "loan_id" => $id, "loan_code" => $finalLoanCode]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
 function handleDisburseLoan($id) {
     $payload = getAuthPayload();
     $body = getJsonBody();

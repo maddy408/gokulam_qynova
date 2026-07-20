@@ -160,6 +160,15 @@ export const api = {
     return handleResponse(res);
   },
 
+  updateLoan: async (id, payload) => {
+    const res = await fetch(`${API_URL}/loans/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
+  },
+
   deleteLoan: async (id) => {
     const res = await fetch(`${API_URL}/loans/${id}`, {
       method: 'DELETE',

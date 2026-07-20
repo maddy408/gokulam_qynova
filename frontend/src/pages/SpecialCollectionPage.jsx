@@ -334,10 +334,10 @@ export default function SpecialCollectionPage() {
       {searchError && <div className="alert alert-danger"><AlertCircle size={18} /> {searchError}</div>}
 
       {/* Top Search bar */}
-      <div className="card" style={{ zIndex: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-          <h3 className="card-title" style={{ margin: 0 }}>
-            <PlusCircle size={20} className="brand-icon" /> Search & Add Outstanding Loans
+      <div className="card" style={{ zIndex: 10, padding: '0.65rem 0.85rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', flexWrap: 'wrap', gap: '0.35rem' }}>
+          <h3 className="card-title" style={{ margin: 0, fontSize: '0.9rem' }}>
+            <PlusCircle size={16} className="brand-icon" /> Search & Add Outstanding Loans
           </h3>
           {recentSummaries.length > 0 && (
             <button 
@@ -345,15 +345,12 @@ export default function SpecialCollectionPage() {
               className="btn btn-secondary btn-sm"
               onClick={handleLoadLastBulkBatch}
               disabled={loadLastLoading}
-              style={{ fontSize: '0.8rem' }}
+              style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
             >
               + Add Previous Bulk Customers ({recentSummaries[0]?.total_loans || 0})
             </button>
           )}
         </div>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1rem' }}>
-          Enter details to fetch outstanding loans. Added loans will show their earliest pending/outstanding installment.
-        </p>
 
         <div ref={dropdownRef} style={{ position: 'relative' }}>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
