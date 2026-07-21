@@ -183,7 +183,7 @@ export default function CustomerPage() {
               type="text"
               id="cust-name"
               className="form-control"
-              placeholder="எ.கா. ரமேஷ் குமார்"
+              placeholder={t.placeholderName}
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
@@ -196,7 +196,7 @@ export default function CustomerPage() {
               type="tel"
               id="cust-mobile"
               className="form-control"
-              placeholder="10 இலக்க எண்"
+              placeholder={t.placeholderMobile}
               pattern="[0-9]{10}"
               value={mobile}
               onChange={(e) => setMobile(e.target.value)}
@@ -209,7 +209,7 @@ export default function CustomerPage() {
             <textarea
               id="cust-address"
               className="form-control"
-              placeholder="முகவரி விவரங்கள் (விருப்பமான)"
+              placeholder={t.placeholderAddress}
               rows="3"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
@@ -222,7 +222,7 @@ export default function CustomerPage() {
               type="text"
               id="cust-referer-name"
               className="form-control"
-              placeholder="அறிமுகப்படுத்தியவர் பெயர் (விருப்பமான)"
+              placeholder={t.placeholderIntroducerName}
               value={refererName}
               onChange={(e) => setRefererName(e.target.value)}
             />
@@ -234,7 +234,7 @@ export default function CustomerPage() {
               type="tel"
               id="cust-referer-mobile"
               className="form-control"
-              placeholder="10 இலக்க எண் (விருப்பமான)"
+              placeholder={t.placeholderIntroducerMobile}
               pattern="[0-9]{10}"
               value={refererMobile}
               onChange={(e) => setRefererMobile(e.target.value)}
@@ -259,7 +259,7 @@ export default function CustomerPage() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
           <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> {t.customerDirectory}</h3>
           <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchCustomers(); }} disabled={listLoading}>
-            {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'புதுப்பி'}
+            {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
           </button>
         </div>
 

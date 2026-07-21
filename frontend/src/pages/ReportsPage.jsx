@@ -330,14 +330,14 @@ export default function ReportsPage() {
               />
             </div>
             <div className="filter-group">
-              <span className="filter-label"><Filter size={16} /> வகை:</span>
+              <span className="filter-label"><Filter size={16} /> {t.loanType}:</span>
               <select
                 className="form-control"
                 style={{ padding: '0.4rem 0.65rem' }}
                 value={loanType}
                 onChange={(e) => setLoanType(e.target.value)}
               >
-                <option value="all">அனைத்து சீட்டுகள்</option>
+                <option value="all">{t.allChits}</option>
                 <option value="weekly">{t.weekly}</option>
                 <option value="monthly">{t.monthly}</option>
               </select>
@@ -345,13 +345,13 @@ export default function ReportsPage() {
 
             {/* Customer Search Filter */}
             <div className="filter-group" style={{ position: 'relative', minWidth: '220px' }}>
-              <span className="filter-label"><User size={16} /> வாடிக்கையாளர்:</span>
+              <span className="filter-label"><User size={16} /> {t.navCustomers}:</span>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center', width: '100%' }}>
                 <input
                   type="text"
                   className="form-control"
                   style={{ padding: '0.4rem 2rem 0.4rem 0.65rem', fontSize: '0.85rem' }}
-                  placeholder="அனைத்து வாடிக்கையாளர்கள்"
+                  placeholder={t.allCustomers}
                   value={showCustDropdown ? customerSearch : selectedCustomerText}
                   onFocus={() => {
                     setCustomerSearch('');
@@ -370,7 +370,7 @@ export default function ReportsPage() {
                     type="button"
                     onClick={() => {
                       setSelectedCustomerId('');
-                      setSelectedCustomerText('அனைத்து வாடிக்கையாளர்கள்');
+                      setSelectedCustomerText(t.allCustomers);
                       setCustomerSearch('');
                     }}
                     style={{
