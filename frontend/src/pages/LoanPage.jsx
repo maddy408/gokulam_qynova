@@ -320,7 +320,7 @@ export default function LoanPage() {
               <input
                 type="text"
                 className="form-control"
-                placeholder="பெயர், குறியீடு அல்லது கைபேசி மூலம் தேடுக..."
+                placeholder={t.searchCustomerPlaceholder}
                 value={showDropdown ? customerSearch : selectedCustomerText}
                 onFocus={() => {
                   setCustomerSearch('');
@@ -392,7 +392,7 @@ export default function LoanPage() {
               >
                 {filteredCustomers.length === 0 ? (
                   <div style={{ padding: '0.75rem 1rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                    வாடிக்கையாளர் கணக்குகள் ஏதும் இல்லை.
+                    {t.noLoansFound}
                   </div>
                 ) : (
                   filteredCustomers.map(c => (
@@ -421,11 +421,11 @@ export default function LoanPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label">கடன் குறியீடு (விருப்பமான)</label>
+            <label className="form-label">{t.loanCode}</label>
             <input
               type="text"
               className="form-control"
-              placeholder="எ.கா. GF-LN-9912"
+              placeholder="e.g. GF-LN-9912"
               value={loanCode}
               onChange={(e) => setLoanCode(e.target.value)}
             />
@@ -438,7 +438,7 @@ export default function LoanPage() {
                 type="number"
                 step="0.01"
                 className="form-control"
-                placeholder="எ.கா. 50000"
+                placeholder="e.g. 50000"
                 value={loanAmount}
                 onChange={(e) => setLoanAmount(e.target.value)}
                 required
@@ -450,7 +450,7 @@ export default function LoanPage() {
                 type="number"
                 step="0.01"
                 className="form-control"
-                placeholder="எ.கா. 5000"
+                placeholder="e.g. 5000"
                 value={emiAmount}
                 onChange={(e) => setEmiAmount(e.target.value)}
                 required
@@ -472,11 +472,11 @@ export default function LoanPage() {
               </select>
             </div>
             <div>
-              <label className="form-label">{t.tenureDuration} (எண்ணிக்கை) <span style={{ color: 'var(--danger)' }}>*</span></label>
+              <label className="form-label">{t.tenureDuration} <span style={{ color: 'var(--danger)' }}>*</span></label>
               <input
                 type="number"
                 className="form-control"
-                placeholder="எ.கா. 10"
+                placeholder="e.g. 10"
                 value={noOfCount}
                 onChange={(e) => setNoOfCount(e.target.value)}
                 required
@@ -515,7 +515,7 @@ export default function LoanPage() {
             <FileText size={18} className="brand-icon" /> {t.loanMasterLedger}
           </h3>
           <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchLoans(1); }} disabled={listLoading}>
-            {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'புதுப்பி'}
+            {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
           </button>
         </div>
 
@@ -532,7 +532,7 @@ export default function LoanPage() {
               cursor: 'pointer'
             }}
           >
-            <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>வழங்கப்பட்ட கணக்குகள்</div>
+            <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>{t.dueAccounts}</div>
             <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--info)', marginTop: '0.15rem' }}>{stats.disbursedCount}</div>
           </div>
 
@@ -547,7 +547,7 @@ export default function LoanPage() {
               cursor: 'pointer'
             }}
           >
-            <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>வழங்கப்பட்ட தொகை</div>
+            <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>{t.disbursedAmount}</div>
             <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--primary)', marginTop: '0.15rem' }}>₹{stats.disbursedAmount.toLocaleString('en-IN')}</div>
           </div>
 
@@ -562,7 +562,7 @@ export default function LoanPage() {
               cursor: 'pointer'
             }}
           >
-            <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>வழங்கப்பட வேண்டியவை</div>
+            <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>{t.totalOutstandingBalance}</div>
             <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--warning)', marginTop: '0.15rem' }}>{stats.pendingCount}</div>
           </div>
         </div>
@@ -575,7 +575,7 @@ export default function LoanPage() {
             onClick={() => setStatusFilter('all')}
             style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
           >
-            அனைத்தும் ({loansList.length})
+            {t.all} ({loansList.length})
           </button>
           <button 
             type="button"
@@ -583,7 +583,7 @@ export default function LoanPage() {
             onClick={() => setStatusFilter('disbursed')}
             style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
           >
-            வழங்கப்பட்டவை ({stats.disbursedCount})
+            {t.active} ({stats.disbursedCount})
           </button>
           <button 
             type="button"
@@ -591,7 +591,7 @@ export default function LoanPage() {
             onClick={() => setStatusFilter('pending')}
             style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
           >
-            நிலுவை தொகையளிப்பு ({stats.pendingCount})
+            {t.outstandingBalance} ({stats.pendingCount})
           </button>
           <button 
             type="button"
@@ -599,7 +599,7 @@ export default function LoanPage() {
             onClick={() => setStatusFilter('completed')}
             style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
           >
-            நிறைவுற்றவை ({loansList.filter(l => l.status === 'completed').length})
+            {t.completed} ({loansList.filter(l => l.status === 'completed').length})
           </button>
         </div>
 
@@ -613,7 +613,7 @@ export default function LoanPage() {
                 <th>{t.amount}</th>
                 <th>{t.loanType}</th>
                 <th>{t.emiAmount}</th>
-                <th>வழங்கப்பட்ட விவரம்</th>
+                <th>{t.disbursedDetails}</th>
                 <th>{t.status}</th>
                 <th style={{ textAlign: 'right' }}>{t.actions}</th>
               </tr>
@@ -629,7 +629,7 @@ export default function LoanPage() {
                 .length === 0 ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
-                    கடன் பதிவுகள் ஏதும் இல்லை.
+                    {t.noLoansFound}
                   </td>
                 </tr>
               ) : (
@@ -665,7 +665,7 @@ export default function LoanPage() {
                               <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>{loan.disbursed_date ? loan.disbursed_date.split(/[T ]/)[0] : '-'}</div>
                             </div>
                           ) : (
-                            <span style={{ color: 'var(--warning)', fontWeight: 600 }}>நிலுவையில் உள்ளது</span>
+                            <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t.outstandingBalance}</span>
                           )}
                         </td>
                         <td>
@@ -690,9 +690,9 @@ export default function LoanPage() {
                               className="btn btn-primary btn-sm"
                               style={{ padding: '3px 7px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '3px' }}
                               onClick={() => openDisburseModal(loan)}
-                              title={loan.disbursed_amount ? "தொகையளிப்பு திருத்து" : t.disburseChit}
+                              title={loan.disbursed_amount ? t.editDisburseDetails : t.disburseChit}
                             >
-                              <Edit size={12} /> {loan.disbursed_amount ? 'திருத்து' : 'வழங்கு'}
+                              <Edit size={12} /> {loan.disbursed_amount ? t.edit : t.disburseChit}
                             </button>
 
                             <button
@@ -717,7 +717,7 @@ export default function LoanPage() {
         {totalItems > pageSize && (
           <div className="pagination-container no-print" style={{ marginTop: '1rem' }}>
             <div className="pagination-info">
-              {t.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {t.entries})
+              {t.showing} {startIndex + 1} - {endIndex} ({totalItems} {t.entries})
             </div>
             <div className="pagination-buttons">
               <button
@@ -753,15 +753,12 @@ export default function LoanPage() {
         <div className="modal-overlay" style={{ zIndex: 300 }}>
           <div className="modal-content" style={{ maxWidth: '450px' }}>
             <div className="modal-header">
-              <h3 className="modal-title" style={{ color: 'var(--danger)' }}>கடன் ஒப்பந்தத்தை நீக்குதலை உறுதிப்படுத்துக</h3>
+              <h3 className="modal-title" style={{ color: 'var(--danger)' }}>{t.deleteCustomerNotice}</h3>
               <button className="modal-close" onClick={() => setShowDeleteModal(false)}>×</button>
             </div>
             <div className="modal-body" style={{ padding: '1.25rem' }}>
               <p>
-                கடன் ஒப்பந்தம் <strong>{deletingLoan.loan_code}</strong> ({deletingLoan.customer_name}) அவர்களை நிச்சயமாக நீக்க விரும்புகிறீர்களா?
-              </p>
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-                இதனுடன் தொடர்புடைய அனைத்து தவணை அட்டவணைகளும் நீக்கப்படும்.
+                {deletingLoan.loan_code} ({deletingLoan.customer_name})
               </p>
 
               <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.5rem', justifyContent: 'flex-end' }}>
@@ -788,7 +785,7 @@ export default function LoanPage() {
           <div className="modal-content" style={{ maxWidth: '500px' }}>
             <div className="modal-header">
               <h3 className="modal-title">
-                {editingDisburseLoan.disbursed_amount ? 'தொகையளிப்பு விவரங்களைத் திருத்துக' : t.disburseChit}
+                {editingDisburseLoan.disbursed_amount ? t.editDisburseDetails : t.disburseChit}
               </h3>
               <button className="modal-close" onClick={() => setShowDisburseModal(false)}>×</button>
             </div>
@@ -797,13 +794,13 @@ export default function LoanPage() {
 
             <form onSubmit={handleDisburseSubmit} style={{ padding: '1rem 0 0 0' }}>
               <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.75rem 1rem', borderRadius: 'var(--border-radius-sm)', marginBottom: '1rem', fontSize: '0.85rem' }}>
-                <div><strong>கடன் குறியீடு:</strong> {editingDisburseLoan.loan_code}</div>
-                <div><strong>வாடிக்கையாளர்:</strong> {editingDisburseLoan.customer_name} ({editingDisburseLoan.customer_code})</div>
-                <div><strong>மொத்த கடன் தொகை:</strong> ₹{parseFloat(editingDisburseLoan.loan_amount).toLocaleString('en-IN')}</div>
+                <div><strong>{t.loanCode}:</strong> {editingDisburseLoan.loan_code}</div>
+                <div><strong>{t.selectCustomer}:</strong> {editingDisburseLoan.customer_name} ({editingDisburseLoan.customer_code})</div>
+                <div><strong>{t.totalLoanAmount}:</strong> ₹{parseFloat(editingDisburseLoan.loan_amount).toLocaleString('en-IN')}</div>
               </div>
 
               <div className="form-group">
-                <label className="form-label">தொகையளிக்கப்பட்ட தேதி <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <label className="form-label">{t.disbursedDate} <span style={{ color: 'var(--danger)' }}>*</span></label>
                 <input
                   type="date"
                   className="form-control"
@@ -820,7 +817,7 @@ export default function LoanPage() {
                   step="0.01"
                   min="0"
                   className="form-control"
-                  placeholder="எ.கா. 50000"
+                  placeholder="e.g. 50000"
                   value={disburseAmount}
                   onChange={(e) => setDisburseAmount(e.target.value)}
                   required
@@ -845,7 +842,7 @@ export default function LoanPage() {
                   {t.cancel}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={disburseLoading}>
-                  {disburseLoading ? t.loading : (editingDisburseLoan.disbursed_amount ? 'புதுப்பி' : 'உறுதி செய்')}
+                  {disburseLoading ? t.loading : (editingDisburseLoan.disbursed_amount ? t.updateBtn : t.save)}
                 </button>
               </div>
             </form>

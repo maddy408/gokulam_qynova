@@ -680,7 +680,7 @@ export default function SpecialCollectionPage() {
               ) : recentSummaries.length === 0 ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                    சமீபத்திய மொத்த வசூல் பதிவுகள் ஏதும் இல்லை.
+                    {t.noCollectionRecords}
                   </td>
                 </tr>
               ) : (
@@ -688,16 +688,16 @@ export default function SpecialCollectionPage() {
                   <tr key={summary.collection_group}>
                     <td>
                       <span className="badge badge-info">{summary.collection_group}</span>
-                      {idx === 0 && <span className="badge badge-success" style={{ marginLeft: '4px', fontSize: '0.65rem' }}>சமீபத்தியது</span>}
+                      {idx === 0 && <span className="badge badge-success" style={{ marginLeft: '4px', fontSize: '0.65rem' }}>Latest</span>}
                     </td>
                     <td>{summary.payment_date ? summary.payment_date.split(/[T ]/)[0] : '-'}</td>
-                    <td><strong>{summary.total_loans} கணக்குகள்</strong></td>
+                    <td><strong>{summary.total_loans} {t.accounts}</strong></td>
                     <td style={{ color: 'var(--primary)', fontWeight: 700 }}>
                       ₹{summary.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </td>
                     <td>
-                      <div style={{ fontSize: '0.75rem' }}>ரொக்கம்: ₹{summary.total_cash.toLocaleString('en-IN')}</div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>இணையவழி: ₹{summary.total_upi.toLocaleString('en-IN')}</div>
+                      <div style={{ fontSize: '0.75rem' }}>{t.cash}: ₹{summary.total_cash.toLocaleString('en-IN')}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t.upi}: ₹{summary.total_upi.toLocaleString('en-IN')}</div>
                     </td>
                     <td><span className="badge badge-warning">{summary.payment_mode}</span></td>
                     <td>{summary.created_by_name && summary.created_by_name !== 'Staff' && summary.created_by_name !== 'Employee' ? summary.created_by_name : t.member}</td>
@@ -708,18 +708,18 @@ export default function SpecialCollectionPage() {
                           className="btn btn-secondary btn-sm"
                           style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                           onClick={() => setSelectedSummaryModal(summary)}
-                          title="விவரங்களைப் பார்"
+                          title={t.details}
                         >
-                          <Eye size={14} /> விவரங்கள்
+                          <Eye size={14} /> {t.details}
                         </button>
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
                           style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                           onClick={() => loadBatchToBasket(summary.items || [])}
-                          title="கூடையில் மீண்டும் ஏற்றுக"
+                          title={t.loadPreviousBatch}
                         >
-                          <RotateCcw size={14} /> மீண்டும் பயன்படுத்து
+                          <RotateCcw size={14} /> {t.addToBasket}
                         </button>
                       </div>
                     </td>
@@ -736,38 +736,38 @@ export default function SpecialCollectionPage() {
         <div className="modal-overlay" style={{ zIndex: 300 }}>
           <div className="modal-content" style={{ maxWidth: '650px' }}>
             <div className="modal-header">
-              <h3 className="modal-title">தொகுதி வசூல் விவரங்கள்: {selectedSummaryModal.collection_group}</h3>
+              <h3 className="modal-title">{t.batchBreakdown}: {selectedSummaryModal.collection_group}</h3>
               <button className="modal-close" onClick={() => setSelectedSummaryModal(null)}>×</button>
             </div>
             <div className="modal-body" style={{ padding: '1.25rem' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem', backgroundColor: 'var(--bg-tertiary)', padding: '0.85rem', borderRadius: 'var(--border-radius-md)' }}>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>செலுத்திய தேதி</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.paymentDate}</div>
                   <strong>{selectedSummaryModal.payment_date ? selectedSummaryModal.payment_date.split(/[T ]/)[0] : '-'}</strong>
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>மொத்த வசூல் தொகை</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.totalCollectionAmount}</div>
                   <strong style={{ color: 'var(--primary)', fontSize: '1.1rem' }}>₹{selectedSummaryModal.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>செலுத்தும் முறை</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.paymentMode}</div>
                   <span>{selectedSummaryModal.payment_mode}</span>
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>வசூலித்தவர்</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.collectedBy}</div>
                   <span>{selectedSummaryModal.created_by_name && selectedSummaryModal.created_by_name !== 'Staff' && selectedSummaryModal.created_by_name !== 'Employee' ? selectedSummaryModal.created_by_name : t.member}</span>
                 </div>
               </div>
 
-              <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>தனித்தனி ரசீதுகள் ({selectedSummaryModal.items?.length || 0})</h4>
+              <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>{t.receiptPreview} ({selectedSummaryModal.items?.length || 0})</h4>
               <div className="table-wrapper" style={{ maxHeight: '300px', overflowY: 'auto' }}>
                 <table className="table" style={{ fontSize: '0.8rem' }}>
                   <thead>
                     <tr>
-                      <th>கடன் குறியீடு</th>
-                      <th>வாடிக்கையாளர் பெயர்</th>
-                      <th>தவணை #</th>
-                      <th style={{ textAlign: 'right' }}>செலுத்திய தொகை</th>
+                      <th>{t.loanCode}</th>
+                      <th>{t.customerName}</th>
+                      <th>{t.installmentNo}</th>
+                      <th style={{ textAlign: 'right' }}>{t.paidAmount}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -798,10 +798,10 @@ export default function SpecialCollectionPage() {
                     loadBatchToBasket(items);
                   }}
                 >
-                  <RotateCcw size={16} /> வசூல் கூடையில் ஏற்றுக
+                  <RotateCcw size={16} /> {t.loadPreviousBatch}
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={() => setSelectedSummaryModal(null)}>
-                  மூடுக
+                  {t.cancel}
                 </button>
               </div>
             </div>

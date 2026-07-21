@@ -25,7 +25,7 @@ export default function ReportsPage() {
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
   const [showCustDropdown, setShowCustDropdown] = useState(false);
-  const [selectedCustomerText, setSelectedCustomerText] = useState('அனைத்து வாடிக்கையாளர்கள்');
+  const [selectedCustomerText, setSelectedCustomerText] = useState('');
 
   // Member filter states
   const [employees, setEmployees] = useState([]);
@@ -110,7 +110,7 @@ export default function ReportsPage() {
         setReportSummary(null);
       }
     } catch (err) {
-      setError(err.message || 'அறிக்கையைப் பெறுவதில் பிழை.');
+      setError(err.message || 'Error fetching report.');
     } finally {
       setLoading(false);
     }
@@ -156,9 +156,10 @@ export default function ReportsPage() {
 
     try {
       if (activeTab === 'collected') {
-        const fullData = await api.getCollectedReport(filters);
-        headers = ['செலுத்திய தேதி', 'வாடிக்கையாளர் பெயர்', 'வாடிக்கையாளர் குறியீடு', 'கைபேசி', 'கடன் குறியீடு', 'கடன் வகை', 'வசூல் தொகை (₹)', 'ரொக்கம் பகுதி (₹)', 'இணையவழி பகுதி (₹)', 'முறை', 'தொகுதி குறியீடு', 'வசூலித்தவர்', 'குறிப்புகள்'];
-        rows = fullDat.map(c => [
+        const fullRes = await api.getCollectedReport(filters);
+        const fullData = fullRes.data || fullRes;
+        headers = [t.date, t.fullName, t.customerCode, t.mobileNumber, t.loanCode, t.loanType, t.collectionAmount, t.cashPortion, t.upiPortion, t.mode, t.batchCode, t.collectedBy, t.remarks];
+        rows = fullData.map(c => [
           c.payment_date.split(/[T ]/)[0],
           c.customer_name,
           c.customer_code,
@@ -175,9 +176,10 @@ export default function ReportsPage() {
         ]);
         filename = `Collected_List_${new Date().toISOString().split('T')[0]}.csv`;
       } else if (activeTab === 'pending') {
-        const fullData = await api.getPendingReport(filters);
-        headers = ['தவணைத் தேதி', 'வாடிக்கையாளர் பெயர்', 'வாடிக்கையாளர் குறியீடு', 'கைபேசி', 'கடன் குறியீடு', 'கடன் வகை', 'தவணைத் தொகை (₹)', 'செலுத்தியது (₹)', 'நிலுவை (₹)', 'தவணை எண்', 'வழங்கியவர்'];
-        rows = fullDat.map(p => [
+        const fullRes = await api.getPendingReport(filters);
+        const fullData = fullRes.data || fullRes;
+        headers = [t.dueDate, t.fullName, t.customerCode, t.mobileNumber, t.loanCode, t.loanType, t.emiAmount, t.paidAmount, t.outstandingAmount, t.installmentNo, t.disbursedBy];
+        rows = fullData.map(p => [
           p.due_date.split(/[T ]/)[0],
           p.customer_name,
           p.customer_code,
@@ -192,9 +194,10 @@ export default function ReportsPage() {
         ]);
         filename = `Pending_Due_List_${new Date().toISOString().split('T')[0]}.csv`;
       } else {
-        const fullData = await api.getAuditLogs();
-        headers = ['செயல்வகை', 'தேதி & நேரம்', 'பயனர்', 'விவரங்கள்'];
-        rows = fullDat.map(l => [
+        const fullRes = await api.getAuditLogs();
+        const fullData = fullRes.data || fullRes;
+        headers = [t.auditAction, t.auditDateTime, t.auditUser, t.auditDetails];
+        rows = fullData.map(l => [
           l.action_type,
           new Date(l.action_date).toLocaleString('en-IN'),
           l.staff_name,
@@ -215,7 +218,7 @@ export default function ReportsPage() {
       document.body.removeChild(link);
     } catch (err) {
       console.error('Export CSV error:', err);
-      alert('CSV ஏற்றுமதியில் பிழை: ' + err.message);
+      alert('CSV Export error: ' + err.message);
     }
   };
 
@@ -253,7 +256,7 @@ export default function ReportsPage() {
       }, 300);
     } catch (err) {
       console.error(err);
-      setError('அச்சிடும் தரவை ஆயத்தம் செய்வதில் பிழை: ' + err.message);
+      setError('Print preparation error: ' + err.message);
     } finally {
       setLoading(false);
     }
@@ -265,9 +268,9 @@ export default function ReportsPage() {
       <div className="print-banner">
         <h1 className="print-title">{t.brandName}</h1>
         <div className="print-date">
-          அறிக்கை: {activeTab === 'collected' ? t.collectedReport : t.pendingReport}<br />
-          உருவாக்கப்பட்ட தேதி: {new Date().toLocaleString('en-IN')}<br />
-          வடிகட்டி: கடன் வகை = {loanType.toUpperCase()} | காலம் = {startDate || 'All'} முதல் {endDate || 'All'} வரை
+          {t.navReports}: {activeTab === 'collected' ? t.collectedReport : t.pendingReport}<br />
+          {t.date}: {new Date().toLocaleString('en-IN')}<br />
+          {t.loanType}: {loanType.toUpperCase()} | {startDate || 'All'} - {endDate || 'All'}
         </div>
       </div>
 
@@ -305,12 +308,12 @@ export default function ReportsPage() {
         </button>
       </div>
 
-      {/* Filter toolbar */}
+      {/* Filters Card */}
       {activeTab !== 'logs' && (
-        <div className="card report-toolbar no-print">
-          <div className="filters-wrapper">
+        <div className="card no-print" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <div className="filter-group">
-              <span className="filter-label"><Calendar size={16} /> {t.startDate}:</span>
+              <span className="filter-label"><Calendar size={16} /> {t.fromDate}:</span>
               <input
                 type="date"
                 className="form-control"
@@ -352,7 +355,7 @@ export default function ReportsPage() {
                   className="form-control"
                   style={{ padding: '0.4rem 2rem 0.4rem 0.65rem', fontSize: '0.85rem' }}
                   placeholder={t.allCustomers}
-                  value={showCustDropdown ? customerSearch : selectedCustomerText}
+                  value={showCustDropdown ? customerSearch : (selectedCustomerText || t.allCustomers)}
                   onFocus={() => {
                     setCustomerSearch('');
                     setShowCustDropdown(true);
@@ -370,7 +373,7 @@ export default function ReportsPage() {
                     type="button"
                     onClick={() => {
                       setSelectedCustomerId('');
-                      setSelectedCustomerText(t.allCustomers);
+                      setSelectedCustomerText('');
                       setCustomerSearch('');
                     }}
                     style={{
@@ -412,7 +415,7 @@ export default function ReportsPage() {
                   <div
                     onClick={() => {
                       setSelectedCustomerId('');
-                      setSelectedCustomerText('அனைத்து வாடிக்கையாளர்கள்');
+                      setSelectedCustomerText('');
                       setShowCustDropdown(false);
                     }}
                     style={{
@@ -425,11 +428,11 @@ export default function ReportsPage() {
                     }}
                     onMouseDown={(e) => e.preventDefault()}
                   >
-                    [அனைத்து வாடிக்கையாளர்கள்]
+                    [{t.allCustomers}]
                   </div>
                   {filteredCustomers.length === 0 ? (
                     <div style={{ padding: '0.5rem 0.75rem', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
-                      பொருந்தவில்லை
+                      {t.noLoansFound}
                     </div>
                   ) : (
                     filteredCustomers.map(c => (
@@ -460,17 +463,17 @@ export default function ReportsPage() {
 
             {/* Member Filter */}
             <div className="filter-group">
-              <span className="filter-label"><User size={16} /> பயனர்:</span>
+              <span className="filter-label"><User size={16} /> {t.userLabel}</span>
               <select
                 className="form-control"
                 style={{ padding: '0.4rem 0.65rem', minWidth: '150px' }}
                 value={selectedStaffId}
                 onChange={(e) => setSelectedStaffId(e.target.value)}
               >
-                <option value="">அனைத்து பயனர்கள்</option>
+                <option value="">{t.allUsers}</option>
                 {employees.map(emp => (
                   <option key={emp.id} value={emp.id}>
-                    {emp.name} ({emp.role?.toLowerCase() === 'employee' || emp.role?.toLowerCase() === 'staff' ? 'member' : emp.role})
+                    {emp.name} ({(emp.role?.toLowerCase() === 'employee' || emp.role?.toLowerCase() === 'staff') ? t.member : emp.role})
                   </option>
                 ))}
               </select>
@@ -496,30 +499,30 @@ export default function ReportsPage() {
           {activeTab === 'collected' ? (
             <>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>மொத்த வசூல்</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollection}</span>
                 <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>₹{parseFloat(reportSummary.totalCollected).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>ரொக்க வசூல்</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.cashCollection}</span>
                 <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCash).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>இணையவழி வசூல்</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.upiCollection}</span>
                 <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalUpi).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
           ) : (
             <>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--danger)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>மொத்த நிலுவைத் தொகை</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalOutstandingDue}</span>
                 <strong style={{ fontSize: '1.5rem', color: 'var(--danger)' }}>₹{parseFloat(reportSummary.totalOutstanding).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>எதிர்பார்க்கப்பட்ட மொத்த தவணை</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalExpectedDue}</span>
                 <strong style={{ fontSize: '1.25rem', color: 'var(--primary)' }}>₹{parseFloat(reportSummary.totalDue).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>வசூலான பகுதித் தொகை</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.paidPartialAmount}</span>
                 <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalPaid).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
@@ -550,21 +553,21 @@ export default function ReportsPage() {
               </div>
             ) : activeTab === 'collected' ? (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
-                <h3 className="card-title print-only">வசூலிக்கப்பட்ட தவணைகள் பதிவேடு</h3>
+                <h3 className="card-title print-only">{t.collectedPaymentsLedger}</h3>
                 <div className="table-wrapper">
                   <table className="table">
                     <thead>
                       <tr>
                         <th>{t.date}</th>
                         <th>{t.fullName}</th>
-                        <th>வாடிக்கையாளர் குறியீடு</th>
-                        <th>கடன் குறியீடு</th>
-                        <th>வகை</th>
-                        <th>வசூல் தொகை (₹)</th>
-                        <th>ரொக்கம் பகுதி</th>
-                        <th>இணையவழி பகுதி</th>
-                        <th>முறை</th>
-                        <th className="no-print">வசூலித்தவர்</th>
+                        <th>{t.customerCode}</th>
+                        <th>{t.loanCode}</th>
+                        <th>{t.loanType}</th>
+                        <th>{t.collectionAmount}</th>
+                        <th>{t.cashPortion}</th>
+                        <th>{t.upiPortion}</th>
+                        <th>{t.mode}</th>
+                        <th className="no-print">{t.collectedBy}</th>
                         <th className="no-print">{t.remarks}</th>
                       </tr>
                     </thead>
@@ -572,7 +575,7 @@ export default function ReportsPage() {
                       {paginatedData.length === 0 ? (
                         <tr>
                           <td colSpan="11" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                            தேடிய அளவிற்கு வசூல் பதிவுகள் ஏதும் இல்லை.
+                            {t.noCollectionRecords}
                           </td>
                         </tr>
                       ) : (
@@ -591,11 +594,11 @@ export default function ReportsPage() {
                                 <span className={`badge badge-${
                                   c.payment_mode === 'Cash' ? 'success' : (c.payment_mode === 'UPI' ? 'info' : 'warning')
                                 }`}>
-                                  {c.payment_mode === 'Cash' ? t.cash : (c.payment_mode === 'UPI' ? t.upi : 'பகுதி')}
+                                  {c.payment_mode === 'Cash' ? t.cash : (c.payment_mode === 'UPI' ? t.upi : t.split)}
                                 </span>
                                 {c.collection_group && (
                                   <span className="badge badge-secondary" style={{ fontSize: '0.65rem', padding: '0.1rem 0.25rem' }} title={`Group ID: ${c.collection_group}`}>
-                                    மொத்த வசூல்
+                                    {t.bulkCollection}
                                   </span>
                                 )}
                               </div>
@@ -615,7 +618,7 @@ export default function ReportsPage() {
                 {totalItems > pageSize && (
                   <div className="pagination-container no-print">
                     <div className="pagination-info">
-                      {t.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {t.entries})
+                      {t.showing} {startIndex + 1} - {endIndex} ({totalItems} {t.entries})
                     </div>
                     <div className="pagination-buttons">
                       <button
@@ -647,28 +650,28 @@ export default function ReportsPage() {
               </div>
             ) : activeTab === 'pending' ? (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
-                <h3 className="card-title print-only">நிலுவைத் தவணைகள் பதிவேடு</h3>
+                <h3 className="card-title print-only">{t.pendingDuesLedger}</h3>
                 <div className="table-wrapper">
                   <table className="table">
                     <thead>
                       <tr>
-                        <th>தவணைத் தேதி</th>
+                        <th>{t.dueDate}</th>
                         <th>{t.fullName}</th>
-                        <th>வாடிக்கையாளர் குறியீடு</th>
-                        <th>கடன் குறியீடு</th>
-                        <th>வகை</th>
+                        <th>{t.customerCode}</th>
+                        <th>{t.loanCode}</th>
+                        <th>{t.loanType}</th>
                         <th>{t.emiAmount}</th>
-                        <th>செலுத்திய தொகை</th>
-                        <th>நிலுவைத் தொகை (₹)</th>
-                        <th>தவணை எண்</th>
-                        <th className="no-print">வழங்கியவர்</th>
+                        <th>{t.paidAmount}</th>
+                        <th>{t.outstandingAmount}</th>
+                        <th>{t.installmentNo}</th>
+                        <th className="no-print">{t.disbursedBy}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {paginatedData.length === 0 ? (
                         <tr>
                           <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                            தேடிய அளவிற்கு நிலுவைப் பதிவுகள் ஏதும் இல்லை.
+                            {t.noPendingRecords}
                           </td>
                         </tr>
                       ) : (
@@ -698,7 +701,7 @@ export default function ReportsPage() {
                 {totalItems > pageSize && (
                   <div className="pagination-container no-print">
                     <div className="pagination-info">
-                      {t.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {t.entries})
+                      {t.showing} {startIndex + 1} - {endIndex} ({totalItems} {t.entries})
                     </div>
                     <div className="pagination-buttons">
                       <button
@@ -730,22 +733,22 @@ export default function ReportsPage() {
               </div>
             ) : (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
-                <h3 className="card-title print-only">தணிக்கைப் பதிவு / வரலாற்றுப் பதிவேடு</h3>
+                <h3 className="card-title print-only">{t.auditLogsLedger}</h3>
                 <div className="table-wrapper">
                   <table className="table">
                     <thead>
                       <tr>
-                        <th>தேதி & நேரம்</th>
-                        <th>செயல் வகை</th>
-                        <th>செயலாற்றிய பயனர்</th>
-                        <th>விவரங்கள்</th>
+                        <th>{t.auditDateTime}</th>
+                        <th>{t.auditAction}</th>
+                        <th>{t.auditUser}</th>
+                        <th>{t.auditDetails}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {paginatedData.length === 0 ? (
                         <tr>
                           <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                            தணிக்கைப் பதிவுகள் ஏதும் இல்லை.
+                            {t.noPendingRecords}
                           </td>
                         </tr>
                       ) : (
@@ -772,7 +775,7 @@ export default function ReportsPage() {
                 {totalItems > pageSize && (
                   <div className="pagination-container no-print">
                     <div className="pagination-info">
-                      {t.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {t.entries})
+                      {t.showing} {startIndex + 1} - {endIndex} ({totalItems} {t.entries})
                     </div>
                     <div className="pagination-buttons">
                       <button
