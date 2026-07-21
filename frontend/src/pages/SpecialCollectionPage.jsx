@@ -310,7 +310,7 @@ export default function SpecialCollectionPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-        <h1 className="page-title">{ta.navSpecialCollection} ({ta.bulkPay})</h1>
+        <h1 className="page-title">{t.navSpecialCollection} ({t.bulkPay})</h1>
         
         {recentSummaries.length > 0 && (
           <button 
@@ -455,7 +455,7 @@ export default function SpecialCollectionPage() {
                           className="btn btn-danger btn-sm"
                           style={{ padding: '4px 6px', display: 'flex', alignItems: 'center' }}
                           onClick={() => removeLoanFromBatch(item.loanId)}
-                          title={ta.delete}
+                          title={t.delete}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -511,7 +511,7 @@ export default function SpecialCollectionPage() {
             <h3 className="card-title"><IndianRupee size={20} className="brand-icon" /> செலுத்தப்படும் விவரங்கள்</h3>
             
             <div className="form-group">
-              <label className="form-label"><Calendar size={16} style={{ display: 'inline', marginRight: '4px', verticalAlign: 'text-bottom' }} /> {ta.date}</label>
+              <label className="form-label"><Calendar size={16} style={{ display: 'inline', marginRight: '4px', verticalAlign: 'text-bottom' }} /> {t.date}</label>
               <input
                 type="date"
                 className="form-control"
@@ -522,15 +522,15 @@ export default function SpecialCollectionPage() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">{ta.paymentMode}</label>
+              <label className="form-label">{t.paymentMode}</label>
               <select
                 className="form-control"
                 value={paymentMode}
                 onChange={(e) => setPaymentMode(e.target.value)}
                 required
               >
-                <option value="Cash">{ta.cash}</option>
-                <option value="UPI">{ta.upi}</option>
+                <option value="Cash">{t.cash}</option>
+                <option value="UPI">{t.upi}</option>
                 <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி)</option>
               </select>
             </div>
@@ -584,7 +584,7 @@ export default function SpecialCollectionPage() {
             )}
 
             <div className="form-group">
-              <label className="form-label">{ta.remarks}</label>
+              <label className="form-label">{t.remarks}</label>
               <textarea
                 className="form-control"
                 placeholder="குறிப்புகள் (விருப்பமான)"
@@ -612,7 +612,7 @@ export default function SpecialCollectionPage() {
               >
                 {submitLoading ? (
                   <>
-                    <RefreshCw size={18} style={{ animation: 'spin 1.5s linear infinite' }} /> {ta.loading}
+                    <RefreshCw size={18} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
                   </>
                 ) : (
                   'மொத்த வசூலைப் பதிவிடுக'
@@ -667,14 +667,14 @@ export default function SpecialCollectionPage() {
                 <th>ரொக்கம் / இணையவழி</th>
                 <th>முறை</th>
                 <th>வசூலித்தவர்</th>
-                <th style={{ textAlign: 'right' }}>{ta.actions}</th>
+                <th style={{ textAlign: 'right' }}>{t.actions}</th>
               </tr>
             </thead>
             <tbody>
               {recentLoading ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                    <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {ta.loading}
+                    <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
                   </td>
                 </tr>
               ) : recentSummaries.length === 0 ? (
@@ -700,7 +700,7 @@ export default function SpecialCollectionPage() {
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>இணையவழி: ₹{summary.total_upi.toLocaleString('en-IN')}</div>
                     </td>
                     <td><span className="badge badge-warning">{summary.payment_mode}</span></td>
-                    <td>{summary.created_by_name && summary.created_by_name !== 'Staff' && summary.created_by_name !== 'Employee' ? summary.created_by_name : ta.member}</td>
+                    <td>{summary.created_by_name && summary.created_by_name !== 'Staff' && summary.created_by_name !== 'Employee' ? summary.created_by_name : t.member}</td>
                     <td style={{ textAlign: 'right' }}>
                       <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
                         <button
@@ -755,7 +755,7 @@ export default function SpecialCollectionPage() {
                 </div>
                 <div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>வசூலித்தவர்</div>
-                  <span>{selectedSummaryModal.created_by_name && selectedSummaryModal.created_by_name !== 'Staff' && selectedSummaryModal.created_by_name !== 'Employee' ? selectedSummaryModal.created_by_name : ta.member}</span>
+                  <span>{selectedSummaryModal.created_by_name && selectedSummaryModal.created_by_name !== 'Staff' && selectedSummaryModal.created_by_name !== 'Employee' ? selectedSummaryModal.created_by_name : t.member}</span>
                 </div>
               </div>
 

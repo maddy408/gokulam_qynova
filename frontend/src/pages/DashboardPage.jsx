@@ -34,7 +34,7 @@ export default function DashboardPage() {
     return (
       <div className="empty-state">
         <RefreshCw className="empty-icon" size={32} style={{ animation: 'spin 1.5s linear infinite' }} />
-        <p>{ta.loading}</p>
+        <p>{t.loading}</p>
         <style>{`
           @keyframes spin {
             0% { transform: rotate(0deg); }
@@ -58,7 +58,7 @@ export default function DashboardPage() {
   return (
     <div>
       <div className="page-header">
-        <h1 className="page-title">{ta.navDashboard}</h1>
+        <h1 className="page-title">{t.navDashboard}</h1>
         <button className="btn btn-secondary btn-sm" onClick={fetchStats}>
           <RefreshCw size={16} /> புதுப்பி
         </button>
@@ -90,7 +90,7 @@ export default function DashboardPage() {
             <Clock size={24} />
           </div>
           <div className="stat-details">
-            <div className="stat-label">{ta.totalOutstanding}</div>
+            <div className="stat-label">{t.totalOutstanding}</div>
             <div className="stat-value" style={{ color: 'var(--warning)' }}>
               ₹{stats.total.pending.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>

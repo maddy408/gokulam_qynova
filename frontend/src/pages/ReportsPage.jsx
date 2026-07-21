@@ -158,7 +158,7 @@ export default function ReportsPage() {
       if (activeTab === 'collected') {
         const fullData = await api.getCollectedReport(filters);
         headers = ['செலுத்திய தேதி', 'வாடிக்கையாளர் பெயர்', 'வாடிக்கையாளர் குறியீடு', 'கைபேசி', 'கடன் குறியீடு', 'கடன் வகை', 'வசூல் தொகை (₹)', 'ரொக்கம் பகுதி (₹)', 'இணையவழி பகுதி (₹)', 'முறை', 'தொகுதி குறியீடு', 'வசூலித்தவர்', 'குறிப்புகள்'];
-        rows = fullData.map(c => [
+        rows = fullDat.map(c => [
           c.payment_date.split(/[T ]/)[0],
           c.customer_name,
           c.customer_code,
@@ -170,14 +170,14 @@ export default function ReportsPage() {
           c.amount_upi,
           c.payment_mode,
           c.collection_group || '',
-          (c.collector_name && c.collector_name !== 'Staff' && c.collector_name !== 'Employee') ? c.collector_name : ta.member,
+          (c.collector_name && c.collector_name !== 'Staff' && c.collector_name !== 'Employee') ? c.collector_name : t.member,
           c.remarks || ''
         ]);
         filename = `Collected_List_${new Date().toISOString().split('T')[0]}.csv`;
       } else if (activeTab === 'pending') {
         const fullData = await api.getPendingReport(filters);
         headers = ['தவணைத் தேதி', 'வாடிக்கையாளர் பெயர்', 'வாடிக்கையாளர் குறியீடு', 'கைபேசி', 'கடன் குறியீடு', 'கடன் வகை', 'தவணைத் தொகை (₹)', 'செலுத்தியது (₹)', 'நிலுவை (₹)', 'தவணை எண்', 'வழங்கியவர்'];
-        rows = fullData.map(p => [
+        rows = fullDat.map(p => [
           p.due_date.split(/[T ]/)[0],
           p.customer_name,
           p.customer_code,
@@ -188,13 +188,13 @@ export default function ReportsPage() {
           p.amount_paid,
           parseFloat(p.amount_due) - parseFloat(p.amount_paid),
           `#${p.installment_number}`,
-          (p.disbursed_by_name && p.disbursed_by_name !== 'Staff' && p.disbursed_by_name !== 'Employee') ? p.disbursed_by_name : ta.member
+          (p.disbursed_by_name && p.disbursed_by_name !== 'Staff' && p.disbursed_by_name !== 'Employee') ? p.disbursed_by_name : t.member
         ]);
         filename = `Pending_Due_List_${new Date().toISOString().split('T')[0]}.csv`;
       } else {
         const fullData = await api.getAuditLogs();
         headers = ['செயல்வகை', 'தேதி & நேரம்', 'பயனர்', 'விவரங்கள்'];
-        rows = fullData.map(l => [
+        rows = fullDat.map(l => [
           l.action_type,
           new Date(l.action_date).toLocaleString('en-IN'),
           l.staff_name,
@@ -263,22 +263,22 @@ export default function ReportsPage() {
     <div>
       {/* Print Only Banner Header */}
       <div className="print-banner">
-        <h1 className="print-title">{ta.brandName}</h1>
+        <h1 className="print-title">{t.brandName}</h1>
         <div className="print-date">
-          அறிக்கை: {activeTab === 'collected' ? ta.collectedReport : ta.pendingReport}<br />
+          அறிக்கை: {activeTab === 'collected' ? t.collectedReport : t.pendingReport}<br />
           உருவாக்கப்பட்ட தேதி: {new Date().toLocaleString('en-IN')}<br />
           வடிகட்டி: கடன் வகை = {loanType.toUpperCase()} | காலம் = {startDate || 'All'} முதல் {endDate || 'All'} வரை
         </div>
       </div>
 
       <div className="page-header no-print">
-        <h1 className="page-title">{ta.navReports}</h1>
+        <h1 className="page-title">{t.navReports}</h1>
         <div className="action-buttons">
-          <button className="btn btn-secondary" onClick={handleExportCSV} disabled={loading || (activeTab === 'collected' ? collectedData.length === 0 : pendingData.length === 0)}>
-            <FileDown size={18} /> {ta.exportExcel}
+          <button className="btn btn-secondary" onClick={handleExportCSV} disabled={loading || (activeTab === 'collected' ? collectedDat.length === 0 : pendingDat.length === 0)}>
+            <FileDown size={18} /> {t.exportExcel}
           </button>
-          <button className="btn btn-primary" onClick={handlePrint} disabled={loading || (activeTab === 'collected' ? collectedData.length === 0 : pendingData.length === 0)}>
-            <Printer size={18} /> {ta.printPDF}
+          <button className="btn btn-primary" onClick={handlePrint} disabled={loading || (activeTab === 'collected' ? collectedDat.length === 0 : pendingDat.length === 0)}>
+            <Printer size={18} /> {t.printPDF}
           </button>
         </div>
       </div>
@@ -289,19 +289,19 @@ export default function ReportsPage() {
           className={`tab ${activeTab === 'collected' ? 'active' : ''}`}
           onClick={() => setActiveTab('collected')}
         >
-          {ta.collectedReport}
+          {t.collectedReport}
         </button>
         <button
           className={`tab ${activeTab === 'pending' ? 'active' : ''}`}
           onClick={() => setActiveTab('pending')}
         >
-          {ta.pendingReport}
+          {t.pendingReport}
         </button>
         <button
           className={`tab ${activeTab === 'logs' ? 'active' : ''}`}
           onClick={() => setActiveTab('logs')}
         >
-          {ta.auditLogs}
+          {t.auditLogs}
         </button>
       </div>
 
@@ -310,7 +310,7 @@ export default function ReportsPage() {
         <div className="card report-toolbar no-print">
           <div className="filters-wrapper">
             <div className="filter-group">
-              <span className="filter-label"><Calendar size={16} /> {ta.startDate}:</span>
+              <span className="filter-label"><Calendar size={16} /> {t.startDate}:</span>
               <input
                 type="date"
                 className="form-control"
@@ -320,7 +320,7 @@ export default function ReportsPage() {
               />
             </div>
             <div className="filter-group">
-              <span className="filter-label"><Calendar size={16} /> {ta.endDate}:</span>
+              <span className="filter-label"><Calendar size={16} /> {t.endDate}:</span>
               <input
                 type="date"
                 className="form-control"
@@ -338,8 +338,8 @@ export default function ReportsPage() {
                 onChange={(e) => setLoanType(e.target.value)}
               >
                 <option value="all">அனைத்து சீட்டுகள்</option>
-                <option value="weekly">{ta.weekly}</option>
-                <option value="monthly">{ta.monthly}</option>
+                <option value="weekly">{t.weekly}</option>
+                <option value="monthly">{t.monthly}</option>
               </select>
             </div>
 
@@ -478,7 +478,7 @@ export default function ReportsPage() {
           </div>
 
           <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchReportData(1); }} disabled={loading}>
-            {loading ? <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> : ta.applyFilters}
+            {loading ? <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> : t.applyFilters}
           </button>
         </div>
       )}
@@ -546,7 +546,7 @@ export default function ReportsPage() {
             {loading ? (
               <div className="empty-state">
                 <RefreshCw className="empty-icon" size={24} style={{ animation: 'spin 1.5s linear infinite' }} />
-                <p>{ta.loading}</p>
+                <p>{t.loading}</p>
               </div>
             ) : activeTab === 'collected' ? (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
@@ -555,8 +555,8 @@ export default function ReportsPage() {
                   <table className="table">
                     <thead>
                       <tr>
-                        <th>{ta.date}</th>
-                        <th>{ta.fullName}</th>
+                        <th>{t.date}</th>
+                        <th>{t.fullName}</th>
                         <th>வாடிக்கையாளர் குறியீடு</th>
                         <th>கடன் குறியீடு</th>
                         <th>வகை</th>
@@ -565,7 +565,7 @@ export default function ReportsPage() {
                         <th>இணையவழி பகுதி</th>
                         <th>முறை</th>
                         <th className="no-print">வசூலித்தவர்</th>
-                        <th className="no-print">{ta.remarks}</th>
+                        <th className="no-print">{t.remarks}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -582,7 +582,7 @@ export default function ReportsPage() {
                             <td><strong>{c.customer_name}</strong></td>
                             <td><span className="badge badge-info">{c.customer_code}</span></td>
                             <td><span className="badge badge-info">{c.loan_code}</span></td>
-                            <td style={{ textTransform: 'capitalize' }}>{c.loan_type === 'weekly' ? ta.weekly : ta.monthly}</td>
+                            <td style={{ textTransform: 'capitalize' }}>{c.loan_type === 'weekly' ? t.weekly : t.monthly}</td>
                             <td><strong>₹{c.amount_received}</strong></td>
                             <td>₹{c.amount_cash}</td>
                             <td>₹{c.amount_upi}</td>
@@ -591,7 +591,7 @@ export default function ReportsPage() {
                                 <span className={`badge badge-${
                                   c.payment_mode === 'Cash' ? 'success' : (c.payment_mode === 'UPI' ? 'info' : 'warning')
                                 }`}>
-                                  {c.payment_mode === 'Cash' ? ta.cash : (c.payment_mode === 'UPI' ? ta.upi : 'பகுதி')}
+                                  {c.payment_mode === 'Cash' ? t.cash : (c.payment_mode === 'UPI' ? t.upi : 'பகுதி')}
                                 </span>
                                 {c.collection_group && (
                                   <span className="badge badge-secondary" style={{ fontSize: '0.65rem', padding: '0.1rem 0.25rem' }} title={`Group ID: ${c.collection_group}`}>
@@ -600,7 +600,7 @@ export default function ReportsPage() {
                                 )}
                               </div>
                             </td>
-                            <td className="no-print">{(c.collector_name && c.collector_name !== 'Staff' && c.collector_name !== 'Employee') ? c.collector_name : ta.member}</td>
+                            <td className="no-print">{(c.collector_name && c.collector_name !== 'Staff' && c.collector_name !== 'Employee') ? c.collector_name : t.member}</td>
                             <td className="no-print" style={{ fontSize: '0.8rem', maxWidth: '150px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                               {c.remarks || '-'}
                             </td>
@@ -615,7 +615,7 @@ export default function ReportsPage() {
                 {totalItems > pageSize && (
                   <div className="pagination-container no-print">
                     <div className="pagination-info">
-                      {ta.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {ta.entries})
+                      {t.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {t.entries})
                     </div>
                     <div className="pagination-buttons">
                       <button
@@ -623,7 +623,7 @@ export default function ReportsPage() {
                         onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                         disabled={currentPage === 1}
                       >
-                        {ta.prev}
+                        {t.prev}
                       </button>
                       {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                         <button
@@ -639,7 +639,7 @@ export default function ReportsPage() {
                         onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
                         disabled={currentPage === totalPages}
                       >
-                        {ta.next}
+                        {t.next}
                       </button>
                     </div>
                   </div>
@@ -653,11 +653,11 @@ export default function ReportsPage() {
                     <thead>
                       <tr>
                         <th>தவணைத் தேதி</th>
-                        <th>{ta.fullName}</th>
+                        <th>{t.fullName}</th>
                         <th>வாடிக்கையாளர் குறியீடு</th>
                         <th>கடன் குறியீடு</th>
                         <th>வகை</th>
-                        <th>{ta.emiAmount}</th>
+                        <th>{t.emiAmount}</th>
                         <th>செலுத்திய தொகை</th>
                         <th>நிலுவைத் தொகை (₹)</th>
                         <th>தவணை எண்</th>
@@ -680,12 +680,12 @@ export default function ReportsPage() {
                               <td><strong>{p.customer_name}</strong></td>
                               <td><span className="badge badge-info">{p.customer_code}</span></td>
                               <td><span className="badge badge-info">{p.loan_code}</span></td>
-                              <td style={{ textTransform: 'capitalize' }}>{p.loan_type === 'weekly' ? ta.weekly : ta.monthly}</td>
+                              <td style={{ textTransform: 'capitalize' }}>{p.loan_type === 'weekly' ? t.weekly : t.monthly}</td>
                               <td>₹{p.amount_due}</td>
                               <td>₹{p.amount_paid}</td>
                               <td style={{ color: 'var(--danger)', fontWeight: 700 }}>₹{outstanding}</td>
                               <td><span className="badge badge-warning">#{p.installment_number}</span></td>
-                              <td className="no-print">{(p.disbursed_by_name && p.disbursed_by_name !== 'Staff' && p.disbursed_by_name !== 'Employee') ? p.disbursed_by_name : ta.member}</td>
+                              <td className="no-print">{(p.disbursed_by_name && p.disbursed_by_name !== 'Staff' && p.disbursed_by_name !== 'Employee') ? p.disbursed_by_name : t.member}</td>
                             </tr>
                           );
                         })
@@ -698,7 +698,7 @@ export default function ReportsPage() {
                 {totalItems > pageSize && (
                   <div className="pagination-container no-print">
                     <div className="pagination-info">
-                      {ta.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {ta.entries})
+                      {t.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {t.entries})
                     </div>
                     <div className="pagination-buttons">
                       <button
@@ -706,7 +706,7 @@ export default function ReportsPage() {
                         onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                         disabled={currentPage === 1}
                       >
-                        {ta.prev}
+                        {t.prev}
                       </button>
                       {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                         <button
@@ -722,7 +722,7 @@ export default function ReportsPage() {
                         onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
                         disabled={currentPage === totalPages}
                       >
-                        {ta.next}
+                        {t.next}
                       </button>
                     </div>
                   </div>
@@ -759,7 +759,7 @@ export default function ReportsPage() {
                                 {log.action_type}
                               </span>
                             </td>
-                            <td><strong>{(log.staff_name && log.staff_name !== 'Staff' && log.staff_name !== 'Employee') ? log.staff_name : ta.member}</strong></td>
+                            <td><strong>{(log.staff_name && log.staff_name !== 'Staff' && log.staff_name !== 'Employee') ? log.staff_name : t.member}</strong></td>
                             <td>{log.details}</td>
                           </tr>
                         ))
@@ -772,7 +772,7 @@ export default function ReportsPage() {
                 {totalItems > pageSize && (
                   <div className="pagination-container no-print">
                     <div className="pagination-info">
-                      {ta.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {ta.entries})
+                      {t.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {t.entries})
                     </div>
                     <div className="pagination-buttons">
                       <button
@@ -780,7 +780,7 @@ export default function ReportsPage() {
                         onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                         disabled={currentPage === 1}
                       >
-                        {ta.prev}
+                        {t.prev}
                       </button>
                       {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                         <button
@@ -796,7 +796,7 @@ export default function ReportsPage() {
                         onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
                         disabled={currentPage === totalPages}
                       >
-                        {ta.next}
+                        {t.next}
                       </button>
                     </div>
                   </div>

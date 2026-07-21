@@ -162,7 +162,7 @@ export default function CustomerPage() {
         style={{ display: 'none', marginBottom: '1rem', width: '100%', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', height: '44px' }}
       >
         <PlusCircle size={18} />
-        {showFormMobile ? ta.hideForm : (editingCustomer ? ta.openEditForm : ta.registerNewCustomer)}
+        {showFormMobile ? t.hideForm : (editingCustomer ? t.openEditForm : t.registerNewCustomer)}
       </button>
 
       <div className="split-layout-form">
@@ -170,7 +170,7 @@ export default function CustomerPage() {
         <div className={`card ${showFormMobile ? 'mobile-expanded-form' : 'mobile-collapsed-form'}`} style={{ height: 'fit-content' }}>
         <h3 className="card-title">
           <PlusCircle size={20} className="brand-icon" /> 
-          {editingCustomer ? ta.editCustomerDetails : ta.registerNewCustomer}
+          {editingCustomer ? t.editCustomerDetails : t.registerNewCustomer}
         </h3>
         
         {success && <div className="alert alert-success"><CheckCircle2 size={18} /> {success}</div>}
@@ -178,7 +178,7 @@ export default function CustomerPage() {
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-name">{ta.fullName} <span style={{ color: 'var(--danger)' }}>*</span></label>
+            <label className="form-label" htmlFor="cust-name">{t.fullName} <span style={{ color: 'var(--danger)' }}>*</span></label>
             <input
               type="text"
               id="cust-name"
@@ -191,7 +191,7 @@ export default function CustomerPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-mobile">{ta.mobileNumber} <span style={{ color: 'var(--danger)' }}>*</span></label>
+            <label className="form-label" htmlFor="cust-mobile">{t.mobileNumber} <span style={{ color: 'var(--danger)' }}>*</span></label>
             <input
               type="tel"
               id="cust-mobile"
@@ -205,7 +205,7 @@ export default function CustomerPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-address">{ta.address}</label>
+            <label className="form-label" htmlFor="cust-address">{t.address}</label>
             <textarea
               id="cust-address"
               className="form-control"
@@ -217,7 +217,7 @@ export default function CustomerPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-referer-name">{ta.introducerName}</label>
+            <label className="form-label" htmlFor="cust-referer-name">{t.introducerName}</label>
             <input
               type="text"
               id="cust-referer-name"
@@ -229,7 +229,7 @@ export default function CustomerPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-referer-mobile">{ta.introducerMobile}</label>
+            <label className="form-label" htmlFor="cust-referer-mobile">{t.introducerMobile}</label>
             <input
               type="tel"
               id="cust-referer-mobile"
@@ -244,11 +244,11 @@ export default function CustomerPage() {
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
             {editingCustomer && (
               <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={cancelEdit}>
-                {ta.cancel}
+                {t.cancel}
               </button>
             )}
             <button type="submit" className="btn btn-primary" style={{ flex: 2 }} disabled={loading}>
-              {loading ? ta.loading : (editingCustomer ? ta.updateBtn : ta.registerBtn)}
+              {loading ? t.loading : (editingCustomer ? t.updateBtn : t.registerBtn)}
             </button>
           </div>
         </form>
@@ -257,7 +257,7 @@ export default function CustomerPage() {
       {/* Customers List */}
       <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> {ta.customerDirectory}</h3>
+          <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> {t.customerDirectory}</h3>
           <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchCustomers(); }} disabled={listLoading}>
             {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'புதுப்பி'}
           </button>
@@ -267,10 +267,10 @@ export default function CustomerPage() {
           <table className="table">
             <thead>
               <tr>
-                <th>{ta.code}</th>
-                <th>{ta.fullName}</th>
-                <th>{ta.mobileNumber}</th>
-                <th style={{ textAlign: 'right' }}>{ta.actions}</th>
+                <th>{t.code}</th>
+                <th>{t.fullName}</th>
+                <th>{t.mobileNumber}</th>
+                <th style={{ textAlign: 'right' }}>{t.actions}</th>
               </tr>
             </thead>
             <tbody>
@@ -298,7 +298,7 @@ export default function CustomerPage() {
                         className="btn btn-secondary btn-sm"
                         style={{ padding: '5px 8px', marginRight: '6px' }}
                         onClick={() => startEdit(cust)}
-                        title={ta.edit}
+                        title={t.edit}
                       >
                         <Pencil size={14} />
                       </button>
@@ -306,7 +306,7 @@ export default function CustomerPage() {
                         className="btn btn-danger btn-sm"
                         style={{ padding: '5px 8px' }}
                         onClick={() => openDeleteConfirm(cust)}
-                        title={ta.delete}
+                        title={t.delete}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -322,7 +322,7 @@ export default function CustomerPage() {
         {totalItems > pageSize && (
           <div className="pagination-container no-print">
             <div className="pagination-info">
-              {ta.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {ta.entries})
+              {t.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {t.entries})
             </div>
             <div className="pagination-buttons">
               <button
@@ -330,7 +330,7 @@ export default function CustomerPage() {
                 onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                 disabled={currentPage === 1}
               >
-                {ta.prev}
+                {t.prev}
               </button>
               {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                 <button
@@ -346,7 +346,7 @@ export default function CustomerPage() {
                 onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
                 disabled={currentPage === totalPages}
               >
-                {ta.next}
+                {t.next}
               </button>
             </div>
           </div>
@@ -358,7 +358,7 @@ export default function CustomerPage() {
         <div className="modal-overlay" style={{ zIndex: 300 }}>
           <div className="modal-content" style={{ maxWidth: '500px' }}>
             <div className="modal-header">
-              <h3 className="modal-title" style={{ color: 'var(--danger)' }}>{ta.confirmDeleteCustomer}</h3>
+              <h3 className="modal-title" style={{ color: 'var(--danger)' }}>{t.confirmDeleteCustomer}</h3>
               <button className="modal-close" onClick={() => setShowDeleteModal(false)}>×</button>
             </div>
             <div className="modal-body" style={{ padding: '1.25rem' }}>
@@ -376,7 +376,7 @@ export default function CustomerPage() {
                   style={{ background: 'var(--danger)', borderColor: 'var(--danger)', textAlign: 'left', padding: '0.75rem 1rem' }}
                   onClick={() => handleDeleteSubmit(false)}
                 >
-                  <div style={{ fontWeight: 600 }}>{ta.deleteOnlyCustomer}</div>
+                  <div style={{ fontWeight: 600 }}>{t.deleteOnlyCustomer}</div>
                   <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>தொடர்புடைய கடன்கள் மற்றும் தவணை விவரங்கள் கணினியில் இருக்கும்.</div>
                 </button>
 
@@ -386,7 +386,7 @@ export default function CustomerPage() {
                   style={{ background: 'linear-gradient(135deg, var(--danger), #be123c)', borderColor: 'var(--danger)', textAlign: 'left', padding: '0.75rem 1rem' }}
                   onClick={() => handleDeleteSubmit(true)}
                 >
-                  <div style={{ fontWeight: 600 }}>{ta.deleteWithLoans}</div>
+                  <div style={{ fontWeight: 600 }}>{t.deleteWithLoans}</div>
                   <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>அனைத்து ஒப்பந்தங்கள், தவணைகள் மற்றும் வசூல் வரலாற்றை முழுமையாக நீக்கும்.</div>
                 </button>
 
@@ -396,7 +396,7 @@ export default function CustomerPage() {
                   style={{ marginTop: '0.5rem', height: '40px' }} 
                   onClick={() => setShowDeleteModal(false)}
                 >
-                  {ta.cancel}
+                  {t.cancel}
                 </button>
               </div>
             </div>

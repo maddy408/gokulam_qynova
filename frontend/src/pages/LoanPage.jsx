@@ -293,7 +293,7 @@ export default function LoanPage() {
         style={{ display: 'none', marginBottom: '1rem', width: '100%', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', height: '44px' }}
       >
         <Landmark size={18} />
-        {showFormMobile ? ta.hideForm : ta.startNewLoan}
+        {showFormMobile ? t.hideForm : t.startNewLoan}
       </button>
 
       <div className="split-layout-form">
@@ -301,11 +301,11 @@ export default function LoanPage() {
         <div className={`card ${showFormMobile ? 'mobile-expanded-form' : 'mobile-collapsed-form'}`} style={{ height: 'fit-content' }}>
         <h3 className="card-title" style={{ fontSize: '1.05rem', justifyContent: 'space-between' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <Landmark size={18} className="brand-icon" /> {editingAgreement ? `${ta.edit} (${editingAgreement.loan_code})` : ta.startNewLoan}
+            <Landmark size={18} className="brand-icon" /> {editingAgreement ? `${t.edit} (${editingAgreement.loan_code})` : t.startNewLoan}
           </span>
           {editingAgreement && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={cancelEditAgreement} style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}>
-              {ta.cancel}
+              {t.cancel}
             </button>
           )}
         </h3>
@@ -315,7 +315,7 @@ export default function LoanPage() {
 
         <form onSubmit={handleSubmit}>
           <div className="form-group" style={{ position: 'relative' }}>
-            <label className="form-label">{ta.selectCustomer} <span style={{ color: 'var(--danger)' }}>*</span></label>
+            <label className="form-label">{t.selectCustomer} <span style={{ color: 'var(--danger)' }}>*</span></label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <input
                 type="text"
@@ -433,7 +433,7 @@ export default function LoanPage() {
 
           <div className="form-group row">
             <div>
-              <label className="form-label">{ta.principalAmount} <span style={{ color: 'var(--danger)' }}>*</span></label>
+              <label className="form-label">{t.principalAmount} <span style={{ color: 'var(--danger)' }}>*</span></label>
               <input
                 type="number"
                 step="0.01"
@@ -445,7 +445,7 @@ export default function LoanPage() {
               />
             </div>
             <div>
-              <label className="form-label">{ta.emiAmount} <span style={{ color: 'var(--danger)' }}>*</span></label>
+              <label className="form-label">{t.emiAmount} <span style={{ color: 'var(--danger)' }}>*</span></label>
               <input
                 type="number"
                 step="0.01"
@@ -460,19 +460,19 @@ export default function LoanPage() {
 
           <div className="form-group row">
             <div>
-              <label className="form-label">{ta.loanType} <span style={{ color: 'var(--danger)' }}>*</span></label>
+              <label className="form-label">{t.loanType} <span style={{ color: 'var(--danger)' }}>*</span></label>
               <select
                 className="form-control"
                 value={loanType}
                 onChange={(e) => setLoanType(e.target.value)}
                 required
               >
-                <option value="weekly">{ta.weekly}</option>
-                <option value="monthly">{ta.monthly}</option>
+                <option value="weekly">{t.weekly}</option>
+                <option value="monthly">{t.monthly}</option>
               </select>
             </div>
             <div>
-              <label className="form-label">{ta.tenureDuration} (எண்ணிக்கை) <span style={{ color: 'var(--danger)' }}>*</span></label>
+              <label className="form-label">{t.tenureDuration} (எண்ணிக்கை) <span style={{ color: 'var(--danger)' }}>*</span></label>
               <input
                 type="number"
                 className="form-control"
@@ -485,7 +485,7 @@ export default function LoanPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label">{ta.startDate} <span style={{ color: 'var(--danger)' }}>*</span></label>
+            <label className="form-label">{t.startDate} <span style={{ color: 'var(--danger)' }}>*</span></label>
             <input
               type="date"
               className="form-control"
@@ -498,11 +498,11 @@ export default function LoanPage() {
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.85rem' }}>
             {editingAgreement && (
               <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={cancelEditAgreement}>
-                {ta.cancel}
+                {t.cancel}
               </button>
             )}
             <button type="submit" className="btn btn-primary" style={{ flex: 2 }} disabled={loading}>
-              {loading ? ta.loading : (editingAgreement ? ta.updateBtn : ta.save)}
+              {loading ? t.loading : (editingAgreement ? t.updateBtn : t.save)}
             </button>
           </div>
         </form>
@@ -512,7 +512,7 @@ export default function LoanPage() {
       <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
           <h3 className="card-title" style={{ margin: 0 }}>
-            <FileText size={18} className="brand-icon" /> {ta.loanMasterLedger}
+            <FileText size={18} className="brand-icon" /> {t.loanMasterLedger}
           </h3>
           <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchLoans(1); }} disabled={listLoading}>
             {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'புதுப்பி'}
@@ -608,14 +608,14 @@ export default function LoanPage() {
           <table className="table" style={{ fontSize: '0.8rem' }}>
             <thead>
               <tr>
-                <th>{ta.code}</th>
-                <th>{ta.fullName}</th>
-                <th>{ta.amount}</th>
-                <th>{ta.loanType}</th>
-                <th>{ta.emiAmount}</th>
+                <th>{t.code}</th>
+                <th>{t.fullName}</th>
+                <th>{t.amount}</th>
+                <th>{t.loanType}</th>
+                <th>{t.emiAmount}</th>
                 <th>வழங்கப்பட்ட விவரம்</th>
-                <th>{ta.status}</th>
-                <th style={{ textAlign: 'right' }}>{ta.actions}</th>
+                <th>{t.status}</th>
+                <th style={{ textAlign: 'right' }}>{t.actions}</th>
               </tr>
             </thead>
             <tbody>
@@ -654,7 +654,7 @@ export default function LoanPage() {
                         <td><strong>₹{parseFloat(loan.loan_amount).toLocaleString('en-IN')}</strong></td>
                         <td style={{ textTransform: 'capitalize' }}>
                           <span className={`badge badge-${loan.loan_type === 'weekly' ? 'success' : 'info'}`}>
-                            {loan.loan_type === 'weekly' ? ta.weekly : ta.monthly}
+                            {loan.loan_type === 'weekly' ? t.weekly : t.monthly}
                           </span>
                         </td>
                         <td>₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}</td>
@@ -670,7 +670,7 @@ export default function LoanPage() {
                         </td>
                         <td>
                           <span className={`badge badge-${loan.status === 'active' ? 'success' : (loan.status === 'completed' ? 'info' : 'warning')}`}>
-                            {loan.status === 'active' ? ta.active : (loan.status === 'completed' ? ta.completed : ta.closed)}
+                            {loan.status === 'active' ? t.active : (loan.status === 'completed' ? t.completed : t.closed)}
                           </span>
                         </td>
                         <td style={{ textAlign: 'right' }}>
@@ -680,9 +680,9 @@ export default function LoanPage() {
                                 className="btn btn-secondary btn-sm"
                                 style={{ padding: '3px 7px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '3px' }}
                                 onClick={() => startEditAgreement(loan)}
-                                title={ta.edit}
+                                title={t.edit}
                               >
-                                <Pencil size={12} /> {ta.edit}
+                                <Pencil size={12} /> {t.edit}
                               </button>
                             )}
 
@@ -690,7 +690,7 @@ export default function LoanPage() {
                               className="btn btn-primary btn-sm"
                               style={{ padding: '3px 7px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '3px' }}
                               onClick={() => openDisburseModal(loan)}
-                              title={loan.disbursed_amount ? "தொகையளிப்பு திருத்து" : ta.disburseChit}
+                              title={loan.disbursed_amount ? "தொகையளிப்பு திருத்து" : t.disburseChit}
                             >
                               <Edit size={12} /> {loan.disbursed_amount ? 'திருத்து' : 'வழங்கு'}
                             </button>
@@ -699,7 +699,7 @@ export default function LoanPage() {
                               className="btn btn-danger btn-sm"
                               style={{ padding: '3px 6px' }}
                               onClick={() => openDeleteConfirm(loan)}
-                              title={ta.delete}
+                              title={t.delete}
                             >
                               <Trash2 size={13} />
                             </button>
@@ -717,7 +717,7 @@ export default function LoanPage() {
         {totalItems > pageSize && (
           <div className="pagination-container no-print" style={{ marginTop: '1rem' }}>
             <div className="pagination-info">
-              {ta.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {ta.entries})
+              {t.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {t.entries})
             </div>
             <div className="pagination-buttons">
               <button
@@ -725,7 +725,7 @@ export default function LoanPage() {
                 onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                 disabled={currentPage === 1}
               >
-                {ta.prev}
+                {t.prev}
               </button>
               {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                 <button
@@ -741,7 +741,7 @@ export default function LoanPage() {
                 onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
                 disabled={currentPage === totalPages}
               >
-                {ta.next}
+                {t.next}
               </button>
             </div>
           </div>
@@ -766,7 +766,7 @@ export default function LoanPage() {
 
               <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.5rem', justifyContent: 'flex-end' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowDeleteModal(false)}>
-                  {ta.cancel}
+                  {t.cancel}
                 </button>
                 <button 
                   type="button" 
@@ -774,7 +774,7 @@ export default function LoanPage() {
                   style={{ background: 'var(--danger)', borderColor: 'var(--danger)' }}
                   onClick={handleDeleteSubmit}
                 >
-                  {ta.delete}
+                  {t.delete}
                 </button>
               </div>
             </div>
@@ -788,7 +788,7 @@ export default function LoanPage() {
           <div className="modal-content" style={{ maxWidth: '500px' }}>
             <div className="modal-header">
               <h3 className="modal-title">
-                {editingDisburseLoan.disbursed_amount ? 'தொகையளிப்பு விவரங்களைத் திருத்துக' : ta.disburseChit}
+                {editingDisburseLoan.disbursed_amount ? 'தொகையளிப்பு விவரங்களைத் திருத்துக' : t.disburseChit}
               </h3>
               <button className="modal-close" onClick={() => setShowDisburseModal(false)}>×</button>
             </div>
@@ -814,7 +814,7 @@ export default function LoanPage() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">{ta.disbursedAmount} (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <label className="form-label">{t.disbursedAmount} (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
                 <input
                   type="number"
                   step="0.01"
@@ -828,7 +828,7 @@ export default function LoanPage() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">{ta.emiAmount} (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <label className="form-label">{t.emiAmount} (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
                 <input
                   type="number"
                   step="0.01"
@@ -842,10 +842,10 @@ export default function LoanPage() {
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowDisburseModal(false)}>
-                  {ta.cancel}
+                  {t.cancel}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={disburseLoading}>
-                  {disburseLoading ? ta.loading : (editingDisburseLoan.disbursed_amount ? 'புதுப்பி' : 'உறுதி செய்')}
+                  {disburseLoading ? t.loading : (editingDisburseLoan.disbursed_amount ? 'புதுப்பி' : 'உறுதி செய்')}
                 </button>
               </div>
             </form>
