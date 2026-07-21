@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from './services/api';
+import { ta } from './i18n/t';
 import LoginPage from './pages/LoginPage';
 import CollectionPage from './pages/CollectionPage';
 import SpecialCollectionPage from './pages/SpecialCollectionPage';
@@ -61,6 +62,14 @@ export default function App() {
     }
   };
 
+  const getRoleLabel = (role) => {
+    if (!role) return ta.member;
+    const r = role.toLowerCase();
+    if (r === 'employee' || r === 'staff' || r === 'member') return ta.member;
+    if (r === 'admin') return ta.admin;
+    return role;
+  };
+
   return (
     <div className="app-container">
       {/* Header / Nav */}
@@ -69,7 +78,7 @@ export default function App() {
           <span className="brand-icon">
             <Landmark size={24} />
           </span>
-          <span>Gokul Finance</span>
+          <span>{ta.brandName}</span>
         </div>
 
         <nav className="nav-links">
@@ -77,53 +86,53 @@ export default function App() {
             className={`nav-item ${currentPage === 'collection' ? 'active' : ''}`}
             onClick={() => setCurrentPage('collection')}
           >
-            <Receipt size={18} /> Collection
+            <Receipt size={18} /> {ta.navCollection}
           </button>
           <button
             className={`nav-item ${currentPage === 'special_collection' ? 'active' : ''}`}
             onClick={() => setCurrentPage('special_collection')}
           >
-            <Sparkles size={18} /> Special Collection
+            <Sparkles size={18} /> {ta.navSpecialCollection}
           </button>
           <button
             className={`nav-item ${currentPage === 'dashboard' ? 'active' : ''}`}
             onClick={() => setCurrentPage('dashboard')}
           >
-            <LayoutGrid size={18} /> Dashboard
+            <LayoutGrid size={18} /> {ta.navDashboard}
           </button>
           <button
             className={`nav-item ${currentPage === 'customer' ? 'active' : ''}`}
             onClick={() => setCurrentPage('customer')}
           >
-            <UserPlus size={18} /> Customers
+            <UserPlus size={18} /> {ta.navCustomers}
           </button>
           <button
             className={`nav-item ${currentPage === 'loan' ? 'active' : ''}`}
             onClick={() => setCurrentPage('loan')}
           >
-            <FilePlus2 size={18} /> Loans
+            <FilePlus2 size={18} /> {ta.navLoans}
           </button>
           <button
             className={`nav-item ${currentPage === 'reports' ? 'active' : ''}`}
             onClick={() => setCurrentPage('reports')}
           >
-            <Users size={18} /> Reports
+            <Users size={18} /> {ta.navReports}
           </button>
           {currentUser && (
             <button
               className={`nav-item ${currentPage === 'settings' ? 'active' : ''}`}
               onClick={() => setCurrentPage('settings')}
             >
-              <Settings size={18} /> Settings
+              <Settings size={18} /> {ta.navSettings}
             </button>
           )}
         </nav>
 
         <div className="user-info">
           <span className="user-badge" style={{ textTransform: 'capitalize' }}>
-            {currentUser ? `${currentUser.name} (${currentUser.role})` : 'Staff'}
+            {currentUser ? `${currentUser.name} (${getRoleLabel(currentUser.role)})` : ta.member}
           </span>
-          <button className="logout-btn" onClick={handleLogout} title="Sign Out">
+          <button className="logout-btn" onClick={handleLogout} title={ta.signOut}>
             <LogOut size={20} />
           </button>
         </div>

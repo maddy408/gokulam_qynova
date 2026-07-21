@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
+import { ta } from '../i18n/t';
 import { PlusCircle, Users, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2 } from 'lucide-react';
 
 export default function CustomerPage() {
@@ -54,7 +55,7 @@ export default function CustomerPage() {
     setLoading(true);
 
     if (!name.trim() || !mobile.trim()) {
-      setError('Name and mobile number are mandatory');
+      setError('பெயர் மற்றும் கைபேசி எண் கட்டாயமாகும்');
       setLoading(false);
       return;
     }
@@ -71,11 +72,11 @@ export default function CustomerPage() {
 
       if (editingCustomer) {
         await api.updateCustomer(editingCustomer.id, payload);
-        setSuccess(`Customer details updated successfully!`);
+        setSuccess(`வாடிக்கையாளர் விவரங்கள் வெற்றிப்படியாக புதுப்பிக்கப்பட்டன!`);
         setEditingCustomer(null);
       } else {
         const result = await api.createCustomer(payload);
-        setSuccess(`Customer created successfully! Generated Code: ${result.customer.customer_code}`);
+        setSuccess(`வாடிக்கையாளர் பதிவு செய்யப்பட்டது! உருவாகிய குறியீடு: ${result.customer.customer_code}`);
       }
       
       // Reset form
@@ -91,7 +92,7 @@ export default function CustomerPage() {
       setCurrentPage(1);
       fetchCustomers();
     } catch (err) {
-      setError(err.message || 'Error creating customer.');
+      setError(err.message || 'வாடிக்கையாளர் பதிவில் பிழை ஏற்பட்டது.');
     } finally {
       setLoading(false);
     }
@@ -130,7 +131,7 @@ export default function CustomerPage() {
     setListLoading(true);
     try {
       await api.deleteCustomer(deletingCustomer.id, cascade);
-      setSuccess(`Customer "${deletingCustomer.name}" successfully deleted.`);
+      setSuccess(`வாடிக்கையாளர் "${deletingCustomer.name}" வெற்றிகரமாக நீக்கப்பட்டார்.`);
       setShowDeleteModal(false);
       setDeletingCustomer(null);
       
@@ -141,7 +142,7 @@ export default function CustomerPage() {
       setCurrentPage(1);
       fetchCustomers();
     } catch (err) {
-      setError(err.message || 'Error deleting customer.');
+      setError(err.message || 'வாடிக்கையாளரை நீக்குவதில் பிழை ஏற்பட்டது.');
     } finally {
       setListLoading(false);
     }
@@ -160,7 +161,7 @@ export default function CustomerPage() {
         style={{ display: 'none', marginBottom: '1rem', width: '100%', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', height: '44px' }}
       >
         <PlusCircle size={18} />
-        {showFormMobile ? 'Hide Registration Form' : (editingCustomer ? 'Open Edit Form' : 'Register New Customer')}
+        {showFormMobile ? ta.hideForm : (editingCustomer ? ta.openEditForm : ta.registerNewCustomer)}
       </button>
 
       <div className="split-layout-form">
@@ -168,7 +169,7 @@ export default function CustomerPage() {
         <div className={`card ${showFormMobile ? 'mobile-expanded-form' : 'mobile-collapsed-form'}`} style={{ height: 'fit-content' }}>
         <h3 className="card-title">
           <PlusCircle size={20} className="brand-icon" /> 
-          {editingCustomer ? 'Edit Customer Details' : 'Register New Customer'}
+          {editingCustomer ? ta.editCustomerDetails : ta.registerNewCustomer}
         </h3>
         
         {success && <div className="alert alert-success"><CheckCircle2 size={18} /> {success}</div>}
@@ -176,12 +177,12 @@ export default function CustomerPage() {
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-name">Full Name <span style={{ color: 'var(--danger)' }}>*</span></label>
+            <label className="form-label" htmlFor="cust-name">{ta.fullName} <span style={{ color: 'var(--danger)' }}>*</span></label>
             <input
               type="text"
               id="cust-name"
               className="form-control"
-              placeholder="e.g. Ramesh Kumar"
+              placeholder="எ.கா. ரமேஷ் குமார்"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
@@ -189,12 +190,12 @@ export default function CustomerPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-mobile">Mobile Number <span style={{ color: 'var(--danger)' }}>*</span></label>
+            <label className="form-label" htmlFor="cust-mobile">{ta.mobileNumber} <span style={{ color: 'var(--danger)' }}>*</span></label>
             <input
               type="tel"
               id="cust-mobile"
               className="form-control"
-              placeholder="10-digit number"
+              placeholder="10 இலக்க எண்"
               pattern="[0-9]{10}"
               value={mobile}
               onChange={(e) => setMobile(e.target.value)}
@@ -203,11 +204,11 @@ export default function CustomerPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-address">Address Details</label>
+            <label className="form-label" htmlFor="cust-address">{ta.address}</label>
             <textarea
               id="cust-address"
               className="form-control"
-              placeholder="Optional address details"
+              placeholder="முகவரி விவரங்கள் (விருப்பமான)"
               rows="3"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
@@ -215,24 +216,24 @@ export default function CustomerPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-referer-name">Referrer Name</label>
+            <label className="form-label" htmlFor="cust-referer-name">{ta.introducerName}</label>
             <input
               type="text"
               id="cust-referer-name"
               className="form-control"
-              placeholder="Referrer's full name (Optional)"
+              placeholder="அறிமுகப்படுத்தியவர் பெயர் (விருப்பமான)"
               value={refererName}
               onChange={(e) => setRefererName(e.target.value)}
             />
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="cust-referer-mobile">Referrer Mobile Number</label>
+            <label className="form-label" htmlFor="cust-referer-mobile">{ta.introducerMobile}</label>
             <input
               type="tel"
               id="cust-referer-mobile"
               className="form-control"
-              placeholder="10-digit number (Optional)"
+              placeholder="10 இலக்க எண் (விருப்பமான)"
               pattern="[0-9]{10}"
               value={refererMobile}
               onChange={(e) => setRefererMobile(e.target.value)}
@@ -242,11 +243,11 @@ export default function CustomerPage() {
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
             {editingCustomer && (
               <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={cancelEdit}>
-                Cancel
+                {ta.cancel}
               </button>
             )}
             <button type="submit" className="btn btn-primary" style={{ flex: 2 }} disabled={loading}>
-              {loading ? 'Saving...' : (editingCustomer ? 'Update Customer' : 'Register Customer')}
+              {loading ? ta.loading : (editingCustomer ? ta.updateBtn : ta.registerBtn)}
             </button>
           </div>
         </form>
@@ -255,9 +256,9 @@ export default function CustomerPage() {
       {/* Customers List */}
       <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> Registered Customers</h3>
+          <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> {ta.customerDirectory}</h3>
           <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchCustomers(); }} disabled={listLoading}>
-            {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'Refresh'}
+            {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'புதுப்பி'}
           </button>
         </div>
 
@@ -265,17 +266,17 @@ export default function CustomerPage() {
           <table className="table">
             <thead>
               <tr>
-                <th>Code</th>
-                <th>Name</th>
-                <th>Mobile</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
+                <th>{ta.code}</th>
+                <th>{ta.fullName}</th>
+                <th>{ta.mobileNumber}</th>
+                <th style={{ textAlign: 'right' }}>{ta.actions}</th>
               </tr>
             </thead>
             <tbody>
               {paginatedCustomers.length === 0 ? (
                 <tr>
                   <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                    No customers found. Register a customer on the left.
+                    வாடிக்கையாளர் பதிவுகள் ஏதும் இல்லை.
                   </td>
                 </tr>
               ) : (
@@ -286,7 +287,7 @@ export default function CustomerPage() {
                       <strong>{cust.name}</strong>
                       {(cust.referer_name || cust.referer_mobile) && (
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                          Ref: {cust.referer_name || '-'}{cust.referer_mobile ? ` (${cust.referer_mobile})` : ''}
+                          அறிமுகம்: {cust.referer_name || '-'}{cust.referer_mobile ? ` (${cust.referer_mobile})` : ''}
                         </div>
                       )}
                     </td>
@@ -296,7 +297,7 @@ export default function CustomerPage() {
                         className="btn btn-secondary btn-sm"
                         style={{ padding: '5px 8px', marginRight: '6px' }}
                         onClick={() => startEdit(cust)}
-                        title="Edit Customer Details"
+                        title={ta.edit}
                       >
                         <Pencil size={14} />
                       </button>
@@ -304,7 +305,7 @@ export default function CustomerPage() {
                         className="btn btn-danger btn-sm"
                         style={{ padding: '5px 8px' }}
                         onClick={() => openDeleteConfirm(cust)}
-                        title="Delete Customer"
+                        title={ta.delete}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -320,7 +321,7 @@ export default function CustomerPage() {
         {totalItems > pageSize && (
           <div className="pagination-container no-print">
             <div className="pagination-info">
-              Showing {startIndex + 1} to {endIndex} of {totalItems} entries
+              {ta.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {ta.entries})
             </div>
             <div className="pagination-buttons">
               <button
@@ -328,7 +329,7 @@ export default function CustomerPage() {
                 onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                 disabled={currentPage === 1}
               >
-                Prev
+                {ta.prev}
               </button>
               {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                 <button
@@ -344,7 +345,7 @@ export default function CustomerPage() {
                 onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
                 disabled={currentPage === totalPages}
               >
-                Next
+                {ta.next}
               </button>
             </div>
           </div>
@@ -356,15 +357,15 @@ export default function CustomerPage() {
         <div className="modal-overlay" style={{ zIndex: 300 }}>
           <div className="modal-content" style={{ maxWidth: '500px' }}>
             <div className="modal-header">
-              <h3 className="modal-title" style={{ color: 'var(--danger)' }}>Confirm Customer Deletion</h3>
+              <h3 className="modal-title" style={{ color: 'var(--danger)' }}>{ta.confirmDeleteCustomer}</h3>
               <button className="modal-close" onClick={() => setShowDeleteModal(false)}>×</button>
             </div>
             <div className="modal-body" style={{ padding: '1.25rem' }}>
               <p>
-                Are you sure you want to delete customer <strong>{deletingCustomer.name} ({deletingCustomer.customer_code})</strong>?
+                வாடிக்கையாளர் <strong>{deletingCustomer.name} ({deletingCustomer.customer_code})</strong> அவர்களை நிச்சயமாக நீக்க விரும்புகிறீர்களா?
               </p>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-                Please choose the deletion type. All records will be removed from the active workspace.
+                நீக்குதல் வகையைத் தேர்ந்தெடுக்கவும்.
               </p>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1.5rem' }}>
@@ -374,8 +375,8 @@ export default function CustomerPage() {
                   style={{ background: 'var(--danger)', borderColor: 'var(--danger)', textAlign: 'left', padding: '0.75rem 1rem' }}
                   onClick={() => handleDeleteSubmit(false)}
                 >
-                  <div style={{ fontWeight: 600 }}>DELETE CUSTOMER ONLY</div>
-                  <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>Associated loans and payment schedules remain in the system.</div>
+                  <div style={{ fontWeight: 600 }}>{ta.deleteOnlyCustomer}</div>
+                  <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>தொடர்புடைய கடன்கள் மற்றும் தவணை விவரங்கள் கணினியில் இருக்கும்.</div>
                 </button>
 
                 <button 
@@ -384,8 +385,8 @@ export default function CustomerPage() {
                   style={{ background: 'linear-gradient(135deg, var(--danger), #be123c)', borderColor: 'var(--danger)', textAlign: 'left', padding: '0.75rem 1rem' }}
                   onClick={() => handleDeleteSubmit(true)}
                 >
-                  <div style={{ fontWeight: 600 }}>DELETE CUSTOMER + ALL LOANS & COLLECTIONS</div>
-                  <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>Recursively deletes all agreements, installments, and payment history.</div>
+                  <div style={{ fontWeight: 600 }}>{ta.deleteWithLoans}</div>
+                  <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>அனைத்து ஒப்பந்தங்கள், தவணைகள் மற்றும் வசூல் வரலாற்றை முழுமையாக நீக்கும்.</div>
                 </button>
 
                 <button 
@@ -394,7 +395,7 @@ export default function CustomerPage() {
                   style={{ marginTop: '0.5rem', height: '40px' }} 
                   onClick={() => setShowDeleteModal(false)}
                 >
-                  Cancel
+                  {ta.cancel}
                 </button>
               </div>
             </div>

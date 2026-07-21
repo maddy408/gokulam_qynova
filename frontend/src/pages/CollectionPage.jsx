@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
+import { ta } from '../i18n/t';
 import { Search, IndianRupee, Calendar, User, FileText, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 
 export default function CollectionPage({ customerType = 'default' }) {
@@ -85,10 +86,10 @@ export default function CollectionPage({ customerType = 'default' }) {
       if (data.length === 1) {
         setSelectedLoan(data[0]);
       } else if (data.length === 0) {
-        setError('No active loans found matching query.');
+        setError('தேடிய குறியீட்டுக்கு ஏற்ற கடன் கணக்குகள் ஏதும் கிடைக்கவில்லை.');
       }
     } catch (err) {
-      setError(err.message || 'Error searching loans.');
+      setError(err.message || 'கடன் கணக்குகளைத் தேடுவதில் பிழை.');
     } finally {
       setLoading(false);
     }
@@ -101,7 +102,7 @@ export default function CollectionPage({ customerType = 'default' }) {
   const handleExportStatementCSV = () => {
     if (!selectedLoan || !selectedLoan.schedules) return;
 
-    const headers = ['Inst. No', 'Due Date', 'EMI Due (₹)', 'EMI Paid (₹)', 'Paid Date', 'Status'];
+    const headers = ['தவணை எண்', 'தவணைத் தேதி', 'தவணைத் தொகை (₹)', 'செலுத்திய தொகை (₹)', 'செலுத்திய தேதி', 'நிலை'];
     const rows = selectedLoan.schedules.map(inst => [
       `#${inst.installment_number}`,
       inst.due_date.split(/[T ]/)[0],
@@ -122,16 +123,16 @@ export default function CollectionPage({ customerType = 'default' }) {
     };
 
     const metaRows = [
-      ['GOKUL FINANCE - REPAYMENT STATEMENT'],
-      ['Generated Date', new Date().toLocaleDateString('en-IN')],
+      ['கோகுல் ஃபைனான்ஸ் - கடன் தவணை அறிக்கைப் பதிவேடு'],
+      ['உருவாக்கப்பட்ட தேதி', new Date().toLocaleDateString('en-IN')],
       [],
-      ['Customer Name', selectedLoan.customer_name],
-      ['Customer Code', selectedLoan.customer_code],
-      ['Mobile Number', selectedLoan.mobile],
-      ['Loan Code', selectedLoan.loan_code],
-      ['Loan Type', selectedLoan.loan_type],
-      ['Total Loan Amount', `₹${selectedLoan.loan_amount}`],
-      ['EMI Amount', `₹${selectedLoan.emi_amount}`],
+      ['வாடிக்கையாளர் பெயர்', selectedLoan.customer_name],
+      ['வாடிக்கையாளர் குறியீடு', selectedLoan.customer_code],
+      ['கைபேசி எண்', selectedLoan.mobile],
+      ['கடன் குறியீடு', selectedLoan.loan_code],
+      ['கடன் வகை', selectedLoan.loan_type],
+      ['மொத்த கடன் தொகை', `₹${selectedLoan.loan_amount}`],
+      ['தவணைத் தொகை (EMI)', `₹${selectedLoan.emi_amount}`],
       [],
     ];
 
@@ -159,7 +160,7 @@ export default function CollectionPage({ customerType = 'default' }) {
       const fullLoan = await api.getLoanById(loan.id);
       setSelectedLoan(fullLoan);
     } catch (err) {
-      setError(err.message || 'Error fetching loan details');
+      setError(err.message || 'கடன் விவரங்களைப் பெறுவதில் பிழை');
     } finally {
       setLoading(false);
     }
@@ -190,7 +191,6 @@ export default function CollectionPage({ customerType = 'default' }) {
       setAmountCash('0');
       setAmountUpi(amt.toString());
     } else {
-      // Split default: half/half or custom
       setAmountCash((amt / 2).toString());
       setAmountUpi((amt / 2).toString());
     }
@@ -207,13 +207,13 @@ export default function CollectionPage({ customerType = 'default' }) {
     const upi = parseFloat(amountUpi) || 0;
 
     if (received <= 0) {
-      setCollectError('Amount received must be greater than 0');
+      setCollectError('பெறப்பட்ட தொகை 0 ஐ விட அதிகமாக இருக்க வேண்டும்');
       setCollectLoading(false);
       return;
     }
 
     if (paymentMode === 'Split' && Math.abs(received - (cash + upi)) > 0.01) {
-      setCollectError('Split amounts (Cash + UPI) must equal Total Amount Received');
+      setCollectError('பகுக்கப்பட்ட தொகைகள் (ரொக்கம் + இணையவழி) பெறப்பட்ட மொத்தத் தொகைக்குச் சமமாக இருக்க வேண்டும்');
       setCollectLoading(false);
       return;
     }
@@ -248,9 +248,9 @@ export default function CollectionPage({ customerType = 'default' }) {
 
       setSelectedLoan({ ...selectedLoan, schedules: updatedSchedules });
       setShowModal(false);
-      setSuccessMsg(`EMI Collection of ₹${received} recorded successfully!`);
+      setSuccessMsg(`தவணை வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!`);
     } catch (err) {
-      setCollectError(err.message || 'Error saving transaction.');
+      setCollectError(err.message || 'நிதி நடவடிக்கையைப் பதிவிடுவதில் பிழை.');
     } finally {
       setCollectLoading(false);
     }
@@ -289,13 +289,13 @@ export default function CollectionPage({ customerType = 'default' }) {
     const newEmi = parseFloat(newEmiAmount);
 
     if (isNaN(amt) || amt < 0) {
-      setDisburseError('Disbursement amount must be a positive number');
+      setDisburseError('வழங்கப்பட்ட தொகை செல்லுபடியாகும் நேர்மறை எண்ணாக இருக்க வேண்டும்');
       setDisburseLoading(false);
       return;
     }
 
     if (isNaN(newEmi) || newEmi <= 0) {
-      setDisburseError('New EMI/EWI amount must be a positive number');
+      setDisburseError('புதிய தவணைத் தொகை நேர்மறை எண்ணாக இருக்க வேண்டும்');
       setDisburseLoading(false);
       return;
     }
@@ -328,21 +328,21 @@ export default function CollectionPage({ customerType = 'default' }) {
       });
 
       const currentUser = api.getCurrentUser();
-      const staffName = currentUser ? currentUser.name : 'Staff';
+      const memberName = currentUser ? currentUser.name : 'Member';
 
       setSelectedLoan({
         ...selectedLoan,
         disbursed_amount: amt,
         disbursed_date: disburseDate,
         emi_amount: newEmi,
-        disburser_name: staffName,
+        disburser_name: memberName,
         schedules: updatedSchedules
       });
 
       setShowDisburseModal(false);
-      setSuccessMsg(`Chit disbursed successfully! Disbursed Amount: ₹${amt}. Subsequent installment updated to ₹${newEmi}.`);
+      setSuccessMsg(`சீட்டுத் தொகை வெற்றிகரமாக வழங்கப்பட்டது! தொகையளிப்பு: ₹${amt}. அடுத்தடுத்த தவணைகள் ₹${newEmi} ஆகப் புதுப்பிக்கப்பட்டன.`);
     } catch (err) {
-      setDisburseError(err.message || 'Error processing disbursal.');
+      setDisburseError(err.message || 'தொகையளிப்பு நடவடிக்கையில் பிழை.');
     } finally {
       setDisburseLoading(false);
     }
@@ -356,16 +356,16 @@ export default function CollectionPage({ customerType = 'default' }) {
     <div>
       {selectedLoan && (
         <div className="print-banner">
-          <div className="print-title">Gokul Finance</div>
-          <p style={{ margin: '0.25rem 0 0 0', fontWeight: 600 }}>Loan Repayment Statement & Schedule</p>
+          <div className="print-title">{ta.brandName}</div>
+          <p style={{ margin: '0.25rem 0 0 0', fontWeight: 600 }}>கடன் தவணை கணக்கு அறிக்கைப் பதிவேடு</p>
           <div className="print-date" style={{ marginTop: '0.4rem' }}>
-            Generated On: {new Date().toLocaleString('en-IN')}
+            உருவாக்கப்பட்ட தேதி: {new Date().toLocaleString('en-IN')}
           </div>
         </div>
       )}
 
       <div className="page-header no-print">
-        <h1 className="page-title">{customerType === 'special' ? 'Special Customer Collection' : 'Quick EMI Collection'}</h1>
+        <h1 className="page-title">{ta.navCollection}</h1>
         {selectedLoan && (
           <button 
             className="btn btn-secondary btn-sm" 
@@ -376,7 +376,7 @@ export default function CollectionPage({ customerType = 'default' }) {
               fetchRecentLoans(currentPage);
             }}
           >
-            &larr; Back to List
+            &larr; பட்டியலுக்குத் திரும்பு
           </button>
         )}
       </div>
@@ -393,32 +393,32 @@ export default function CollectionPage({ customerType = 'default' }) {
               <input
                 type="text"
                 className="form-control"
-                placeholder={`Search by Loan Code, Customer Code, Name, or Mobile (${customerType === 'special' ? 'Special Customers' : 'Default Customers'})...`}
+                placeholder={ta.searchCustomerPlaceholder}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </div>
             <button type="submit" className="btn btn-primary search-btn" disabled={loading}>
-              {loading ? 'Searching...' : 'Search'}
+              {loading ? ta.loading : ta.search}
             </button>
           </form>
 
           {/* Multiple Loans Picker */}
           {loans.length > 1 && (
             <div className="card" style={{ marginBottom: '1.5rem' }}>
-              <h3 className="card-title">Search Results (Multiple Matches):</h3>
+              <h3 className="card-title">தேடல் முடிவுகள் (பல கணக்குகள் பொருந்தின):</h3>
               <div className="table-wrapper">
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Customer Name</th>
-                      <th>Customer Code</th>
-                      <th>Loan Code</th>
-                      <th>Loan Amount</th>
-                      <th>EMI</th>
-                      <th>Type</th>
-                      <th>Start Date</th>
-                      <th>Action</th>
+                      <th>{ta.fullName}</th>
+                      <th>வாடிக்கையாளர் குறியீடு</th>
+                      <th>{ta.code}</th>
+                      <th>{ta.amount}</th>
+                      <th>{ta.emiAmount}</th>
+                      <th>{ta.loanType}</th>
+                      <th>{ta.startDate}</th>
+                      <th>{ta.actions}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -429,11 +429,11 @@ export default function CollectionPage({ customerType = 'default' }) {
                         <td><span className="badge badge-info">{loan.loan_code}</span></td>
                         <td>₹{parseFloat(loan.loan_amount).toLocaleString('en-IN')}</td>
                         <td>₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}</td>
-                        <td><span className="badge badge-success">{loan.loan_type}</span></td>
+                        <td><span className="badge badge-success">{loan.loan_type === 'weekly' ? ta.weekly : ta.monthly}</span></td>
                         <td>{loan.start_date ? loan.start_date.split(/[T ]/)[0] : '-'}</td>
                         <td>
                           <button className="btn btn-primary btn-sm" onClick={() => selectLoan(loan)}>
-                            Select
+                            தேர்ந்தெடு
                           </button>
                         </td>
                       </tr>
@@ -448,35 +448,35 @@ export default function CollectionPage({ customerType = 'default' }) {
           <div className="card">
             <h3 className="card-title">
               <FileText size={20} className="brand-icon" /> 
-              {customerType === 'special' ? 'Special Customer Loan Agreements' : 'Default Customer Loan Agreements'}
+              {ta.collectionLedger}
             </h3>
             
             <div className="table-wrapper" style={{ maxHeight: '550px', maxWidth: '100%', overflowX: 'auto' }}>
               <table className="table" style={{ fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
-                    <th>Code</th>
-                    <th>Customer Name</th>
-                    <th>Customer Code</th>
-                    <th>Loan Amount</th>
-                    <th>EMI</th>
-                    <th>Type</th>
-                    <th>Disbursement</th>
-                    <th>Status</th>
-                    <th>Action</th>
+                    <th>{ta.code}</th>
+                    <th>{ta.fullName}</th>
+                    <th>வாடிக்கையாளர் குறியீடு</th>
+                    <th>{ta.amount}</th>
+                    <th>{ta.emiAmount}</th>
+                    <th>{ta.loanType}</th>
+                    <th>வழங்கப்பட்ட விவரம்</th>
+                    <th>{ta.status}</th>
+                    <th>{ta.actions}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {listLoading ? (
                     <tr>
                       <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                        <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> Loading agreements...
+                        <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {ta.loading}
                       </td>
                     </tr>
                   ) : loansList.length === 0 ? (
                     <tr>
                       <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                        No loan agreements found.
+                        கடன் கணக்கு பதிவுகள் ஏதும் இல்லை.
                       </td>
                     </tr>
                   ) : (
@@ -489,24 +489,24 @@ export default function CollectionPage({ customerType = 'default' }) {
                         <td>₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}</td>
                         <td style={{ textTransform: 'capitalize' }}>
                           <span className={`badge badge-${loan.loan_type === 'weekly' ? 'success' : 'info'}`}>
-                            {loan.loan_type}
+                            {loan.loan_type === 'weekly' ? ta.weekly : ta.monthly}
                           </span>
                         </td>
                         <td>
                           {loan.disbursed_amount ? (
                             <span style={{ color: 'var(--info)', fontWeight: 600 }}>₹{parseFloat(loan.disbursed_amount).toLocaleString('en-IN')}</span>
                           ) : (
-                            <span style={{ color: 'var(--warning)', fontWeight: 500 }}>Pending</span>
+                            <span style={{ color: 'var(--warning)', fontWeight: 500 }}>நிலுவையில் உள்ளது</span>
                           )}
                         </td>
                         <td>
                           <span className={`badge badge-${loan.status === 'active' ? 'success' : (loan.status === 'completed' ? 'info' : 'warning')}`}>
-                            {loan.status}
+                            {loan.status === 'active' ? ta.active : (loan.status === 'completed' ? ta.completed : ta.closed)}
                           </span>
                         </td>
                         <td>
                           <button className="btn btn-primary btn-sm" onClick={() => selectLoan(loan)}>
-                            Select
+                            தேர்ந்தெடு
                           </button>
                         </td>
                       </tr>
@@ -520,7 +520,7 @@ export default function CollectionPage({ customerType = 'default' }) {
             {totalItems > pageSize && (
               <div className="pagination-container no-print" style={{ marginTop: '1rem' }}>
                 <div className="pagination-info">
-                  Showing {startIndex + 1} to {endIndex} of {totalItems} entries
+                  {ta.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {ta.entries})
                 </div>
                 <div className="pagination-buttons">
                   <button
@@ -528,7 +528,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                     onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                     disabled={currentPage === 1}
                   >
-                    Prev
+                    {ta.prev}
                   </button>
                   {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                     <button
@@ -544,7 +544,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                     onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
                     disabled={currentPage === totalPages}
                   >
-                    Next
+                    {ta.next}
                   </button>
                 </div>
               </div>
@@ -557,60 +557,60 @@ export default function CollectionPage({ customerType = 'default' }) {
           {/* Left panel: Info */}
           <div className="customer-card-info">
             <h3 style={{ marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem', fontWeight: 700 }}>
-              Loan Summary
+              கடன் சுருக்கம்
             </h3>
             <div className="customer-detail-row">
-              <div className="detail-label">CUSTOMER NAME</div>
+              <div className="detail-label">{ta.fullName}</div>
               <div className="detail-value" style={{ color: 'var(--primary)', fontSize: '1.05rem' }}>{selectedLoan.customer_name}</div>
             </div>
             <div className="customer-detail-row">
-              <div className="detail-label">CUSTOMER CODE</div>
+              <div className="detail-label">வாடிக்கையாளர் குறியீடு</div>
               <div className="detail-value">{selectedLoan.customer_code}</div>
             </div>
             <div className="customer-detail-row">
-              <div className="detail-label">MOBILE NUMBER</div>
+              <div className="detail-label">{ta.mobileNumber}</div>
               <div className="detail-value">{selectedLoan.mobile}</div>
             </div>
             <div className="customer-detail-row">
-              <div className="detail-label">LOAN CODE</div>
+              <div className="detail-label">கடன் குறியீடு</div>
               <div className="detail-value"><span className="badge badge-info" style={{ fontSize: '0.85rem' }}>{selectedLoan.loan_code}</span></div>
             </div>
             <div className="customer-detail-row">
-              <div className="detail-label">LOAN TYPE</div>
-              <div className="detail-value" style={{ textTransform: 'capitalize' }}>{selectedLoan.loan_type} Chit</div>
+              <div className="detail-label">{ta.loanType}</div>
+              <div className="detail-value" style={{ textTransform: 'capitalize' }}>{selectedLoan.loan_type === 'weekly' ? ta.weekly : ta.monthly}</div>
             </div>
             <div className="customer-detail-row">
-              <div className="detail-label">TOTAL LOAN AMOUNT</div>
+              <div className="detail-label">மொத்த கடன் தொகை</div>
               <div className="detail-value" style={{ fontWeight: 700 }}>₹{parseFloat(selectedLoan.loan_amount).toLocaleString('en-IN')}</div>
             </div>
             <div className="customer-detail-row">
-              <div className="detail-label">EMI AMOUNT</div>
+              <div className="detail-label">{ta.emiAmount}</div>
               <div className="detail-value" style={{ fontWeight: 700 }}>₹{parseFloat(selectedLoan.emi_amount).toLocaleString('en-IN')}</div>
             </div>
             <div className="customer-detail-row">
-              <div className="detail-label">INSTALLMENTS COUNT</div>
+              <div className="detail-label">தவணைகள் எண்ணிக்கை</div>
               <div className="detail-value">{selectedLoan.no_of_count}</div>
             </div>
             <div className="customer-detail-row">
-              <div className="detail-label">START DATE</div>
+              <div className="detail-label">{ta.startDate}</div>
               <div className="detail-value">{selectedLoan.start_date ? selectedLoan.start_date.split(/[T ]/)[0] : '-'}</div>
             </div>
             <div className="customer-detail-row">
-              <div className="detail-label">LOAN STATUS</div>
+              <div className="detail-label">கடன் நிலை</div>
               <div className="detail-value">
                 <span className={`badge badge-${selectedLoan.status === 'active' ? 'success' : 'info'}`} style={{ textTransform: 'capitalize' }}>
-                  {selectedLoan.status}
+                  {selectedLoan.status === 'active' ? ta.active : (selectedLoan.status === 'completed' ? ta.completed : ta.closed)}
                 </span>
               </div>
             </div>
             
             <div className="customer-detail-row" style={{ borderTop: '1px solid var(--border-color)', marginTop: '0.75rem', paddingTop: '0.75rem' }}>
-              <div className="detail-label">DISBURSEMENT STATUS</div>
+              <div className="detail-label">தொகையளிப்பு நிலை</div>
               <div className="detail-value">
                 {selectedLoan.disbursed_amount ? (
-                  <span className="badge badge-success">Disbursed</span>
+                  <span className="badge badge-success">வழங்கப்பட்டது</span>
                 ) : (
-                  <span className="badge badge-warning">Undisbursed</span>
+                  <span className="badge badge-warning">வழங்கப்படவில்லை</span>
                 )}
               </div>
             </div>
@@ -618,18 +618,18 @@ export default function CollectionPage({ customerType = 'default' }) {
             {selectedLoan.disbursed_amount && (
               <>
                 <div className="customer-detail-row">
-                  <div className="detail-label">DISBURSED AMOUNT</div>
+                  <div className="detail-label">வழங்கப்பட்ட தொகை</div>
                   <div className="detail-value" style={{ fontWeight: 700, color: 'var(--success)' }}>
                     ₹{parseFloat(selectedLoan.disbursed_amount).toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="customer-detail-row">
-                  <div className="detail-label">DISBURSED DATE</div>
+                  <div className="detail-label">வழங்கப்பட்ட தேதி</div>
                   <div className="detail-value">{selectedLoan.disbursed_date ? selectedLoan.disbursed_date.split(/[T ]/)[0] : '-'}</div>
                 </div>
                 {selectedLoan.disburser_name && (
                   <div className="customer-detail-row">
-                    <div className="detail-label">DISBURSED BY</div>
+                    <div className="detail-label">வழங்கியவர்</div>
                     <div className="detail-value">{selectedLoan.disburser_name}</div>
                   </div>
                 )}
@@ -654,7 +654,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 }}
                 onClick={openDisburseModal}
               >
-                {selectedLoan.disbursed_amount ? 'Edit Disbursement Details' : 'Disburse Chit'}
+                {selectedLoan.disbursed_amount ? 'தொகையளிப்பு விவரங்களை திருத்து' : ta.disburseChit}
               </button>
             )}
           </div>
@@ -662,13 +662,13 @@ export default function CollectionPage({ customerType = 'default' }) {
           {/* Right panel: Installment Schedule */}
           <div className="card" style={{ margin: 0 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <h3 className="card-title" style={{ margin: 0 }}>Repayment Installment Schedule</h3>
+              <h3 className="card-title" style={{ margin: 0 }}>தவணை செலுத்தும் அட்டவணை</h3>
               <div className="no-print" style={{ display: 'flex', gap: '0.5rem' }}>
                 <button className="btn btn-secondary btn-sm" onClick={handlePrintStatement}>
-                  Print Statement
+                  {ta.print}
                 </button>
                 <button className="btn btn-secondary btn-sm" onClick={handleExportStatementCSV}>
-                  Export CSV
+                  {ta.exportCSV}
                 </button>
               </div>
             </div>
@@ -676,13 +676,13 @@ export default function CollectionPage({ customerType = 'default' }) {
               <table className="table">
                 <thead>
                   <tr>
-                    <th>Inst. No.</th>
-                    <th>Due Date</th>
-                    <th>EMI Due</th>
-                    <th>EMI Paid</th>
-                    <th>Paid Date</th>
-                    <th>Status</th>
-                    <th style={{ textAlign: 'right' }}>Action</th>
+                    <th>தவணை எண்</th>
+                    <th>{ta.startDate}</th>
+                    <th>{ta.emiAmount}</th>
+                    <th>செலுத்திய தொகை</th>
+                    <th>செலுத்திய தேதி</th>
+                    <th>{ta.status}</th>
+                    <th style={{ textAlign: 'right' }}>{ta.actions}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -697,16 +697,16 @@ export default function CollectionPage({ customerType = 'default' }) {
                         <span className={`badge badge-${
                           inst.status === 'paid' ? 'success' : (inst.status === 'partially_paid' ? 'info' : 'warning')
                         }`}>
-                          {inst.status === 'partially_paid' ? 'Part Paid' : inst.status}
+                          {inst.status === 'paid' ? 'செலுத்தப்பட்டது' : (inst.status === 'partially_paid' ? 'பகுதி செலுத்தப்பட்டது' : 'நிலுவையில் உள்ளது')}
                         </span>
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         {inst.status !== 'paid' && selectedLoan.status === 'active' ? (
                           <button className="btn btn-primary btn-sm" onClick={() => openCollectionModal(inst)}>
-                            Collect
+                            {ta.collectPayment}
                           </button>
                         ) : (
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>Closed</span>
+                          <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>முடிந்தது</span>
                         )}
                       </td>
                     </tr>
@@ -723,7 +723,7 @@ export default function CollectionPage({ customerType = 'default' }) {
         <div className="modal-overlay">
           <div className="modal-content">
             <div className="modal-header">
-              <h3 className="modal-title">Record EMI Payment</h3>
+              <h3 className="modal-title">தவணைத் தொகை வசூல் பதிவு</h3>
               <button className="modal-close" onClick={() => setShowModal(false)}>×</button>
             </div>
             
@@ -732,17 +732,17 @@ export default function CollectionPage({ customerType = 'default' }) {
             <form onSubmit={handleCollectSubmit}>
               <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
-                  <label className="form-label">Installment No</label>
+                  <label className="form-label">தவணை எண்</label>
                   <input type="text" className="form-control" value={`#${activeInstallment.installment_number}`} disabled />
                 </div>
                 <div>
-                  <label className="form-label">Amount Due</label>
+                  <label className="form-label">நிலுவைத் தொகை</label>
                   <input type="text" className="form-control" value={`₹${activeInstallment.amount_due}`} disabled />
                 </div>
               </div>
 
               <div className="form-group">
-                <label className="form-label">Payment Date</label>
+                <label className="form-label">{ta.date}</label>
                 <input
                   type="date"
                   className="form-control"
@@ -753,7 +753,7 @@ export default function CollectionPage({ customerType = 'default' }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Total Amount Collected (₹)</label>
+                <label className="form-label">பெறப்பட்ட மொத்தத் தொகை (₹)</label>
                 <input
                   type="number"
                   step="0.01"
@@ -761,7 +761,6 @@ export default function CollectionPage({ customerType = 'default' }) {
                   value={amountReceived}
                   onChange={(e) => {
                     setAmountReceived(e.target.value);
-                    // auto sync default splits
                     const amt = parseFloat(e.target.value) || 0;
                     if (paymentMode === 'Cash') {
                       setAmountCash(amt.toString());
@@ -776,16 +775,16 @@ export default function CollectionPage({ customerType = 'default' }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Payment Mode</label>
+                <label className="form-label">{ta.paymentMode}</label>
                 <select
                   className="form-control"
                   value={paymentMode}
                   onChange={(e) => handlePaymentModeChange(e.target.value)}
                   required
                 >
-                  <option value="Cash">Cash</option>
-                  <option value="UPI">UPI</option>
-                  <option value="Split">Split (Cash + UPI)</option>
+                  <option value="Cash">{ta.cash}</option>
+                  <option value="UPI">{ta.upi}</option>
+                  <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி)</option>
                 </select>
               </div>
 
@@ -793,7 +792,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 <div className="split-form">
                   <div className="form-group row" style={{ marginBottom: 0 }}>
                     <div>
-                      <label className="form-label" style={{ fontSize: '0.75rem' }}>Cash Split (₹)</label>
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>ரொக்கம் பகுதி (₹)</label>
                       <input
                         type="number"
                         step="0.01"
@@ -804,7 +803,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                       />
                     </div>
                     <div>
-                      <label className="form-label" style={{ fontSize: '0.75rem' }}>UPI Split (₹)</label>
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>இணையவழி பகுதி (₹)</label>
                       <input
                         type="number"
                         step="0.01"
@@ -819,10 +818,10 @@ export default function CollectionPage({ customerType = 'default' }) {
               )}
 
               <div className="form-group">
-                <label className="form-label">Remarks</label>
+                <label className="form-label">{ta.remarks}</label>
                 <textarea
                   className="form-control"
-                  placeholder="Optional notes"
+                  placeholder="குறிப்புகள் (விருப்பமான)"
                   rows="2"
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
@@ -831,10 +830,10 @@ export default function CollectionPage({ customerType = 'default' }) {
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowModal(false)}>
-                  Cancel
+                  {ta.cancel}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={collectLoading}>
-                  {collectLoading ? 'Saving...' : 'Confirm Collection'}
+                  {collectLoading ? ta.loading : 'வசூலை உறுதிப்படுத்துக'}
                 </button>
               </div>
             </form>
@@ -846,7 +845,7 @@ export default function CollectionPage({ customerType = 'default' }) {
         <div className="modal-overlay">
           <div className="modal-content" style={{ maxWidth: '500px' }}>
             <div className="modal-header">
-              <h3 className="modal-title">Disburse Chit Fund</h3>
+              <h3 className="modal-title">{ta.disburseChit}</h3>
               <button className="modal-close" onClick={() => setShowDisburseModal(false)}>×</button>
             </div>
             
@@ -856,17 +855,17 @@ export default function CollectionPage({ customerType = 'default' }) {
               {/* Info panel */}
               <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.85rem', borderRadius: 'var(--border-radius-sm)', marginBottom: '1.25rem', fontSize: '0.9rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Dues Paid So Far:</span>
-                  <strong style={{ color: 'var(--primary)' }}>{paidDuesCount} {selectedLoan.loan_type === 'weekly' ? 'weeks' : 'months'}</strong>
+                  <span style={{ color: 'var(--text-muted)' }}>இதுவரை செலுத்திய தவணைகள்:</span>
+                  <strong style={{ color: 'var(--primary)' }}>{paidDuesCount} {selectedLoan.loan_type === 'weekly' ? 'வாரங்கள்' : 'மாதங்கள்'}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Total Amount Paid:</span>
+                  <span style={{ color: 'var(--text-muted)' }}>செலுத்தப்பட்ட மொத்தத் தொகை:</span>
                   <strong>₹{totalPaidAmount.toLocaleString('en-IN')}</strong>
                 </div>
               </div>
 
               <div className="form-group">
-                <label className="form-label">Disbursement Date <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <label className="form-label">தொகையளிக்கப்பட்ட தேதி <span style={{ color: 'var(--danger)' }}>*</span></label>
                 <input
                   type="date"
                   className="form-control"
@@ -877,13 +876,13 @@ export default function CollectionPage({ customerType = 'default' }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Actual Disbursement Amount (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <label className="form-label">வழங்கப்பட்ட தொகை (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
                 <input
                   type="number"
                   step="0.01"
                   min="0"
                   className="form-control"
-                  placeholder="e.g. 5000"
+                  placeholder="எ.கா. 50000"
                   value={disburseAmount}
                   onChange={(e) => setDisburseAmount(e.target.value)}
                   required
@@ -891,7 +890,7 @@ export default function CollectionPage({ customerType = 'default' }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">New Installment (EMI/EWI) Amount (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <label className="form-label">புதிய தவணைத் தொகை (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
                 <input
                   type="number"
                   step="0.01"
@@ -901,17 +900,14 @@ export default function CollectionPage({ customerType = 'default' }) {
                   onChange={(e) => setNewEmiAmount(e.target.value)}
                   required
                 />
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
-                  This amount will be applied to all future unpaid installments of this chit.
-                </span>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.75rem' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowDisburseModal(false)}>
-                  Cancel
+                  {ta.cancel}
                 </button>
                 <button type="submit" className="btn btn-primary" style={{ background: 'linear-gradient(135deg, var(--primary), #0066cc)', border: 'none' }} disabled={disburseLoading}>
-                  {disburseLoading ? 'Disbursing...' : 'Confirm Disbursal'}
+                  {disburseLoading ? ta.loading : 'தொகையளிப்பை உறுதி செய்'}
                 </button>
               </div>
             </form>

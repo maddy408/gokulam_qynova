@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { api } from '../services/api';
+import { ta } from '../i18n/t';
 import { Landmark } from 'lucide-react';
 
 export default function LoginPage({ onLoginSuccess }) {
@@ -17,7 +18,7 @@ export default function LoginPage({ onLoginSuccess }) {
       await api.login(username, password);
       onLoginSuccess();
     } catch (err) {
-      setError(err.message || 'Login failed. Please check your credentials.');
+      setError(err.message || ta.loginFailed);
     } finally {
       setLoading(false);
     }
@@ -30,21 +31,21 @@ export default function LoginPage({ onLoginSuccess }) {
           <span className="brand-icon">
             <Landmark size={32} />
           </span>
-          <span>GOKUL FINANCE</span>
+          <span>{ta.brandName.toUpperCase()}</span>
         </div>
-        <h2 className="login-title">Sign In</h2>
-        <p className="login-subtitle">Enter your staff credentials to access</p>
+        <h2 className="login-title">{ta.signInTitle}</h2>
+        <p className="login-subtitle">{ta.signInSubtitle}</p>
 
         {error && <div className="alert alert-danger">{error}</div>}
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label className="form-label" htmlFor="username">Username</label>
+            <label className="form-label" htmlFor="username">{ta.username}</label>
             <input
               type="text"
               id="username"
               className="form-control"
-              placeholder="Enter username"
+              placeholder={ta.placeholderUsername}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
@@ -52,12 +53,12 @@ export default function LoginPage({ onLoginSuccess }) {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="password">Password</label>
+            <label className="form-label" htmlFor="password">{ta.password}</label>
             <input
               type="password"
               id="password"
               className="form-control"
-              placeholder="Enter password"
+              placeholder={ta.placeholderPassword}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -70,7 +71,7 @@ export default function LoginPage({ onLoginSuccess }) {
             style={{ width: '100%', marginTop: '0.75rem', height: '44px' }}
             disabled={loading}
           >
-            {loading ? 'Signing In...' : 'Sign In'}
+            {loading ? ta.signingIn : ta.signInTitle}
           </button>
         </form>
       </div>

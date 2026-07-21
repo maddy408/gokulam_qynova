@@ -117,6 +117,24 @@ function getAuthPayload() {
         echo json_encode(["error" => "Invalid or expired token"]);
         exit;
     }
+
+    // Check if token matches the active last_token in database
+    require_once __DIR__ . '/config/db.php';
+    try {
+        $pdo = getDbConnection();
+        $stmt = $pdo->prepare("SELECT last_token FROM users WHERE id = ? LIMIT 1");
+        $stmt->execute([$payload['userId']]);
+        $userRow = $stmt->fetch();
+        if (!$userRow || $userRow['last_token'] !== $token) {
+            http_response_code(401);
+            echo json_encode(["error" => "Logged in on another device"]);
+            exit;
+        }
+    } catch (Exception $e) {
+        http_response_code(401);
+        echo json_encode(["error" => "Session check failed"]);
+        exit;
+    }
     
     return $payload;
 }

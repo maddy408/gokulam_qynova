@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
+import { ta } from '../i18n/t';
 import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCircle2, RefreshCw, User, Eye, RotateCcw } from 'lucide-react';
 
 export default function SpecialCollectionPage() {
@@ -80,7 +81,7 @@ export default function SpecialCollectionPage() {
       setShowDropdown(true);
     } catch (err) {
       console.error(err);
-      setSearchError('Search failed: ' + err.message);
+      setSearchError('தேடலில் பிழை: ' + err.message);
     } finally {
       setSearchLoading(false);
     }
@@ -96,12 +97,12 @@ export default function SpecialCollectionPage() {
     setErrorMsg('');
 
     if (addedLoans.some(item => item.loanId === loan.id)) {
-      setSearchError(`Loan ${loan.loan_code} is already added in the batch list.`);
+      setSearchError(`கடன் ${loan.loan_code} ஏற்கனவே வசூல் கூடையில் சேர்க்கப்பட்டுள்ளது.`);
       return;
     }
 
     if (loan.status !== 'active') {
-      setSearchError(`Loan ${loan.loan_code} is currently ${loan.status} and cannot receive repayments.`);
+      setSearchError(`கடன் ${loan.loan_code} தற்போது நடப்பில் இல்லை.`);
       return;
     }
 
@@ -109,7 +110,7 @@ export default function SpecialCollectionPage() {
     const earliestPending = schedules.find(s => s.status !== 'paid');
 
     if (!earliestPending) {
-      setSearchError(`Loan ${loan.loan_code} has no outstanding dues (all installments are paid).`);
+      setSearchError(`கடன் ${loan.loan_code} க்கு நிலுவைத் தொகை ஏதும் இல்லை.`);
       return;
     }
 
@@ -202,9 +203,9 @@ export default function SpecialCollectionPage() {
       }
 
       setAddedLoans(newBatchItems);
-      setSuccessMsg(`Pre-loaded ${loadedCount} loans into your repayment basket! You can search and add more loan customers anytime.`);
+      setSuccessMsg(`${loadedCount} கடன் கணக்குகள் வசூல் கூடையில் சேர்க்கப்பட்டன!`);
     } catch (err) {
-      setErrorMsg('Failed to pre-load batch: ' + err.message);
+      setErrorMsg('தொகுதியை ஏற்ற முடியவில்லை: ' + err.message);
     } finally {
       setLoadLastLoading(false);
     }
@@ -213,7 +214,7 @@ export default function SpecialCollectionPage() {
   // Load last saved bulk batch
   const handleLoadLastBulkBatch = () => {
     if (recentSummaries.length === 0) {
-      setErrorMsg('No previous bulk repayment batch found.');
+      setErrorMsg('முந்தைய மொத்த வசூல் கூடை ஏதும் இல்லை.');
       return;
     }
     const lastBatch = recentSummaries[0];
@@ -251,26 +252,26 @@ export default function SpecialCollectionPage() {
     setSubmitLoading(true);
 
     if (addedLoans.length === 0) {
-      setErrorMsg('Please search and add at least one loan.');
+      setErrorMsg('குறைந்தது ஒரு கடனையேனும் தேடிச் சேர்க்கவும்.');
       setSubmitLoading(false);
       return;
     }
 
     if (totalAmountToCollect <= 0) {
-      setErrorMsg('Total collected amount must be greater than ₹0.');
+      setErrorMsg('மொத்த வசூல் தொகை ₹0 ஐ விட அதிகமாக இருக்க வேண்டும்.');
       setSubmitLoading(false);
       return;
     }
 
     if (paymentMode === 'Split' && !isSplitValid) {
-      setErrorMsg('The sum of Cash split and UPI split must equal the Total Amount to Collect.');
+      setErrorMsg('ரொக்கம் மற்றும் இணையவழி பகுக்கப்பட்ட தொகை மொத்தத் தொகைக்குச் சமமாக இருக்க வேண்டும்.');
       setSubmitLoading(false);
       return;
     }
 
     const hasInvalidPayments = addedLoans.some(item => item.amountToPay <= 0);
     if (hasInvalidPayments) {
-      setErrorMsg('Every loan in the list must have a payment amount greater than ₹0.');
+      setErrorMsg('பட்டியலில் உள்ள ஒவ்வொரு கடனுக்கும் செலுத்தும் தொகை ₹0 ஐ விட அதிகமாக இருக்க வேண்டும்.');
       setSubmitLoading(false);
       return;
     }
@@ -291,7 +292,7 @@ export default function SpecialCollectionPage() {
 
     try {
       const res = await api.collectBulkPayments(payload);
-      setSuccessMsg(`Successfully processed ${addedLoans.length} repayments! Transaction Code: ${res.bulk_group}`);
+      setSuccessMsg(`${addedLoans.length} தவணைகள் வெற்றிகரமாக வசூலிக்கப்பட்டன! தொகுதி குறியீடு: ${res.bulk_group}`);
       
       setAddedLoans([]);
       setRemarks('');
@@ -299,7 +300,7 @@ export default function SpecialCollectionPage() {
       fetchRecentSummaries();
     } catch (err) {
       console.error(err);
-      setErrorMsg(err.message || 'Failed to submit bulk repayments.');
+      setErrorMsg(err.message || 'மொத்த வசூலைப் பதிவிடுவதில் பிழை.');
     } finally {
       setSubmitLoading(false);
     }
@@ -308,7 +309,7 @@ export default function SpecialCollectionPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-        <h1 className="page-title">Special Collection (Bulk Repayments)</h1>
+        <h1 className="page-title">{ta.navSpecialCollection} ({ta.bulkPay})</h1>
         
         {recentSummaries.length > 0 && (
           <button 
@@ -317,14 +318,14 @@ export default function SpecialCollectionPage() {
             onClick={handleLoadLastBulkBatch}
             disabled={loadLastLoading}
             style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}
-            title="Load loan accounts from the last saved bulk batch"
+            title="முந்தைய வசூல் கூடையை ஏற்றுக"
           >
             {loadLastLoading ? (
               <RefreshCw size={16} style={{ animation: 'spin 1.5s linear infinite' }} />
             ) : (
               <RotateCcw size={16} />
             )}
-            Load Last Bulk Basket
+            முந்தைய வசூல் கூடையை ஏற்றுக
           </button>
         )}
       </div>
@@ -337,7 +338,7 @@ export default function SpecialCollectionPage() {
       <div className="card" style={{ zIndex: 10, padding: '0.65rem 0.85rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', flexWrap: 'wrap', gap: '0.35rem' }}>
           <h3 className="card-title" style={{ margin: 0, fontSize: '0.9rem' }}>
-            <PlusCircle size={16} className="brand-icon" /> Search & Add Outstanding Loans
+            <PlusCircle size={16} className="brand-icon" /> நிலுவையில் உள்ள கடன்களைத் தேடிச் சேர்க்க
           </h3>
           {recentSummaries.length > 0 && (
             <button 
@@ -347,7 +348,7 @@ export default function SpecialCollectionPage() {
               disabled={loadLastLoading}
               style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
             >
-              + Add Previous Bulk Customers ({recentSummaries[0]?.total_loans || 0})
+              + முந்தைய தொகுதி வாடிக்கையாளர்கள் ({recentSummaries[0]?.total_loans || 0})
             </button>
           )}
         </div>
@@ -360,7 +361,7 @@ export default function SpecialCollectionPage() {
                 type="text"
                 className="form-control"
                 style={{ height: '36px' }}
-                placeholder="Search by Customer Name, Customer Code, Mobile, or Loan Code..."
+                placeholder="வாடிக்கையாளர் பெயர், குறியீடு, கைபேசி எண் மூலம் தேடுக..."
                 value={searchQuery}
                 onChange={handleSearchChange}
                 onFocus={() => { if (searchResults.length > 0) setShowDropdown(true); }}
@@ -406,15 +407,15 @@ export default function SpecialCollectionPage() {
                       <strong style={{ color: 'var(--text-primary)' }}>{loan.customer_name}</strong>
                       <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginLeft: '8px' }}>({loan.customer_code})</span>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                        Loan: <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>{loan.loan_code}</span> | Mobile: {loan.mobile}
+                        கடன்: <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>{loan.loan_code}</span> | கைபேசி: {loan.mobile}
                       </div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
                       <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>
-                        {pendingCount} Dues Pending
+                        {pendingCount} தவணைகள் நிலுவையில் உள்ளன
                       </span>
                       <div style={{ fontSize: '0.8rem', fontWeight: 700, marginTop: '2px', color: 'var(--primary)' }}>
-                        EMI: ₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}
+                        தவணை: ₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}
                       </div>
                     </div>
                   </div>
@@ -431,17 +432,17 @@ export default function SpecialCollectionPage() {
           
           {/* Left Side: Added Loans Table */}
           <div className="card" style={{ margin: 0, minHeight: '350px', display: 'flex', flexDirection: 'column' }}>
-            <h3 className="card-title">Pending Repayment Basket ({addedLoans.length} Loans)</h3>
+            <h3 className="card-title">வசூல் கூடை ({addedLoans.length} கடன்கள்)</h3>
             <div className="table-wrapper" style={{ flex: 1, maxHeight: '500px', maxWidth: '100%', overflowX: 'auto' }}>
               <table className="table">
                 <thead>
                   <tr>
                     <th style={{ width: '40px' }}></th>
-                    <th>Loan / Cust Code</th>
-                    <th>Customer Name</th>
-                    <th>Inst / Due Date</th>
-                    <th style={{ textAlign: 'right' }}>Due Bal</th>
-                    <th style={{ textAlign: 'right', width: '130px' }}>Amount to Pay (₹)</th>
+                    <th>கடன் / வாடிக்கையாளர் குறியீடு</th>
+                    <th>வாடிக்கையாளர் பெயர்</th>
+                    <th>தவணை எண் / தேதி</th>
+                    <th style={{ textAlign: 'right' }}>நிலுவை</th>
+                    <th style={{ textAlign: 'right', width: '130px' }}>செலுத்தும் தொகை (₹)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -453,7 +454,7 @@ export default function SpecialCollectionPage() {
                           className="btn btn-danger btn-sm"
                           style={{ padding: '4px 6px', display: 'flex', alignItems: 'center' }}
                           onClick={() => removeLoanFromBatch(item.loanId)}
-                          title="Remove from batch"
+                          title={ta.delete}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -494,11 +495,11 @@ export default function SpecialCollectionPage() {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '2rem', padding: '1rem 0 0 0', borderTop: '1px solid var(--border-color)', marginTop: '1rem' }}>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Total Pending Due</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>மொத்த நிலுவைத் தொகை</div>
                 <strong style={{ fontSize: '1.1rem', color: 'var(--text-secondary)' }}>₹{totalPendingDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Total Amount to Pay</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>செலுத்தப்படும் மொத்தத் தொகை</div>
                 <strong style={{ fontSize: '1.25rem', color: 'var(--primary)' }}>₹{totalAmountToCollect.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </div>
@@ -506,10 +507,10 @@ export default function SpecialCollectionPage() {
 
           {/* Right Side: Overall Payment Details */}
           <div className="card" style={{ margin: 0, height: 'fit-content' }}>
-            <h3 className="card-title"><IndianRupee size={20} className="brand-icon" /> Payment Checkout</h3>
+            <h3 className="card-title"><IndianRupee size={20} className="brand-icon" /> செலுத்தப்படும் விவரங்கள்</h3>
             
             <div className="form-group">
-              <label className="form-label"><Calendar size={16} style={{ display: 'inline', marginRight: '4px', verticalAlign: 'text-bottom' }} /> Payment Date</label>
+              <label className="form-label"><Calendar size={16} style={{ display: 'inline', marginRight: '4px', verticalAlign: 'text-bottom' }} /> {ta.date}</label>
               <input
                 type="date"
                 className="form-control"
@@ -520,16 +521,16 @@ export default function SpecialCollectionPage() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Payment Mode</label>
+              <label className="form-label">{ta.paymentMode}</label>
               <select
                 className="form-control"
                 value={paymentMode}
                 onChange={(e) => setPaymentMode(e.target.value)}
                 required
               >
-                <option value="Cash">Cash Only</option>
-                <option value="UPI">UPI Only</option>
-                <option value="Split">Split (Cash + UPI)</option>
+                <option value="Cash">{ta.cash}</option>
+                <option value="UPI">{ta.upi}</option>
+                <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி)</option>
               </select>
             </div>
 
@@ -545,7 +546,7 @@ export default function SpecialCollectionPage() {
                 border: '1px dashed var(--border-color)'
               }}>
                 <div>
-                  <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>Cash Split Portion (₹)</label>
+                  <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>ரொக்கம் பகுதி (₹)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -557,7 +558,7 @@ export default function SpecialCollectionPage() {
                   />
                 </div>
                 <div>
-                  <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>UPI Split Portion (₹)</label>
+                  <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>இணையவழி பகுதி (₹)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -571,21 +572,21 @@ export default function SpecialCollectionPage() {
                 
                 {!isSplitValid ? (
                   <div style={{ color: 'var(--danger)', fontSize: '0.75rem', fontWeight: 500, display: 'flex', gap: '4px', alignItems: 'center' }}>
-                    <AlertCircle size={12} /> Cash + UPI (₹{(cashVal + upiVal).toFixed(2)}) must equal Total ₹{totalAmountToCollect.toFixed(2)}
+                    <AlertCircle size={12} /> ரொக்கம் + இணையவழி தொகை மொத்தத் தொகைக்குச் சமமாக இருக்க வேண்டும்
                   </div>
                 ) : (
                   <div style={{ color: 'var(--info)', fontSize: '0.75rem', fontWeight: 500 }}>
-                    ✓ Split portions match total payment sum.
+                    ✓ பகுக்கப்பட்ட தொகைகள் மொத்தத் தொகைக்குச் சமமாக உள்ளன.
                   </div>
                 )}
               </div>
             )}
 
             <div className="form-group">
-              <label className="form-label">Transaction Remarks</label>
+              <label className="form-label">{ta.remarks}</label>
               <textarea
                 className="form-control"
-                placeholder="Optional payment remarks..."
+                placeholder="குறிப்புகள் (விருப்பமான)"
                 rows="3"
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
@@ -594,11 +595,11 @@ export default function SpecialCollectionPage() {
 
             <div style={{ borderTop: '1px solid var(--border-color)', margin: '1rem 0', paddingTop: '1rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Selected Loans:</span>
+                <span style={{ color: 'var(--text-secondary)' }}>தேர்ந்தெடுக்கப்பட்ட கணக்குகள்:</span>
                 <strong>{addedLoans.length}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Grand Total Payment:</span>
+                <span style={{ color: 'var(--text-secondary)' }}>மொத்த வசூல் தொகை:</span>
                 <strong style={{ color: 'var(--primary)', fontSize: '1.25rem' }}>₹{totalAmountToCollect.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
 
@@ -610,10 +611,10 @@ export default function SpecialCollectionPage() {
               >
                 {submitLoading ? (
                   <>
-                    <RefreshCw size={18} style={{ animation: 'spin 1.5s linear infinite' }} /> Processing...
+                    <RefreshCw size={18} style={{ animation: 'spin 1.5s linear infinite' }} /> {ta.loading}
                   </>
                 ) : (
-                  'Record Batch Payment'
+                  'மொத்த வசூலைப் பதிவிடுக'
                 )}
               </button>
             </div>
@@ -623,9 +624,9 @@ export default function SpecialCollectionPage() {
         /* Empty basket view */
         <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '1.75rem 1rem', color: 'var(--text-muted)', textAlign: 'center', border: '1.5px dashed #cbd5e1', background: '#ffffff' }}>
           <User size={32} style={{ strokeWidth: '1.5px', marginBottom: '0.5rem', color: 'var(--text-muted)' }} />
-          <h4 style={{ fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.25rem', fontSize: '0.95rem' }}>Repayment Basket is Empty</h4>
+          <h4 style={{ fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.25rem', fontSize: '0.95rem' }}>வசூல் கூடை காலியாக உள்ளது</h4>
           <p style={{ maxWidth: '400px', fontSize: '0.8rem', marginBottom: '0.85rem' }}>
-            Please search for outstanding loans by typing a customer's name, code, or loan code in the search bar above to build your batch repayment list.
+            வாடிக்கையாளர் பெயர் அல்லது கடன் குறியீட்டை மேலே உள்ள தேடுதல் பெட்டியில் உள்ளிட்டு வசூல் கூடையில் சேர்க்கவும்.
           </p>
 
           {recentSummaries.length > 0 && (
@@ -637,7 +638,7 @@ export default function SpecialCollectionPage() {
               style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
             >
               {loadLastLoading ? <RefreshCw size={16} style={{ animation: 'spin 1.5s linear infinite' }} /> : <RotateCcw size={16} />}
-              Load Last Saved Bulk Batch ({recentSummaries[0]?.total_loans || 0} Loans)
+              முந்தைய தொகுதியை வசூல் கூடையில் ஏற்றுக ({recentSummaries[0]?.total_loans || 0} கணக்குகள்)
             </button>
           )}
         </div>
@@ -647,10 +648,10 @@ export default function SpecialCollectionPage() {
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
           <h3 className="card-title" style={{ margin: 0 }}>
-            <Calendar size={20} className="brand-icon" /> Recent Bulk Repayments Summary
+            <Calendar size={20} className="brand-icon" /> சமீபத்திய மொத்த வசூல் சுருக்கம்
           </h3>
           <button className="btn btn-secondary btn-sm" onClick={fetchRecentSummaries} disabled={recentLoading}>
-            {recentLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'Refresh'}
+            {recentLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : 'புதுப்பி'}
           </button>
         </div>
 
@@ -658,27 +659,27 @@ export default function SpecialCollectionPage() {
           <table className="table" style={{ fontSize: '0.85rem' }}>
             <thead>
               <tr>
-                <th>Batch Code</th>
-                <th>Payment Date</th>
-                <th>Loans Count</th>
-                <th>Total Collected</th>
-                <th>Cash / UPI Split</th>
-                <th>Mode</th>
-                <th>Collected By</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
+                <th>தொகுதி குறியீடு</th>
+                <th>செலுத்திய தேதி</th>
+                <th>கணக்குகள்</th>
+                <th>மொத்த வசூல்</th>
+                <th>ரொக்கம் / இணையவழி</th>
+                <th>முறை</th>
+                <th>வசூலித்தவர்</th>
+                <th style={{ textAlign: 'right' }}>{ta.actions}</th>
               </tr>
             </thead>
             <tbody>
               {recentLoading ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                    <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> Loading summary...
+                    <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {ta.loading}
                   </td>
                 </tr>
               ) : recentSummaries.length === 0 ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                    No recent bulk repayments found.
+                    சமீபத்திய மொத்த வசூல் பதிவுகள் ஏதும் இல்லை.
                   </td>
                 </tr>
               ) : (
@@ -686,19 +687,19 @@ export default function SpecialCollectionPage() {
                   <tr key={summary.collection_group}>
                     <td>
                       <span className="badge badge-info">{summary.collection_group}</span>
-                      {idx === 0 && <span className="badge badge-success" style={{ marginLeft: '4px', fontSize: '0.65rem' }}>Latest</span>}
+                      {idx === 0 && <span className="badge badge-success" style={{ marginLeft: '4px', fontSize: '0.65rem' }}>சமீபத்தியது</span>}
                     </td>
                     <td>{summary.payment_date ? summary.payment_date.split(/[T ]/)[0] : '-'}</td>
-                    <td><strong>{summary.total_loans} Loans</strong></td>
+                    <td><strong>{summary.total_loans} கணக்குகள்</strong></td>
                     <td style={{ color: 'var(--primary)', fontWeight: 700 }}>
                       ₹{summary.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </td>
                     <td>
-                      <div style={{ fontSize: '0.75rem' }}>Cash: ₹{summary.total_cash.toLocaleString('en-IN')}</div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>UPI: ₹{summary.total_upi.toLocaleString('en-IN')}</div>
+                      <div style={{ fontSize: '0.75rem' }}>ரொக்கம்: ₹{summary.total_cash.toLocaleString('en-IN')}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>இணையவழி: ₹{summary.total_upi.toLocaleString('en-IN')}</div>
                     </td>
                     <td><span className="badge badge-warning">{summary.payment_mode}</span></td>
-                    <td>{summary.created_by_name || 'Staff'}</td>
+                    <td>{summary.created_by_name && summary.created_by_name !== 'Staff' && summary.created_by_name !== 'Employee' ? summary.created_by_name : ta.member}</td>
                     <td style={{ textAlign: 'right' }}>
                       <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
                         <button
@@ -706,18 +707,18 @@ export default function SpecialCollectionPage() {
                           className="btn btn-secondary btn-sm"
                           style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                           onClick={() => setSelectedSummaryModal(summary)}
-                          title="View Details"
+                          title="விவரங்களைப் பார்"
                         >
-                          <Eye size={14} /> Breakdown
+                          <Eye size={14} /> விவரங்கள்
                         </button>
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
                           style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                           onClick={() => loadBatchToBasket(summary.items || [])}
-                          title="Load into Basket to create new batch"
+                          title="கூடையில் மீண்டும் ஏற்றுக"
                         >
-                          <RotateCcw size={14} /> Re-Use Basket
+                          <RotateCcw size={14} /> மீண்டும் பயன்படுத்து
                         </button>
                       </div>
                     </td>
@@ -734,38 +735,38 @@ export default function SpecialCollectionPage() {
         <div className="modal-overlay" style={{ zIndex: 300 }}>
           <div className="modal-content" style={{ maxWidth: '650px' }}>
             <div className="modal-header">
-              <h3 className="modal-title">Bulk Batch Details: {selectedSummaryModal.collection_group}</h3>
+              <h3 className="modal-title">தொகுதி வசூல் விவரங்கள்: {selectedSummaryModal.collection_group}</h3>
               <button className="modal-close" onClick={() => setSelectedSummaryModal(null)}>×</button>
             </div>
             <div className="modal-body" style={{ padding: '1.25rem' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem', backgroundColor: 'var(--bg-tertiary)', padding: '0.85rem', borderRadius: 'var(--border-radius-md)' }}>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Payment Date</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>செலுத்திய தேதி</div>
                   <strong>{selectedSummaryModal.payment_date ? selectedSummaryModal.payment_date.split(/[T ]/)[0] : '-'}</strong>
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Total Amount Collected</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>மொத்த வசூல் தொகை</div>
                   <strong style={{ color: 'var(--primary)', fontSize: '1.1rem' }}>₹{selectedSummaryModal.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Payment Mode</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>செலுத்தும் முறை</div>
                   <span>{selectedSummaryModal.payment_mode}</span>
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Collected By</div>
-                  <span>{selectedSummaryModal.created_by_name || 'Staff'}</span>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>வசூலித்தவர்</div>
+                  <span>{selectedSummaryModal.created_by_name && selectedSummaryModal.created_by_name !== 'Staff' && selectedSummaryModal.created_by_name !== 'Employee' ? selectedSummaryModal.created_by_name : ta.member}</span>
                 </div>
               </div>
 
-              <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>Individual Receipts ({selectedSummaryModal.items?.length || 0})</h4>
+              <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>தனித்தனி ரசீதுகள் ({selectedSummaryModal.items?.length || 0})</h4>
               <div className="table-wrapper" style={{ maxHeight: '300px', overflowY: 'auto' }}>
                 <table className="table" style={{ fontSize: '0.8rem' }}>
                   <thead>
                     <tr>
-                      <th>Loan Code</th>
-                      <th>Customer Name</th>
-                      <th>Inst #</th>
-                      <th style={{ textAlign: 'right' }}>Amount Paid</th>
+                      <th>கடன் குறியீடு</th>
+                      <th>வாடிக்கையாளர் பெயர்</th>
+                      <th>தவணை #</th>
+                      <th style={{ textAlign: 'right' }}>செலுத்திய தொகை</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -796,10 +797,10 @@ export default function SpecialCollectionPage() {
                     loadBatchToBasket(items);
                   }}
                 >
-                  <RotateCcw size={16} /> Load Loans into Basket
+                  <RotateCcw size={16} /> வசூல் கூடையில் ஏற்றுக
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={() => setSelectedSummaryModal(null)}>
-                  Close
+                  மூடுக
                 </button>
               </div>
             </div>

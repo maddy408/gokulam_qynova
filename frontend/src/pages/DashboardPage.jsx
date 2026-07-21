@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
+import { ta } from '../i18n/t';
 import { Wallet, RefreshCw, CalendarRange, Clock, TrendingUp, AlertCircle } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -18,7 +19,7 @@ export default function DashboardPage() {
       const data = await api.getDashboardStats();
       setStats(data);
     } catch (err) {
-      setError(err.message || 'Failed to load dashboard statistics.');
+      setError(err.message || 'நிதிப் புள்ளிவிவரங்களைப் பெறுவதில் பிழை.');
     } finally {
       setLoading(false);
     }
@@ -32,7 +33,7 @@ export default function DashboardPage() {
     return (
       <div className="empty-state">
         <RefreshCw className="empty-icon" size={32} style={{ animation: 'spin 1.5s linear infinite' }} />
-        <p>Loading financial insights...</p>
+        <p>{ta.loading}</p>
         <style>{`
           @keyframes spin {
             0% { transform: rotate(0deg); }
@@ -56,9 +57,9 @@ export default function DashboardPage() {
   return (
     <div>
       <div className="page-header">
-        <h1 className="page-title">Financial Dashboard</h1>
+        <h1 className="page-title">{ta.navDashboard}</h1>
         <button className="btn btn-secondary btn-sm" onClick={fetchStats}>
-          <RefreshCw size={16} /> Refresh
+          <RefreshCw size={16} /> புதுப்பி
         </button>
       </div>
 
@@ -72,12 +73,12 @@ export default function DashboardPage() {
             <TrendingUp size={24} />
           </div>
           <div className="stat-details">
-            <div className="stat-label">Total Collected</div>
+            <div className="stat-label">மொத்த வசூல் தொகை</div>
             <div className="stat-value">₹{stats.total.collected.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-            <div className="stat-subtext">Overall cash received to date</div>
+            <div className="stat-subtext">இதுவரை வசூலிக்கப்பட்ட ரொக்கம்</div>
             <div className="stat-breakdown">
-              <span>Weekly: <strong>₹{stats.weekly.collected.toLocaleString('en-IN')}</strong></span>
-              <span>Monthly: <strong>₹{stats.monthly.collected.toLocaleString('en-IN')}</strong></span>
+              <span>வாராந்திரம்: <strong>₹{stats.weekly.collected.toLocaleString('en-IN')}</strong></span>
+              <span>மாதாந்திரம்: <strong>₹{stats.monthly.collected.toLocaleString('en-IN')}</strong></span>
             </div>
           </div>
         </div>
@@ -88,14 +89,14 @@ export default function DashboardPage() {
             <Clock size={24} />
           </div>
           <div className="stat-details">
-            <div className="stat-label">Total Outstanding / Pending</div>
+            <div className="stat-label">{ta.totalOutstanding}</div>
             <div className="stat-value" style={{ color: 'var(--warning)' }}>
               ₹{stats.total.pending.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
-            <div className="stat-subtext">Overall unpaid due schedules</div>
+            <div className="stat-subtext">வசூலாக வேண்டிய மொத்த நிலுவை</div>
             <div className="stat-breakdown">
-              <span>Weekly: <strong>₹{stats.weekly.pending.toLocaleString('en-IN')}</strong></span>
-              <span>Monthly: <strong>₹{stats.monthly.pending.toLocaleString('en-IN')}</strong></span>
+              <span>வாராந்திரம்: <strong>₹{stats.weekly.pending.toLocaleString('en-IN')}</strong></span>
+              <span>மாதாந்திரம்: <strong>₹{stats.monthly.pending.toLocaleString('en-IN')}</strong></span>
             </div>
           </div>
         </div>
@@ -106,14 +107,14 @@ export default function DashboardPage() {
             <Wallet size={24} />
           </div>
           <div className="stat-details">
-            <div className="stat-label">Total Disbursed</div>
+            <div className="stat-label">மொத்த தொகையளிப்பு</div>
             <div className="stat-value" style={{ color: 'var(--info)' }}>
               ₹{stats.total.disbursed.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
-            <div className="stat-subtext">Overall disbursed funds to date</div>
+            <div className="stat-subtext">வழங்கப்பட்ட மொத்த நிதி</div>
             <div className="stat-breakdown">
-              <span>Weekly: <strong>₹{stats.weekly.disbursed.toLocaleString('en-IN')}</strong></span>
-              <span>Monthly: <strong>₹{stats.monthly.disbursed.toLocaleString('en-IN')}</strong></span>
+              <span>வாராந்திரம்: <strong>₹{stats.weekly.disbursed.toLocaleString('en-IN')}</strong></span>
+              <span>மாதாந்திரம்: <strong>₹{stats.monthly.disbursed.toLocaleString('en-IN')}</strong></span>
             </div>
           </div>
         </div>
@@ -123,22 +124,22 @@ export default function DashboardPage() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem', marginTop: '1.5rem' }}>
         {/* Weekly Progress */}
         <div className="card">
-          <h3 className="card-title"><CalendarRange size={18} className="brand-icon" /> Weekly Chit Performance</h3>
+          <h3 className="card-title"><CalendarRange size={18} className="brand-icon" /> வாராந்திர சீட்டு செயல்பாடு</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Collected Ratio</span>
-              <strong>{weeklyCollectedPercent}% ({weeklyCollectedPercent === 0 && weeklyTotal === 0 ? 'No active loans' : `₹${stats.weekly.collected.toLocaleString('en-IN')} / ₹${weeklyTotal.toLocaleString('en-IN')}`})</strong>
+              <span style={{ color: 'var(--text-secondary)' }}>வசூல் விகிதம்</span>
+              <strong>{weeklyCollectedPercent}% ({weeklyCollectedPercent === 0 && weeklyTotal === 0 ? 'நடப்பு கடன்கள் இல்லை' : `₹${stats.weekly.collected.toLocaleString('en-IN')} / ₹${weeklyTotal.toLocaleString('en-IN')}`})</strong>
             </div>
             <div style={{ height: '8px', backgroundColor: 'var(--bg-primary)', borderRadius: '4px', overflow: 'hidden' }}>
               <div style={{ height: '100%', width: `${weeklyCollectedPercent}%`, backgroundColor: 'var(--primary)', transition: 'width 0.5s ease' }}></div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: '0.5rem', fontSize: '0.85rem' }}>
               <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.75rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>COLLECTED</span>
+                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>வசூலானது</span>
                 <strong style={{ color: 'var(--primary)', fontSize: '1rem' }}>₹{stats.weekly.collected.toLocaleString('en-IN')}</strong>
               </div>
               <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.75rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>PENDING DUE</span>
+                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>நிலுவையில் உள்ளது</span>
                 <strong style={{ color: 'var(--warning)', fontSize: '1rem' }}>₹{stats.weekly.pending.toLocaleString('en-IN')}</strong>
               </div>
             </div>
@@ -147,22 +148,22 @@ export default function DashboardPage() {
 
         {/* Monthly Progress */}
         <div className="card">
-          <h3 className="card-title"><CalendarRange size={18} className="brand-icon" /> Monthly Chit Performance</h3>
+          <h3 className="card-title"><CalendarRange size={18} className="brand-icon" /> மாதாந்திர சீட்டு செயல்பாடு</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Collected Ratio</span>
-              <strong>{monthlyCollectedPercent}% ({monthlyCollectedPercent === 0 && monthlyTotal === 0 ? 'No active loans' : `₹${stats.monthly.collected.toLocaleString('en-IN')} / ₹${monthlyTotal.toLocaleString('en-IN')}`})</strong>
+              <span style={{ color: 'var(--text-secondary)' }}>வசூல் விகிதம்</span>
+              <strong>{monthlyCollectedPercent}% ({monthlyCollectedPercent === 0 && monthlyTotal === 0 ? 'நடப்பு கடன்கள் இல்லை' : `₹${stats.monthly.collected.toLocaleString('en-IN')} / ₹${monthlyTotal.toLocaleString('en-IN')}`})</strong>
             </div>
             <div style={{ height: '8px', backgroundColor: 'var(--bg-primary)', borderRadius: '4px', overflow: 'hidden' }}>
               <div style={{ height: '100%', width: `${monthlyCollectedPercent}%`, backgroundColor: 'var(--primary)', transition: 'width 0.5s ease' }}></div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: '0.5rem', fontSize: '0.85rem' }}>
               <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.75rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>COLLECTED</span>
+                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>வசூலானது</span>
                 <strong style={{ color: 'var(--primary)', fontSize: '1rem' }}>₹{stats.monthly.collected.toLocaleString('en-IN')}</strong>
               </div>
               <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.75rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>PENDING DUE</span>
+                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>நிலுவையில் உள்ளது</span>
                 <strong style={{ color: 'var(--warning)', fontSize: '1rem' }}>₹{stats.monthly.pending.toLocaleString('en-IN')}</strong>
               </div>
             </div>
