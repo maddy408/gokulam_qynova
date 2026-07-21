@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
-import { ta } from '../i18n/t';
+import { useLanguage } from '../i18n/LanguageContext';
 import { FileDown, Printer, Filter, Calendar, Search, RefreshCw, Landmark, User } from 'lucide-react';
 
 export default function ReportsPage() {
+  const { t } = useLanguage();
   const getTodayDateString = () => {
     const today = new Date();
     const yyyy = today.getFullYear();

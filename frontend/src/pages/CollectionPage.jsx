@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
-import { ta } from '../i18n/t';
+import { useLanguage } from '../i18n/LanguageContext';
 import { Search, IndianRupee, Calendar, User, FileText, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 
 export default function CollectionPage({ customerType = 'default' }) {
+  const { t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [loans, setLoans] = useState([]);
   const [selectedLoan, setSelectedLoan] = useState(null);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from './services/api';
-import { ta } from './i18n/t';
+import { useLanguage } from './i18n/LanguageContext';
 import LoginPage from './pages/LoginPage';
 import CollectionPage from './pages/CollectionPage';
 import SpecialCollectionPage from './pages/SpecialCollectionPage';
@@ -9,9 +9,10 @@ import CustomerPage from './pages/CustomerPage';
 import LoanPage from './pages/LoanPage';
 import ReportsPage from './pages/ReportsPage';
 import SettingsPage from './pages/SettingsPage';
-import { Landmark, UserPlus, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles } from 'lucide-react';
+import { Landmark, UserPlus, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe } from 'lucide-react';
 
 export default function App() {
+  const { lang, setLang, t } = useLanguage();
   const [authenticated, setAuthenticated] = useState(api.isAuthenticated());
   const [currentPage, setCurrentPage] = useState('collection'); // collection, dashboard, customer, loan, reports, settings
   const [currentUser, setCurrentUser] = useState(api.getCurrentUser());
@@ -63,10 +64,10 @@ export default function App() {
   };
 
   const getRoleLabel = (role) => {
-    if (!role) return ta.member;
+    if (!role) return t.member;
     const r = role.toLowerCase();
-    if (r === 'employee' || r === 'staff' || r === 'member') return ta.member;
-    if (r === 'admin') return ta.admin;
+    if (r === 'employee' || r === 'staff' || r === 'member') return t.member;
+    if (r === 'admin') return t.admin;
     return role;
   };
 
@@ -78,7 +79,7 @@ export default function App() {
           <span className="brand-icon">
             <Landmark size={24} />
           </span>
-          <span>{ta.brandName}</span>
+          <span>{t.brandName}</span>
         </div>
 
         <nav className="nav-links">
@@ -86,53 +87,74 @@ export default function App() {
             className={`nav-item ${currentPage === 'collection' ? 'active' : ''}`}
             onClick={() => setCurrentPage('collection')}
           >
-            <Receipt size={18} /> {ta.navCollection}
+            <Receipt size={18} /> {t.navCollection}
           </button>
           <button
             className={`nav-item ${currentPage === 'special_collection' ? 'active' : ''}`}
             onClick={() => setCurrentPage('special_collection')}
           >
-            <Sparkles size={18} /> {ta.navSpecialCollection}
+            <Sparkles size={18} /> {t.navSpecialCollection}
           </button>
           <button
             className={`nav-item ${currentPage === 'dashboard' ? 'active' : ''}`}
             onClick={() => setCurrentPage('dashboard')}
           >
-            <LayoutGrid size={18} /> {ta.navDashboard}
+            <LayoutGrid size={18} /> {t.navDashboard}
           </button>
           <button
             className={`nav-item ${currentPage === 'customer' ? 'active' : ''}`}
             onClick={() => setCurrentPage('customer')}
           >
-            <UserPlus size={18} /> {ta.navCustomers}
+            <UserPlus size={18} /> {t.navCustomers}
           </button>
           <button
             className={`nav-item ${currentPage === 'loan' ? 'active' : ''}`}
             onClick={() => setCurrentPage('loan')}
           >
-            <FilePlus2 size={18} /> {ta.navLoans}
+            <FilePlus2 size={18} /> {t.navLoans}
           </button>
           <button
             className={`nav-item ${currentPage === 'reports' ? 'active' : ''}`}
             onClick={() => setCurrentPage('reports')}
           >
-            <Users size={18} /> {ta.navReports}
+            <Users size={18} /> {t.navReports}
           </button>
           {currentUser && (
             <button
               className={`nav-item ${currentPage === 'settings' ? 'active' : ''}`}
               onClick={() => setCurrentPage('settings')}
             >
-              <Settings size={18} /> {ta.navSettings}
+              <Settings size={18} /> {t.navSettings}
             </button>
           )}
         </nav>
 
-        <div className="user-info">
+        <div className="user-info" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          {/* Language Selector */}
+          <div className="language-selector" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'var(--bg-tertiary)', padding: '0.25rem 0.6rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)' }}>
+            <Globe size={16} style={{ color: 'var(--primary)' }} />
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value)}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: 'var(--text-primary)',
+                fontWeight: 600,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                outline: 'none'
+              }}
+            >
+              <option value="ta">தமிழ்</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+
           <span className="user-badge" style={{ textTransform: 'capitalize' }}>
-            {currentUser ? `${currentUser.name} (${getRoleLabel(currentUser.role)})` : ta.member}
+            {currentUser ? `${currentUser.name} (${getRoleLabel(currentUser.role)})` : t.member}
           </span>
-          <button className="logout-btn" onClick={handleLogout} title={ta.signOut}>
+          <button className="logout-btn" onClick={handleLogout} title={t.signOut}>
             <LogOut size={20} />
           </button>
         </div>

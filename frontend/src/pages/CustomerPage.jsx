@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
-import { ta } from '../i18n/t';
+import { useLanguage } from '../i18n/LanguageContext';
 import { PlusCircle, Users, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2 } from 'lucide-react';
 
 export default function CustomerPage() {
+  const { t } = useLanguage();
   // Form fields
   const [name, setName] = useState('');
   const [mobile, setMobile] = useState('');

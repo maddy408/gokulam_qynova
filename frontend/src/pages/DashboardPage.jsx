@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
-import { ta } from '../i18n/t';
+import { useLanguage } from '../i18n/LanguageContext';
 import { Wallet, RefreshCw, CalendarRange, Clock, TrendingUp, AlertCircle } from 'lucide-react';
 
 export default function DashboardPage() {
+  const { t } = useLanguage();
   const [stats, setStats] = useState({
     weekly: { collected: 0, pending: 0, disbursed: 0 },
     monthly: { collected: 0, pending: 0, disbursed: 0 },
