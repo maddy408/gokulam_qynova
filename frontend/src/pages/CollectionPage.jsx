@@ -407,13 +407,13 @@ export default function CollectionPage({ customerType = 'default' }) {
           {/* Multiple Loans Picker */}
           {loans.length > 1 && (
             <div className="card" style={{ marginBottom: '1.5rem' }}>
-              <h3 className="card-title">தேடல் முடிவுகள் (பல கணக்குகள் பொருந்தின):</h3>
+              <h3 className="card-title">{t.search}</h3>
               <div className="table-wrapper">
                 <table className="table">
                   <thead>
                     <tr>
                       <th>{t.fullName}</th>
-                      <th>வாடிக்கையாளர் குறியீடு</th>
+                      <th>{t.customerCode}</th>
                       <th>{t.code}</th>
                       <th>{t.amount}</th>
                       <th>{t.emiAmount}</th>
@@ -434,7 +434,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                         <td>{loan.start_date ? loan.start_date.split(/[T ]/)[0] : '-'}</td>
                         <td>
                           <button className="btn btn-primary btn-sm" onClick={() => selectLoan(loan)}>
-                            தேர்ந்தெடு
+                            {t.selectBtn}
                           </button>
                         </td>
                       </tr>
@@ -458,11 +458,11 @@ export default function CollectionPage({ customerType = 'default' }) {
                   <tr>
                     <th>{t.code}</th>
                     <th>{t.fullName}</th>
-                    <th>வாடிக்கையாளர் குறியீடு</th>
+                    <th>{t.customerCode}</th>
                     <th>{t.amount}</th>
                     <th>{t.emiAmount}</th>
                     <th>{t.loanType}</th>
-                    <th>வழங்கப்பட்ட விவரம்</th>
+                    <th>{t.disbursedDetails}</th>
                     <th>{t.status}</th>
                     <th>{t.actions}</th>
                   </tr>
@@ -477,7 +477,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                   ) : loansList.length === 0 ? (
                     <tr>
                       <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                        கடன் கணக்கு பதிவுகள் ஏதும் இல்லை.
+                        {t.noLoansFound}
                       </td>
                     </tr>
                   ) : (
@@ -497,7 +497,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                           {loan.disbursed_amount ? (
                             <span style={{ color: 'var(--info)', fontWeight: 600 }}>₹{parseFloat(loan.disbursed_amount).toLocaleString('en-IN')}</span>
                           ) : (
-                            <span style={{ color: 'var(--warning)', fontWeight: 500 }}>நிலுவையில் உள்ளது</span>
+                            <span style={{ color: 'var(--warning)', fontWeight: 500 }}>{t.outstandingBalance}</span>
                           )}
                         </td>
                         <td>
@@ -507,7 +507,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                         </td>
                         <td>
                           <button className="btn btn-primary btn-sm" onClick={() => selectLoan(loan)}>
-                            தேர்ந்தெடு
+                            {t.selectBtn}
                           </button>
                         </td>
                       </tr>
