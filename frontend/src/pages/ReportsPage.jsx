@@ -274,10 +274,10 @@ export default function ReportsPage() {
       <div className="page-header no-print">
         <h1 className="page-title">{t.navReports}</h1>
         <div className="action-buttons">
-          <button className="btn btn-secondary" onClick={handleExportCSV} disabled={loading || (activeTab === 'collected' ? collectedDat.length === 0 : pendingDat.length === 0)}>
+          <button className="btn btn-secondary" onClick={handleExportCSV} disabled={loading || (activeTab === 'collected' ? collectedData.length === 0 : pendingData.length === 0)}>
             <FileDown size={18} /> {t.exportExcel}
           </button>
-          <button className="btn btn-primary" onClick={handlePrint} disabled={loading || (activeTab === 'collected' ? collectedDat.length === 0 : pendingDat.length === 0)}>
+          <button className="btn btn-primary" onClick={handlePrint} disabled={loading || (activeTab === 'collected' ? collectedData.length === 0 : pendingData.length === 0)}>
             <Printer size={18} /> {t.printPDF}
           </button>
         </div>
