@@ -76,14 +76,14 @@ export const api = {
 
   // Settings
   getSettings: async () => {
-    const res = await fetch(`${API_URL}/settings`, {
+    const res = await fetch(`${API_URL}/app-settings`, {
       headers: getHeaders()
     });
     return handleResponse(res);
   },
 
   updateSettings: async (settings) => {
-    const res = await fetch(`${API_URL}/settings`, {
+    const res = await fetch(`${API_URL}/app-settings`, {
       method: 'PUT',
       headers: getHeaders(),
       body: JSON.stringify(settings)
@@ -253,14 +253,14 @@ export const api = {
 
   // Chit Disbursement Settings & Execution
   getDisbursementRules: async () => {
-    const res = await fetch(`${API_URL}/settings/disbursement`, {
+    const res = await fetch(`${API_URL}/app-settings/disbursement`, {
       headers: getHeaders()
     });
     return handleResponse(res);
   },
 
   saveDisbursementRule: async (rule) => {
-    const res = await fetch(`${API_URL}/settings/disbursement`, {
+    const res = await fetch(`${API_URL}/app-settings/disbursement`, {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify(rule)
@@ -269,7 +269,7 @@ export const api = {
   },
 
   deleteDisbursementRule: async (id) => {
-    const res = await fetch(`${API_URL}/settings/disbursement/${id}`, {
+    const res = await fetch(`${API_URL}/app-settings/disbursement/${id}`, {
       method: 'DELETE',
       headers: getHeaders()
     });

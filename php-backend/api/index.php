@@ -44,11 +44,11 @@ $routes = [
     ['POST', '#^/api/auth/change-password$#', 'routes/auth.php', 'handleChangePassword'],
     
     // Settings
-    ['GET', '#^/api/settings$#', 'routes/settings.php', 'handleGetSettings'],
-    ['PUT', '#^/api/settings$#', 'routes/settings.php', 'handleUpdateSettings'],
-    ['GET', '#^/api/settings/disbursement$#', 'routes/settings.php', 'handleGetDisbursementRules'],
-    ['POST', '#^/api/settings/disbursement$#', 'routes/settings.php', 'handleSaveDisbursementRule'],
-    ['DELETE', '#^/api/settings/disbursement/(\d+)$#', 'routes/settings.php', 'handleDeleteDisbursementRule'],
+    ['GET', '#^/api/app-settings$#', 'routes/settings.php', 'handleGetSettings'],
+    ['PUT', '#^/api/app-settings$#', 'routes/settings.php', 'handleUpdateSettings'],
+    ['GET', '#^/api/app-settings/disbursement$#', 'routes/settings.php', 'handleGetDisbursementRules'],
+    ['POST', '#^/api/app-settings/disbursement$#', 'routes/settings.php', 'handleSaveDisbursementRule'],
+    ['DELETE', '#^/api/app-settings/disbursement/(\d+)$#', 'routes/settings.php', 'handleDeleteDisbursementRule'],
     
     // Customers
     ['GET', '#^/api/customers$#', 'routes/customers.php', 'handleGetCustomers'],
