@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { FileDown, Printer, Filter, Calendar, Search, RefreshCw, Landmark, User } from 'lucide-react';
+import { formatDate } from '../utils/dateFormatter';
 
 export default function ReportsPage() {
   const { t } = useLanguage();
@@ -581,7 +582,7 @@ export default function ReportsPage() {
                       ) : (
                         paginatedData.map(c => (
                           <tr key={c.id}>
-                            <td>{c.payment_date.split(/[T ]/)[0]}</td>
+                            <td>{formatDate(c.payment_date)}</td>
                             <td><strong>{c.customer_name}</strong></td>
                             <td><span className="badge badge-info">{c.customer_code}</span></td>
                             <td><span className="badge badge-info">{c.loan_code}</span></td>
@@ -679,7 +680,7 @@ export default function ReportsPage() {
                           const outstanding = parseFloat(p.amount_due) - parseFloat(p.amount_paid);
                           return (
                             <tr key={p.id}>
-                              <td>{p.due_date.split(/[T ]/)[0]}</td>
+                              <td>{formatDate(p.due_date)}</td>
                               <td><strong>{p.customer_name}</strong></td>
                               <td><span className="badge badge-info">{p.customer_code}</span></td>
                               <td><span className="badge badge-info">{p.loan_code}</span></td>

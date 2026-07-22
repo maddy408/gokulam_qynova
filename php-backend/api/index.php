@@ -69,6 +69,8 @@ $routes = [
     ['GET', '#^/api/collections/bulk-summary$#', 'routes/collections.php', 'handleGetBulkSummary'],
     ['POST', '#^/api/collections$#', 'routes/collections.php', 'handleCreateCollection'],
     ['POST', '#^/api/collections/bulk$#', 'routes/collections.php', 'handleBulkCreateCollection'],
+    ['PUT', '#^/api/collections/(\d+)$#', 'routes/collections.php', 'handleUpdateCollection'],
+    ['PUT', '#^/api/collections/bulk/([A-Za-z0-9\-]+)$#', 'routes/collections.php', 'handleUpdateBulkCollection'],
     
     // Dashboard
     ['GET', '#^/api/dashboard/stats$#', 'routes/dashboard.php', 'handleGetDashboardStats'],

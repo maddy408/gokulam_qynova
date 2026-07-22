@@ -49,7 +49,7 @@ export default function LoginPage({ onLoginSuccess }) {
           </select>
         </div>
 
-        <div className="brand" style={{ justifyContent: 'center', marginBottom: '1.5rem', fontSize: '1.5rem' }}>
+        <div className="brand" style={{ justifyContent: 'center', marginBottom: '1.5rem', fontSize: '1.5rem', color: '#000000' }}>
           <span className="brand-icon">
             <Landmark size={32} />
           </span>

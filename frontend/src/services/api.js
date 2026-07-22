@@ -283,5 +283,23 @@ export const api = {
       body: JSON.stringify(payload)
     });
     return handleResponse(res);
+  },
+
+  updateCollection: async (id, payload) => {
+    const res = await fetch(`${API_URL}/collections/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
+  },
+
+  updateBulkCollection: async (groupCode, payload) => {
+    const res = await fetch(`${API_URL}/collections/bulk/${groupCode}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
   }
 };

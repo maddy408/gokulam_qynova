@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Search, IndianRupee, Calendar, User, FileText, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { formatDate } from '../utils/dateFormatter';
 
 export default function CollectionPage({ customerType = 'default' }) {
   const { t } = useLanguage();
@@ -35,6 +36,19 @@ export default function CollectionPage({ customerType = 'default' }) {
   const [totalPaidAmount, setTotalPaidAmount] = useState(0);
   const [suggestedDisburseAmount, setSuggestedDisburseAmount] = useState(0);
   const [matchingRuleInfo, setMatchingRuleInfo] = useState('');
+
+  // Edit collection states
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingCollection, setEditingCollection] = useState(null);
+  const [editAmountReceived, setEditAmountReceived] = useState('');
+  const [editPaymentMode, setEditPaymentMode] = useState('Cash');
+  const [editAmountCash, setEditAmountCash] = useState('0');
+  const [editAmountUpi, setEditAmountUpi] = useState('0');
+  const [editAmountExcess, setEditAmountExcess] = useState('0');
+  const [editPaymentDate, setEditPaymentDate] = useState('');
+  const [editRemarks, setEditRemarks] = useState('');
+  const [editLoading, setEditLoading] = useState(false);
+  const [editError, setEditError] = useState('');
 
   // Recent loans list states
   const [loansList, setLoansList] = useState([]);
@@ -106,10 +120,10 @@ export default function CollectionPage({ customerType = 'default' }) {
     const headers = ['தவணை எண்', 'தவணைத் தேதி', 'தவணைத் தொகை (₹)', 'செலுத்திய தொகை (₹)', 'செலுத்திய தேதி', 'நிலை'];
     const rows = selectedLoan.schedules.map(inst => [
       `#${inst.installment_number}`,
-      inst.due_date.split(/[T ]/)[0],
+      formatDate(inst.due_date),
       inst.amount_due,
       inst.amount_paid,
-      inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '-',
+      formatDate(inst.paid_date),
       inst.status
     ]);
 
@@ -254,6 +268,80 @@ export default function CollectionPage({ customerType = 'default' }) {
       setCollectError(err.message || 'நிதி நடவடிக்கையைப் பதிவிடுவதில் பிழை.');
     } finally {
       setCollectLoading(false);
+    }
+  };
+
+  const openEditCollectionModal = (collection) => {
+    setEditingCollection(collection);
+    setEditAmountReceived(collection.amount_received.toString());
+    setEditPaymentMode(collection.payment_mode);
+    setEditAmountCash(collection.amount_cash.toString());
+    setEditAmountUpi(collection.amount_upi.toString());
+    setEditAmountExcess(collection.amount_excess.toString());
+    setEditPaymentDate(collection.payment_date ? collection.payment_date.split(/[T ]/)[0] : '');
+    setEditRemarks(collection.remarks || '');
+    setEditError('');
+    setShowEditModal(true);
+  };
+
+  const handleEditCollectionSubmit = async (e) => {
+    e.preventDefault();
+    setEditError('');
+    setEditLoading(true);
+
+    const received = parseFloat(editAmountReceived);
+    let cash = parseFloat(editAmountCash || 0);
+    let upi = parseFloat(editAmountUpi || 0);
+    let excess = parseFloat(editAmountExcess || 0);
+
+    if (isNaN(received) || received <= 0) {
+      setEditError('மொத்த வசூல் தொகை நேர்மறை எண்ணாக இருக்க வேண்டும்');
+      setEditLoading(false);
+      return;
+    }
+
+    if (editPaymentMode === 'Cash') {
+      cash = received;
+      upi = 0;
+      excess = 0;
+    } else if (editPaymentMode === 'UPI') {
+      cash = 0;
+      upi = received;
+      excess = 0;
+    } else if (editPaymentMode === 'Excess Balance') {
+      cash = 0;
+      upi = 0;
+      excess = received;
+    } else {
+      const sum = cash + upi + excess;
+      if (Math.abs(received - sum) > 0.01) {
+        setEditError('ரொக்கம், UPI மற்றும் கூடுதல் இருப்புத் தொகையின் கூட்டுத்தொகை மொத்த வசூல் தொகைக்குச் சமமாக இருக்க வேண்டும்.');
+        setEditLoading(false);
+        return;
+      }
+    }
+
+    try {
+      await api.updateCollection(editingCollection.id, {
+        amount_received: received,
+        amount_cash: cash,
+        amount_upi: upi,
+        amount_excess: excess,
+        payment_mode: editPaymentMode,
+        payment_date: editPaymentDate,
+        remarks: editRemarks
+      });
+
+      // Reload full loan details to refresh schedules and collections
+      const fullLoan = await api.getLoanById(selectedLoan.id);
+      setSelectedLoan(fullLoan);
+
+      setShowEditModal(false);
+      setSuccessMsg('வசூல் தொகை வெற்றிகரமாக திருத்தப்பட்டது!');
+    } catch (err) {
+      setEditError(err.message || 'திருத்துவதில் பிழை ஏற்பட்டது.');
+    } finally {
+      setEditLoading(false);
     }
   };
 
@@ -431,7 +519,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                         <td>₹{parseFloat(loan.loan_amount).toLocaleString('en-IN')}</td>
                         <td>₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}</td>
                         <td><span className="badge badge-success">{loan.loan_type === 'weekly' ? t.weekly : t.monthly}</span></td>
-                        <td>{loan.start_date ? loan.start_date.split(/[T ]/)[0] : '-'}</td>
+                        <td>{formatDate(loan.start_date)}</td>
                         <td>
                           <button className="btn btn-primary btn-sm" onClick={() => selectLoan(loan)}>
                             {t.selectBtn}
@@ -554,7 +642,8 @@ export default function CollectionPage({ customerType = 'default' }) {
         </>
       ) : (
         /* Selected Loan Details & Schedules */
-        <div className="results-grid">
+        <>
+          <div className="results-grid">
           {/* Left panel: Info */}
           <div className="customer-card-info">
             <h3 style={{ marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem', fontWeight: 700 }}>
@@ -594,7 +683,7 @@ export default function CollectionPage({ customerType = 'default' }) {
             </div>
             <div className="customer-detail-row">
               <div className="detail-label">{t.startDate}</div>
-              <div className="detail-value">{selectedLoan.start_date ? selectedLoan.start_date.split(/[T ]/)[0] : '-'}</div>
+              <div className="detail-value">{formatDate(selectedLoan.start_date)}</div>
             </div>
             <div className="customer-detail-row">
               <div className="detail-label">கடன் நிலை</div>
@@ -626,7 +715,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 </div>
                 <div className="customer-detail-row">
                   <div className="detail-label">வழங்கப்பட்ட தேதி</div>
-                  <div className="detail-value">{selectedLoan.disbursed_date ? selectedLoan.disbursed_date.split(/[T ]/)[0] : '-'}</div>
+                  <div className="detail-value">{formatDate(selectedLoan.disbursed_date)}</div>
                 </div>
                 {selectedLoan.disburser_name && (
                   <div className="customer-detail-row">
@@ -637,27 +726,38 @@ export default function CollectionPage({ customerType = 'default' }) {
               </>
             )}
 
-            {selectedLoan.status === 'active' && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{
-                  width: '100%',
-                  marginTop: '1.25rem',
-                  background: selectedLoan.disbursed_amount 
-                    ? 'var(--bg-tertiary)' 
-                    : 'linear-gradient(135deg, var(--primary), #0066cc)',
-                  color: selectedLoan.disbursed_amount ? 'var(--text-primary)' : '#ffffff',
-                  border: selectedLoan.disbursed_amount ? '1px solid var(--border-color)' : 'none',
-                  height: '40px',
-                  fontWeight: 600,
-                  boxShadow: selectedLoan.disbursed_amount ? 'none' : '0 4px 6px -1px rgba(37, 99, 235, 0.2)'
-                }}
-                onClick={openDisburseModal}
-              >
-                {selectedLoan.disbursed_amount ? 'தொகையளிப்பு விவரங்களை திருத்து' : t.disburseChit}
-              </button>
-            )}
+            {(() => {
+              const paidCount = selectedLoan.schedules ? selectedLoan.schedules.filter(s => s.status === 'paid' || parseFloat(s.amount_paid || 0) > 0).length : 0;
+              const isDisburseEditable = !selectedLoan.disbursed_amount || paidCount === 0;
+              return selectedLoan.status === 'active' && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{
+                    width: '100%',
+                    marginTop: '1.25rem',
+                    background: selectedLoan.disbursed_amount 
+                      ? 'var(--bg-tertiary)' 
+                      : 'linear-gradient(135deg, var(--primary), #0066cc)',
+                    color: selectedLoan.disbursed_amount ? 'var(--text-primary)' : '#ffffff',
+                    border: selectedLoan.disbursed_amount ? '1px solid var(--border-color)' : 'none',
+                    height: '40px',
+                    fontWeight: 600,
+                    boxShadow: selectedLoan.disbursed_amount ? 'none' : '0 4px 6px -1px rgba(37, 99, 235, 0.2)',
+                    opacity: (selectedLoan.disbursed_amount && !isDisburseEditable) ? 0.5 : 1,
+                    cursor: (selectedLoan.disbursed_amount && !isDisburseEditable) ? 'not-allowed' : 'pointer'
+                  }}
+                  onClick={() => {
+                    if (selectedLoan.disbursed_amount && !isDisburseEditable) return;
+                    openDisburseModal();
+                  }}
+                  title={selectedLoan.disbursed_amount ? (isDisburseEditable ? 'தொகையளிப்பு விவரங்களை திருத்து' : 'தவணைகள் துவங்கப்பட்டதால் தொகையளிப்பு விவரங்களைத் திருத்த முடியாது') : t.disburseChit}
+                  disabled={selectedLoan.disbursed_amount && !isDisburseEditable}
+                >
+                  {selectedLoan.disbursed_amount ? 'தொகையளிப்பு விவரங்களை திருத்து' : t.disburseChit}
+                </button>
+              );
+            })()}
           </div>
 
           {/* Right panel: Installment Schedule */}
@@ -690,10 +790,10 @@ export default function CollectionPage({ customerType = 'default' }) {
                   {selectedLoan.schedules && selectedLoan.schedules.map(inst => (
                     <tr key={inst.id}>
                       <td><strong>#{inst.installment_number}</strong></td>
-                      <td>{inst.due_date.split(/[T ]/)[0]}</td>
+                      <td>{formatDate(inst.due_date)}</td>
                       <td>₹{inst.amount_due}</td>
                       <td>₹{inst.amount_paid}</td>
-                      <td>{inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '-'}</td>
+                      <td>{formatDate(inst.paid_date)}</td>
                       <td>
                         <span className={`badge badge-${
                           inst.status === 'paid' ? 'success' : (inst.status === 'partially_paid' ? 'info' : 'warning')
@@ -717,6 +817,58 @@ export default function CollectionPage({ customerType = 'default' }) {
             </div>
           </div>
         </div>
+
+        {/* Full width card for Collection History */}
+        {selectedLoan.collections && selectedLoan.collections.length > 0 && (
+          <div className="card" style={{ marginTop: '1.5rem', width: '100%' }}>
+            <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '1rem', fontWeight: 700 }}>
+              <FileText size={20} className="brand-icon" /> வசூல் வரலாறு (Collection History)
+            </h3>
+            <div className="table-wrapper">
+              <table className="table" style={{ fontSize: '0.9rem' }}>
+                <thead>
+                  <tr>
+                    <th>தேதி (Date)</th>
+                    <th>தவணை எண்</th>
+                    <th>பெறப்பட்ட தொகை</th>
+                    <th>ரொக்கம்</th>
+                    <th>UPI</th>
+                    <th>கூடுதல் இருப்பு</th>
+                    <th>வசூல் முறை</th>
+                    <th>வசூலித்தவர்</th>
+                    <th>குறிப்புகள்</th>
+                    <th style={{ textAlign: 'right', paddingRight: '1rem' }}>செயல்கள் (Actions)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedLoan.collections.map(c => (
+                    <tr key={c.id}>
+                      <td>{formatDate(c.payment_date)}</td>
+                      <td><strong>#{c.installment_number}</strong></td>
+                      <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{c.amount_received}</td>
+                      <td>₹{c.amount_cash}</td>
+                      <td>₹{c.amount_upi}</td>
+                      <td>₹{c.amount_excess}</td>
+                      <td>
+                        <span className={`badge badge-${c.payment_mode === 'Cash' ? 'success' : (c.payment_mode === 'UPI' ? 'info' : 'warning')}`}>
+                          {c.payment_mode === 'Cash' ? 'ரொக்கம்' : (c.payment_mode === 'UPI' ? 'UPI' : (c.payment_mode === 'Excess Balance' ? 'கூடுதல் இருப்பு' : 'பகுதி வசூல்'))}
+                        </span>
+                      </td>
+                      <td>{c.collector_name || 'Staff'}</td>
+                      <td style={{ fontSize: '0.8rem', maxWidth: '150px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={c.remarks}>{c.remarks || '-'}</td>
+                      <td style={{ textAlign: 'right', paddingRight: '1rem' }}>
+                        <button className="btn btn-secondary btn-sm" onClick={() => openEditCollectionModal(c)}>
+                          திருத்து
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        </>
       )}
 
       {/* Collection Modal Dialog */}
@@ -841,6 +993,165 @@ export default function CollectionPage({ customerType = 'default' }) {
           </div>
         </div>
       )}
+
+      {/* Edit Collection Modal Dialog */}
+      {showEditModal && editingCollection && (
+        <div className="modal-overlay">
+          <div className="modal-content">
+            <div className="modal-header">
+              <h3 className="modal-title">வசூல் பதிவு திருத்தம் (Edit Collection)</h3>
+              <button className="modal-close" onClick={() => setShowEditModal(false)}>×</button>
+            </div>
+            
+            {editError && <div className="alert alert-danger" style={{ padding: '0.5rem 0.75rem' }}>{editError}</div>}
+
+            <form onSubmit={handleEditCollectionSubmit}>
+              <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label className="form-label">தவணை எண்</label>
+                  <input type="text" className="form-control" value={`#${editingCollection.installment_number}`} disabled />
+                </div>
+                <div>
+                  <label className="form-label">கடன் குறியீடு</label>
+                  <input type="text" className="form-control" value={selectedLoan.loan_code} disabled />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">{t.date}</label>
+                <input
+                  type="date"
+                  className="form-control"
+                  value={editPaymentDate}
+                  onChange={(e) => setEditPaymentDate(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">பெறப்பட்ட மொத்தத் தொகை (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  className="form-control"
+                  value={editAmountReceived}
+                  onChange={(e) => {
+                    setEditAmountReceived(e.target.value);
+                    const amt = parseFloat(e.target.value) || 0;
+                    if (editPaymentMode === 'Cash') {
+                      setEditAmountCash(amt.toString());
+                      setEditAmountUpi('0');
+                      setEditAmountExcess('0');
+                    } else if (editPaymentMode === 'UPI') {
+                      setEditAmountCash('0');
+                      setEditAmountUpi(amt.toString());
+                      setEditAmountExcess('0');
+                    } else if (editPaymentMode === 'Excess Balance') {
+                      setEditAmountCash('0');
+                      setEditAmountUpi('0');
+                      setEditAmountExcess(amt.toString());
+                    }
+                  }}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">{t.paymentMode}</label>
+                <select
+                  className="form-control"
+                  value={editPaymentMode}
+                  onChange={(e) => {
+                    const mode = e.target.value;
+                    setEditPaymentMode(mode);
+                    const amt = parseFloat(editAmountReceived) || 0;
+                    if (mode === 'Cash') {
+                      setEditAmountCash(amt.toString());
+                      setEditAmountUpi('0');
+                      setEditAmountExcess('0');
+                    } else if (mode === 'UPI') {
+                      setEditAmountCash('0');
+                      setEditAmountUpi(amt.toString());
+                      setEditAmountExcess('0');
+                    } else if (mode === 'Excess Balance') {
+                      setEditAmountCash('0');
+                      setEditAmountUpi('0');
+                      setEditAmountExcess(amt.toString());
+                    }
+                  }}
+                  required
+                >
+                  <option value="Cash">{t.cash}</option>
+                  <option value="UPI">{t.upi}</option>
+                  <option value="Excess Balance">கூடுதல் இருப்புத் தொகை (Excess Balance)</option>
+                  <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி + கூடுதல் இருப்பு)</option>
+                </select>
+              </div>
+
+              {editPaymentMode === 'Split' && (
+                <div className="split-form" style={{ background: 'var(--bg-secondary)', padding: '0.75rem', borderRadius: '4px', marginBottom: '1rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>ரொக்கம் பகுதி (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        className="form-control"
+                        value={editAmountCash}
+                        onChange={(e) => setEditAmountCash(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>இணையவழி (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        className="form-control"
+                        value={editAmountUpi}
+                        onChange={(e) => setEditAmountUpi(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>கூடுதல் இருப்பு (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        className="form-control"
+                        value={editAmountExcess}
+                        onChange={(e) => setEditAmountExcess(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="form-group">
+                <label className="form-label">{t.remarks}</label>
+                <textarea
+                  className="form-control"
+                  placeholder="குறிப்புகள் (விருப்பமான)"
+                  rows="2"
+                  value={editRemarks}
+                  onChange={(e) => setEditRemarks(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowEditModal(false)}>
+                  {t.cancel}
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={editLoading}>
+                  {editLoading ? t.loading : 'மாற்றங்களைச் சேமிக்கவும்'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Disbursement Modal Dialog */}
       {showDisburseModal && selectedLoan && (
         <div className="modal-overlay">

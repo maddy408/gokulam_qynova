@@ -416,3 +416,310 @@ function handleBulkCreateCollection() {
         echo json_encode(["error" => "Database error: " . $e->getMessage()]);
     }
 }
+
+function recalculateLoanSchedulesAndExcess($pdo, $loanId, $userId) {
+    // 1. Reset all schedules for this loan
+    $stmt = $pdo->prepare("
+        UPDATE emi_schedules 
+        SET amount_paid = 0.00, status = 'pending', paid_date = NULL, updated_by = ?
+        WHERE loan_id = ? AND is_deleted = 0
+    ");
+    $stmt->execute([$userId, $loanId]);
+
+    // 2. Reset loan excess balance and status to active
+    $stmt = $pdo->prepare("
+        UPDATE loans 
+        SET excess_balance = 0.00, status = 'active', updated_by = ?
+        WHERE id = ?
+    ");
+    $stmt->execute([$userId, $loanId]);
+
+    // 3. Fetch all active collections for this loan ordered by payment_date ASC, id ASC
+    $stmt = $pdo->prepare("
+        SELECT * FROM collections 
+        WHERE loan_id = ? AND is_deleted = 0 
+        ORDER BY payment_date ASC, id ASC
+    ");
+    $stmt->execute([$loanId]);
+    $collections = $stmt->fetchAll();
+
+    // 4. Re-apply each collection
+    foreach ($collections as $c) {
+        $amount_received = (float)$c['amount_received'];
+        $amount_excess = (float)$c['amount_excess'];
+        $payment_date = $c['payment_date'];
+        $emi_schedule_id = (int)$c['emi_schedule_id'];
+
+        // Get loan current excess balance
+        $stmt = $pdo->prepare("SELECT excess_balance FROM loans WHERE id = ? FOR UPDATE");
+        $stmt->execute([$loanId]);
+        $currentExcess = (float)$stmt->fetchColumn();
+
+        // Get schedule
+        $stmt = $pdo->prepare("SELECT * FROM emi_schedules WHERE id = ? FOR UPDATE");
+        $stmt->execute([$emi_schedule_id]);
+        $schedule = $stmt->fetch();
+
+        if (!$schedule) {
+            throw new Exception("EMI schedule ID {$emi_schedule_id} not found during recalculation");
+        }
+
+        // Calculate paid amount towards schedule & any surplus overpaid to excess_balance
+        $remDue = (float)$schedule['amount_due'] - (float)$schedule['amount_paid'];
+        $paidToSchedule = min($amount_received, $remDue);
+        $surplusOverpaid = max(0.00, $amount_received - $remDue);
+
+        $newPaidAmount = (float)$schedule['amount_paid'] + $paidToSchedule;
+        $newStatus = 'partially_paid';
+        if ($newPaidAmount >= (float)$schedule['amount_due'] - 0.01) {
+            $newStatus = 'paid';
+        }
+
+        // Update schedule
+        $stmt = $pdo->prepare("
+            UPDATE emi_schedules 
+            SET amount_paid = ?, status = ?, paid_date = ?, updated_by = ? 
+            WHERE id = ?
+        ");
+        $stmt->execute([$newPaidAmount, $newStatus, $payment_date, $userId, $emi_schedule_id]);
+
+        // Update loan excess balance
+        $updatedExcessBalance = $currentExcess - $amount_excess + $surplusOverpaid;
+        if ($updatedExcessBalance < -0.01) {
+            throw new Exception("Insufficient excess balance at payment on date " . $payment_date . " (Resulting: ₹" . number_format($updatedExcessBalance, 2) . ")");
+        }
+        $stmt = $pdo->prepare("UPDATE loans SET excess_balance = ?, updated_by = ? WHERE id = ?");
+        $stmt->execute([$updatedExcessBalance, $userId, $loanId]);
+    }
+
+    // 5. Final check if loan is now fully completed
+    $stmt = $pdo->prepare("SELECT status FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0");
+    $stmt->execute([$loanId]);
+    $allSchedules = $stmt->fetchAll(PDO::FETCH_COLUMN);
+
+    $allPaid = true;
+    foreach ($allSchedules as $status) {
+        if ($status !== 'paid') {
+            $allPaid = false;
+            break;
+        }
+    }
+
+    if (!empty($allSchedules) && $allPaid) {
+        $stmt = $pdo->prepare("UPDATE loans SET status = 'completed', updated_by = ? WHERE id = ?");
+        $stmt->execute([$userId, $loanId]);
+    }
+}
+
+function handleUpdateCollection($id) {
+    $payload = getAuthPayload();
+    $body = getJsonBody();
+
+    $amount_received = isset($body['amount_received']) ? (float)$body['amount_received'] : null;
+    $amount_cash = isset($body['amount_cash']) ? (float)$body['amount_cash'] : 0.00;
+    $amount_upi = isset($body['amount_upi']) ? (float)$body['amount_upi'] : 0.00;
+    $amount_excess = isset($body['amount_excess']) ? (float)$body['amount_excess'] : 0.00;
+    $payment_mode = isset($body['payment_mode']) ? trim($body['payment_mode']) : '';
+    $payment_date = isset($body['payment_date']) ? trim($body['payment_date']) : '';
+    $remarks = isset($body['remarks']) ? trim($body['remarks']) : null;
+
+    if ($amount_received === null || $amount_received <= 0 || empty($payment_mode) || empty($payment_date)) {
+        http_response_code(400);
+        echo json_encode(["error" => "All fields (amount_received, payment_mode, payment_date) are required"]);
+        return;
+    }
+
+    $totalSplit = $amount_cash + $amount_upi + $amount_excess;
+    if (abs($amount_received - $totalSplit) > 0.01) {
+        http_response_code(400);
+        echo json_encode(["error" => "Sum of Cash, UPI, and Excess Balance amounts must equal Total Amount Received"]);
+        return;
+    }
+
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        // 1. Fetch current collection record
+        $stmt = $pdo->prepare("SELECT * FROM collections WHERE id = ? AND is_deleted = 0 FOR UPDATE");
+        $stmt->execute([$id]);
+        $collection = $stmt->fetch();
+
+        if (!$collection) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Collection record not found"]);
+            return;
+        }
+
+        $loanId = (int)$collection['loan_id'];
+
+        // 2. Update the collection record
+        $stmt = $pdo->prepare("
+            UPDATE collections 
+            SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
+            WHERE id = ?
+        ");
+        $stmt->execute([$amount_received, $amount_cash, $amount_upi, $amount_excess, $payment_mode, $payment_date, $remarks, $payload['userId'], $id]);
+
+        // 3. Recalculate
+        try {
+            recalculateLoanSchedulesAndExcess($pdo, $loanId, $payload['userId']);
+        } catch (Exception $recErr) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(["error" => $recErr->getMessage()]);
+            return;
+        }
+
+        // Fetch updated excess balance
+        $stmt = $pdo->prepare("SELECT excess_balance FROM loans WHERE id = ?");
+        $stmt->execute([$loanId]);
+        $updatedExcess = (float)$stmt->fetchColumn();
+
+        // Write to audit log
+        logActivity($pdo, $payload['userId'], 'Payment Edited', "Edited payment ID {$id} for loan ID {$loanId}: New amount ₹{$amount_received}");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Payment updated successfully", "excess_balance" => $updatedExcess]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleUpdateBulkCollection($groupCode) {
+    $payload = getAuthPayload();
+    $body = getJsonBody();
+
+    $payment_date = isset($body['payment_date']) ? trim($body['payment_date']) : '';
+    $payment_mode = isset($body['payment_mode']) ? trim($body['payment_mode']) : '';
+    $remarks = isset($body['remarks']) ? trim($body['remarks']) : null;
+    $total_amount_received = isset($body['total_amount_received']) ? (float)$body['total_amount_received'] : 0.00;
+    $amount_cash = isset($body['amount_cash']) ? (float)$body['amount_cash'] : 0.00;
+    $amount_upi = isset($body['amount_upi']) ? (float)$body['amount_upi'] : 0.00;
+    $amount_excess = isset($body['amount_excess']) ? (float)$body['amount_excess'] : 0.00;
+    $payments = isset($body['payments']) ? $body['payments'] : [];
+
+    if (empty($payments) || $total_amount_received <= 0 || empty($payment_mode) || empty($payment_date)) {
+        http_response_code(400);
+        echo json_encode(["error" => "Payments list, total amount, mode, and date are required"]);
+        return;
+    }
+
+    $totalSplit = $amount_cash + $amount_upi + $amount_excess;
+    if (abs($total_amount_received - $totalSplit) > 0.01) {
+        http_response_code(400);
+        echo json_encode(["error" => "Sum of Cash, UPI, and Excess split amounts must equal Total Amount Received"]);
+        return;
+    }
+
+    // Verify sum of individual payments matches total_amount_received
+    $paymentsSum = 0;
+    foreach ($payments as $p) {
+        $paymentsSum += (float)$p['amount_received'];
+    }
+    if (abs($total_amount_received - $paymentsSum) > 0.01) {
+        http_response_code(400);
+        echo json_encode(["error" => "Sum of individual payments (" . $paymentsSum . ") must equal Total Amount Received (" . $total_amount_received . ")"]);
+        return;
+    }
+
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        // 1. Fetch current collection group records to verify
+        $stmt = $pdo->prepare("SELECT * FROM collections WHERE collection_group = ? AND is_deleted = 0 FOR UPDATE");
+        $stmt->execute([$groupCode]);
+        $existingCollections = $stmt->fetchAll();
+
+        if (empty($existingCollections)) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Bulk collection group not found"]);
+            return;
+        }
+
+        // Map existing collections by ID for quick lookup
+        $existingMap = [];
+        foreach ($existingCollections as $ec) {
+            $existingMap[(int)$ec['id']] = $ec;
+        }
+
+        $allocatedCash = 0;
+        $numPayments = count($payments);
+        $affectedLoanIds = [];
+
+        // 2. Update each collection in the bulk group
+        for ($i = 0; $i < $numPayments; $i++) {
+            $p = $payments[$i];
+            $coll_id = (int)$p['id'];
+            $amt = (float)$p['amount_received'];
+
+            if (!isset($existingMap[$coll_id])) {
+                $pdo->rollBack();
+                http_response_code(400);
+                echo json_encode(["error" => "Payment ID {$coll_id} does not belong to this bulk group"]);
+                return;
+            }
+
+            $ec = $existingMap[$coll_id];
+            $loanId = (int)$ec['loan_id'];
+            $affectedLoanIds[] = $loanId;
+
+            // Calculate split for this payment
+            $p_cash = 0.00;
+            $p_upi = 0.00;
+            $p_excess_used = 0.00;
+
+            if ($payment_mode === 'Cash') {
+                $p_cash = $amt;
+            } elseif ($payment_mode === 'UPI') {
+                $p_upi = $amt;
+            } elseif ($payment_mode === 'Excess Balance') {
+                $p_excess_used = $amt;
+            } else { // Split
+                if ($i === $numPayments - 1) {
+                    $p_cash = $amount_cash - $allocatedCash;
+                } else {
+                    $p_cash = round($amount_cash * ($amt / $total_amount_received), 2);
+                    $allocatedCash += $p_cash;
+                }
+                $p_upi = max(0.00, $amt - $p_cash);
+            }
+
+            // Update this collection in db
+            $stmt = $pdo->prepare("
+                UPDATE collections 
+                SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
+                WHERE id = ?
+            ");
+            $stmt->execute([$amt, $p_cash, $p_upi, $p_excess_used, $payment_mode, $payment_date, $remarks, $payload['userId'], $coll_id]);
+        }
+
+        // 3. Recalculate all unique affected loans
+        $uniqueLoanIds = array_unique($affectedLoanIds);
+        foreach ($uniqueLoanIds as $lId) {
+            try {
+                recalculateLoanSchedulesAndExcess($pdo, $lId, $payload['userId']);
+            } catch (Exception $recErr) {
+                $pdo->rollBack();
+                http_response_code(400);
+                echo json_encode(["error" => "Error in Loan ID {$lId}: " . $recErr->getMessage()]);
+                return;
+            }
+        }
+
+        // Write to audit log
+        logActivity($pdo, $payload['userId'], 'Bulk Payment Edited', "Edited bulk group {$groupCode}: Total amount ₹{$total_amount_received}");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Bulk payments updated successfully"]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}

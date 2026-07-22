@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Landmark, CheckCircle2, AlertCircle, RefreshCw, FileText, Trash2, Edit, Pencil, Filter } from 'lucide-react';
+import { formatDate } from '../utils/dateFormatter';
 
 export default function LoanPage() {
   const { t } = useLanguage();
@@ -662,7 +663,7 @@ export default function LoanPage() {
                           {loan.disbursed_amount ? (
                             <div>
                               <strong style={{ color: 'var(--info)' }}>₹{parseFloat(loan.disbursed_amount).toLocaleString('en-IN')}</strong>
-                              <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>{loan.disbursed_date ? loan.disbursed_date.split(/[T ]/)[0] : '-'}</div>
+                              <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>{formatDate(loan.disbursed_date)}</div>
                             </div>
                           ) : (
                             <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t.outstandingBalance}</span>
@@ -688,9 +689,21 @@ export default function LoanPage() {
 
                             <button
                               className="btn btn-primary btn-sm"
-                              style={{ padding: '3px 7px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '3px' }}
-                              onClick={() => openDisburseModal(loan)}
-                              title={loan.disbursed_amount ? t.editDisburseDetails : t.disburseChit}
+                              style={{ 
+                                padding: '3px 7px', 
+                                fontSize: '0.75rem', 
+                                display: 'flex', 
+                                alignItems: 'center', 
+                                gap: '3px',
+                                opacity: (loan.disbursed_amount && !isEditableBeforeFirstEMI) ? 0.5 : 1,
+                                cursor: (loan.disbursed_amount && !isEditableBeforeFirstEMI) ? 'not-allowed' : 'pointer'
+                              }}
+                              onClick={() => {
+                                if (loan.disbursed_amount && !isEditableBeforeFirstEMI) return;
+                                openDisburseModal(loan);
+                              }}
+                              title={loan.disbursed_amount ? (isEditableBeforeFirstEMI ? t.editDisburseDetails : 'தவணைகள் துவங்கப்பட்டதால் தொகையளிப்பு விவரங்களைத் திருத்த முடியாது') : t.disburseChit}
+                              disabled={loan.disbursed_amount && !isEditableBeforeFirstEMI}
                             >
                               <Edit size={12} /> {loan.disbursed_amount ? t.edit : t.disburseChit}
                             </button>

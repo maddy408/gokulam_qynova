@@ -271,6 +271,25 @@ function handleGetLoanById($id) {
         }
         $loan['schedules'] = $schedules;
 
+        // Fetch collections history
+        $stmt = $pdo->prepare("
+            SELECT c.*, u.name as collector_name, es.installment_number
+            FROM collections c
+            LEFT JOIN users u ON c.created_by = u.id
+            LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+            WHERE c.loan_id = ? AND c.is_deleted = 0
+            ORDER BY c.payment_date DESC, c.id DESC
+        ");
+        $stmt->execute([$id]);
+        $collections = $stmt->fetchAll();
+        foreach ($collections as &$c) {
+            $c['amount_received'] = (float)$c['amount_received'];
+            $c['amount_cash'] = (float)$c['amount_cash'];
+            $c['amount_upi'] = (float)$c['amount_upi'];
+            $c['amount_excess'] = (float)($c['amount_excess'] ?? 0.00);
+        }
+        $loan['collections'] = $collections;
+
         echo json_encode($loan);
     } catch (PDOException $e) {
         http_response_code(500);
@@ -510,6 +529,19 @@ function handleDisburseLoan($id) {
             http_response_code(404);
             echo json_encode(["error" => "Loan not found"]);
             return;
+        }
+
+        // Restrict edit if payments have started
+        if ($loan['disbursed_amount'] !== null) {
+            $checkStmt = $pdo->prepare("SELECT COUNT(*) FROM emi_schedules WHERE loan_id = ? AND amount_paid > 0 AND is_deleted = 0");
+            $checkStmt->execute([$id]);
+            $paidCount = (int)$checkStmt->fetchColumn();
+            if ($paidCount > 0) {
+                $pdo->rollBack();
+                http_response_code(400);
+                echo json_encode(["error" => "Installments have already been paid for this loan, so disbursement details cannot be edited."]);
+                return;
+            }
         }
 
         // Update Loan
