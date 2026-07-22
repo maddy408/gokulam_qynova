@@ -35,7 +35,7 @@ jobs:
             echo "DB_NAME=${DB_NAME:-gokul_fi1_chifundprod}" >> $GITHUB_ENV
           else
             echo "DEPLOY_ENV=dev" >> $GITHUB_ENV
-            echo "FRONTEND_PATH=/var/www/22567531-c8c4-4146-b2ae-b6c8af1c429d/dev.gokulfinance.in" >> $GITHUB_ENV
+            echo "FRONTEND_PATH=/var/www/22567531-c8c4-4146-b2ae-b6c8af1c429d/dev.gokulfinance.qynova.in" >> $GITHUB_ENV
             echo "BACKEND_PATH=/var/www/22567531-c8c4-4146-b2ae-b6c8af1c429d/devapi.gokulfinance.qynova.in" >> $GITHUB_ENV
             echo "VITE_API_URL=https://devapi.gokulfinance.qynova.in/api" >> $GITHUB_ENV
             
