@@ -247,21 +247,9 @@ export default function CollectionPage({ customerType = 'default' }) {
 
       await api.collectPayment(payload);
       
-      // Update schedule locally
-      const updatedSchedules = selectedLoan.schedules.map(inst => {
-        if (inst.id === activeInstallment.id) {
-          const newPaid = parseFloat(inst.amount_paid) + received;
-          return {
-            ...inst,
-            amount_paid: newPaid,
-            status: newPaid >= parseFloat(inst.amount_due) - 0.01 ? 'paid' : 'partially_paid',
-            paid_date: paymentDate
-          };
-        }
-        return inst;
-      });
-
-      setSelectedLoan({ ...selectedLoan, schedules: updatedSchedules });
+      // Reload full loan details to refresh schedules and collections history immediately
+      const fullLoan = await api.getLoanById(selectedLoan.id);
+      setSelectedLoan(fullLoan);
       setShowModal(false);
       setSuccessMsg(`தவணை வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!`);
     } catch (err) {
@@ -1073,24 +1061,19 @@ export default function CollectionPage({ customerType = 'default' }) {
                       setEditAmountCash('0');
                       setEditAmountUpi(amt.toString());
                       setEditAmountExcess('0');
-                    } else if (mode === 'Excess Balance') {
-                      setEditAmountCash('0');
-                      setEditAmountUpi('0');
-                      setEditAmountExcess(amt.toString());
                     }
                   }}
                   required
                 >
                   <option value="Cash">{t.cash}</option>
                   <option value="UPI">{t.upi}</option>
-                  <option value="Excess Balance">கூடுதல் இருப்புத் தொகை (Excess Balance)</option>
-                  <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி + கூடுதல் இருப்பு)</option>
+                  <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி)</option>
                 </select>
               </div>
 
               {editPaymentMode === 'Split' && (
                 <div className="split-form" style={{ background: 'var(--bg-secondary)', padding: '0.75rem', borderRadius: '4px', marginBottom: '1rem' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
                     <div>
                       <label className="form-label" style={{ fontSize: '0.75rem' }}>ரொக்கம் பகுதி (₹)</label>
                       <input
@@ -1110,17 +1093,6 @@ export default function CollectionPage({ customerType = 'default' }) {
                         className="form-control"
                         value={editAmountUpi}
                         onChange={(e) => setEditAmountUpi(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="form-label" style={{ fontSize: '0.75rem' }}>கூடுதல் இருப்பு (₹)</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        className="form-control"
-                        value={editAmountExcess}
-                        onChange={(e) => setEditAmountExcess(e.target.value)}
                         required
                       />
                     </div>

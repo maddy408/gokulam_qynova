@@ -873,15 +873,14 @@ export default function SpecialCollectionPage() {
                       >
                         <option value="Cash">{t.cash}</option>
                         <option value="UPI">{t.upi}</option>
-                        <option value="Excess Balance">கூடுதல் இருப்புத் தொகை (Excess Balance)</option>
-                        <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி + கூடுதல் இருப்பு)</option>
+                        <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி)</option>
                       </select>
                     </div>
                   </div>
 
                   {editBatchMode === 'Split' && (
                     <div className="split-form" style={{ background: 'var(--bg-secondary)', padding: '0.75rem', borderRadius: '4px', marginBottom: '1rem' }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
                         <div>
                           <label className="form-label" style={{ fontSize: '0.75rem' }}>ரொக்கம் பகுதி (₹)</label>
                           <input
