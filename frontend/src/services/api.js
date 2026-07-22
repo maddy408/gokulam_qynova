@@ -1,4 +1,4 @@
-const API_URL = 'https://qynova.in/api-gokulam-fincance/api';
+const API_URL = import.meta.env.VITE_API_URL || 'https://devapi.gokulfinance.qynova.in/api';
 
 const getHeaders = () => {
   const token = localStorage.getItem('gokulam_token');

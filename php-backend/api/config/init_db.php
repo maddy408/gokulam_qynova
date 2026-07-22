@@ -139,26 +139,26 @@ function initDatabase() {
         if ($userCount == 0) {
             logProgress("Creating default users...");
             $adminHash = password_hash('admin123', PASSWORD_BCRYPT);
-            $empHash = password_hash('employee123', PASSWORD_BCRYPT);
+            $memberHash = password_hash('member123', PASSWORD_BCRYPT);
 
             $stmt = $pdo->prepare("INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)");
             
             $stmt->execute(['admin', $adminHash, 'Gokul Admin', 'admin']);
             $adminUserId = $pdo->lastInsertId();
 
-            $stmt->execute(['employee', $empHash, 'Gokul Staff', 'employee']);
+            $stmt->execute(['member', $memberHash, 'Gokul Member', 'employee']);
             $employeeUserId = $pdo->lastInsertId();
 
-            // Seed 5 employee testing accounts (employee1 to employee5)
+            // Seed 5 member accounts (member1 to member5)
             for ($i = 1; $i <= 5; $i++) {
-                $stmt->execute(["employee{$i}", $empHash, "Gokul Staff {$i}", 'employee']);
+                $stmt->execute(["member{$i}", $memberHash, "Gokul Member {$i}", 'employee']);
             }
             logProgress("Users created successfully.");
         } else {
             $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ?");
             $stmt->execute(['admin']);
             $adminUserId = $stmt->fetchColumn();
-            $stmt->execute(['employee']);
+            $stmt->execute(['member']);
             $employeeUserId = $stmt->fetchColumn();
             
             if (!$adminUserId) {
@@ -180,116 +180,6 @@ function initDatabase() {
             ");
             $stmt->execute([1, 'day_of_week', 4, 1, 4, $adminUserId]);
             logProgress("Loan settings created successfully.");
-        }
-
-        // Seed Customers (10 entries)
-        $stmt = $pdo->query("SELECT COUNT(*) FROM customers");
-        if ($stmt->fetchColumn() == 0) {
-            logProgress("Creating 10 sample customers...");
-            $customersData = [
-                ['GFCUST0001', 'Ramesh Kumar', '9876543210', '12, Anna Nagar, Chennai', 'CHQ10023, CHQ10024'],
-                ['GFCUST0002', 'Suresh Babu', '9876543211', '45, Gandhipuram, Coimbatore', 'CHQ20091'],
-                ['GFCUST0003', 'Meena Kumari', '9876543212', '9, KK Nagar, Madurai', ''],
-                ['GFCUST0004', 'Vijay Anand', '9876543213', '78, Fort Road, Trichy', 'CHQ30045, CHQ30046, CHQ30047'],
-                ['GFCUST0005', 'Anitha Raj', '9876543214', '32, VOC Street, Salem', 'CHQ40012'],
-                ['GFCUST0006', 'Prakash Raj', '9876543215', '14, Netaji Road, Erode', ''],
-                ['GFCUST0007', 'Divya Dharshini', '9876543216', '5, Raja Street, Tiruppur', 'CHQ50089'],
-                ['GFCUST0008', 'Karthik Raja', '9876543217', '11, Big Bazar, Vellore', 'CHQ60034'],
-                ['GFCUST0009', 'Saranya Devi', '9876543218', '22, Pillaiyar Kovil St, Nellai', ''],
-                ['GFCUST0010', 'Manikandan S', '9876543219', '18, Railway Station Rd, Tanjore', 'CHQ70051']
-            ];
-
-            $stmt = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, address, check_numbers, created_by) VALUES (?, ?, ?, ?, ?, ?)");
-            foreach ($customersData as $cust) {
-                $stmt->execute([$cust[0], $cust[1], $cust[2], $cust[3], $cust[4], $adminUserId]);
-            }
-            logProgress("Customers created successfully.");
-
-            // Seed active loans and EMI schedules
-            logProgress("Creating sample loans and schedules...");
-            $custIds = $pdo->query("SELECT id FROM customers ORDER BY id LIMIT 4")->fetchAll(PDO::FETCH_COLUMN);
-            $startDates = ['2026-06-01', '2026-06-15', '2026-05-01', '2026-05-15'];
-
-            $loansData = [
-                ['customer_id' => $custIds[0], 'code' => 'W0001', 'amount' => 50000.00, 'emi' => 5000.00, 'type' => 'weekly', 'count' => 10, 'start' => $startDates[0]],
-                ['customer_id' => $custIds[1], 'code' => 'W0002', 'amount' => 10000.00, 'emi' => 1000.00, 'type' => 'weekly', 'count' => 10, 'start' => $startDates[1]],
-                ['customer_id' => $custIds[2], 'code' => 'M0001', 'amount' => 100000.00, 'emi' => 20000.00, 'type' => 'monthly', 'count' => 5, 'start' => $startDates[2]],
-                ['customer_id' => $custIds[3], 'code' => 'M0002', 'amount' => 30000.00, 'emi' => 6000.00, 'type' => 'monthly', 'count' => 5, 'start' => $startDates[3]]
-            ];
-
-            $loanStmt = $pdo->prepare("
-                INSERT INTO loans (customer_id, loan_code, loan_amount, emi_amount, loan_type, no_of_count, start_date, created_by) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ");
-            $scheduleStmt = $pdo->prepare("
-                INSERT INTO emi_schedules (loan_id, installment_number, due_date, amount_due, created_by) 
-                VALUES (?, ?, ?, ?, ?)
-            ");
-
-            foreach ($loansData as $loan) {
-                $loanStmt->execute([
-                    $loan['customer_id'], $loan['code'], $loan['amount'], $loan['emi'], 
-                    $loan['type'], $loan['count'], $loan['start'], $adminUserId
-                ]);
-                $loanId = $pdo->lastInsertId();
-
-                // Generate schedule helper logic
-                $schedules = generateScheduleForSeeding($loan['type'], $loan['start'], $loan['count'], $loan['emi']);
-                foreach ($schedules as $s) {
-                    $scheduleStmt->execute([
-                        $loanId, $s['installment_number'], $s['due_date'], $s['amount_due'], $adminUserId
-                    ]);
-                }
-            }
-            logProgress("Loans and schedules seeded.");
-
-            // Seed collections
-            logProgress("Seeding collection transactions...");
-            $schedules = $pdo->query("
-                SELECT es.id, es.loan_id, es.amount_due, l.loan_type 
-                FROM emi_schedules es 
-                JOIN loans l ON es.loan_id = l.id 
-                ORDER BY es.id
-            ")->fetchAll();
-
-            if (count($schedules) > 0) {
-                $collStmt = $pdo->prepare("
-                    INSERT INTO collections (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, payment_mode, payment_date, remarks, created_by) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ");
-                $updScheduleStmt = $pdo->prepare("
-                    UPDATE emi_schedules SET amount_paid = ?, status = ?, paid_date = ? WHERE id = ?
-                ");
-
-                // Ramesh Loan 1 Inst 1 - Cash
-                $collStmt->execute([$schedules[0]['loan_id'], $schedules[0]['id'], 5000.00, 5000.00, 0.00, 'Cash', '2026-06-05', 'Collected full emi', $employeeUserId]);
-                $updScheduleStmt->execute([5000.00, 'paid', '2026-06-05', $schedules[0]['id']]);
-
-                // Ramesh Loan 1 Inst 2 - Split
-                $collStmt->execute([$schedules[1]['loan_id'], $schedules[1]['id'], 5000.00, 2000.00, 3000.00, 'Split', '2026-06-12', 'Split collection cash+upi', $employeeUserId]);
-                $updScheduleStmt->execute([5000.00, 'paid', '2026-06-12', $schedules[1]['id']]);
-
-                // Ramesh Loan 1 Inst 3 - Partially Paid
-                $collStmt->execute([$schedules[2]['loan_id'], $schedules[2]['id'], 3000.00, 0.00, 3000.00, 'UPI', '2026-06-19', 'Partial collection online', $employeeUserId]);
-                $updScheduleStmt->execute([3000.00, 'partially_paid', '2026-06-19', $schedules[2]['id']]);
-
-                // Meena Monthly Inst 1
-                $monthlyIndex = -1;
-                foreach ($schedules as $idx => $s) {
-                    if ($s['loan_type'] === 'monthly') {
-                        $monthlyIndex = $idx;
-                        break;
-                    }
-                }
-                if ($monthlyIndex !== -1) {
-                    $row = $schedules[$monthlyIndex];
-                    $collStmt->execute([$row['loan_id'], $row['id'], 20000.00, 0.00, 20000.00, 'UPI', '2026-05-25', 'Monthly collection through gpay', $employeeUserId]);
-                    $updScheduleStmt->execute([20000.00, 'paid', '2026-05-25', $row['id']]);
-                }
-            }
-            logProgress("Collection transactions seeded.");
-        } else {
-            logProgress("Customers already exist. Skipping seed data.");
         }
 
         // Verify and generate Performance Indexes
@@ -314,61 +204,3 @@ function initDatabase() {
     }
 }
 
-function generateScheduleForSeeding($type, $startDateStr, $count, $emi) {
-    $schedule = [];
-    $current = new DateTime($startDateStr);
-    
-    if ($type === 'weekly') {
-        // next Monday
-        while ($current->format('N') != 1) {
-            $current->modify('+1 day');
-        }
-        for ($i = 1; $i <= $count; $i++) {
-            $schedule[] = [
-                'installment_number' => $i,
-                'due_date' => $current->format('Y-m-d'),
-                'amount_due' => $emi
-            ];
-            $current->modify('+7 days');
-        }
-    } else {
-        $year = (int)$current->format('Y');
-        $month = (int)$current->format('n');
-        
-        if ((int)$current->format('j') > 25) {
-            $month++;
-        }
-        
-        for ($i = 1; $i <= $count; $i++) {
-            $effectiveMonth = $month;
-            $effectiveYear = $year + (int)(($effectiveMonth - 1) / 12);
-            $effectiveMonth = (($effectiveMonth - 1) % 12) + 1;
-
-            // Find 4th Monday of this month
-            $countMondays = 0;
-            $date = new DateTime("$effectiveYear-$effectiveMonth-01");
-            $dueDate = null;
-            
-            while ((int)$date->format('n') === $effectiveMonth) {
-                if ($date->format('N') == 1) {
-                    $countMondays++;
-                    if ($countMondays === 4) {
-                        $dueDate = clone $date;
-                        break;
-                    }
-                }
-                $date->modify('+1 day');
-            }
-            if (!$dueDate) {
-                $dueDate = new DateTime("$effectiveYear-$effectiveMonth-25");
-            }
-            $schedule[] = [
-                'installment_number' => $i,
-                'due_date' => $dueDate->format('Y-m-d'),
-                'amount_due' => $emi
-            ];
-            $month++;
-        }
-    }
-    return $schedule;
-}
