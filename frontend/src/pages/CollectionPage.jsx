@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Search, IndianRupee, Calendar, User, FileText, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
+import FormattedDateInput from '../components/FormattedDateInput';
 
 export default function CollectionPage({ customerType = 'default' }) {
   const { lang, t } = useLanguage();
@@ -887,8 +888,7 @@ export default function CollectionPage({ customerType = 'default' }) {
 
               <div className="form-group">
                 <label className="form-label">{t.date}</label>
-                <input
-                  type="date"
+                <FormattedDateInput
                   className="form-control"
                   value={paymentDate}
                   onChange={(e) => setPaymentDate(e.target.value)}
@@ -1010,8 +1010,7 @@ export default function CollectionPage({ customerType = 'default' }) {
 
               <div className="form-group">
                 <label className="form-label">{t.date}</label>
-                <input
-                  type="date"
+                <FormattedDateInput
                   className="form-control"
                   value={editPaymentDate}
                   onChange={(e) => setEditPaymentDate(e.target.value)}
@@ -1153,8 +1152,7 @@ export default function CollectionPage({ customerType = 'default' }) {
 
               <div className="form-group">
                 <label className="form-label">தொகையளிக்கப்பட்ட தேதி <span style={{ color: 'var(--danger)' }}>*</span></label>
-                <input
-                  type="date"
+                <FormattedDateInput
                   className="form-control"
                   value={disburseDate}
                   onChange={(e) => setDisburseDate(e.target.value)}

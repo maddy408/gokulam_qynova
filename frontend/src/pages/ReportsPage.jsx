@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { FileDown, Printer, Filter, Calendar, Search, RefreshCw, Landmark, User } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
+import FormattedDateInput from '../components/FormattedDateInput';
 
 export default function ReportsPage() {
   const { t } = useLanguage();
@@ -315,8 +316,7 @@ export default function ReportsPage() {
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <div className="filter-group">
               <span className="filter-label"><Calendar size={16} /> {t.fromDate}:</span>
-              <input
-                type="date"
+              <FormattedDateInput
                 className="form-control"
                 style={{ padding: '0.4rem 0.65rem' }}
                 value={startDate}
@@ -325,8 +325,7 @@ export default function ReportsPage() {
             </div>
             <div className="filter-group">
               <span className="filter-label"><Calendar size={16} /> {t.endDate}:</span>
-              <input
-                type="date"
+              <FormattedDateInput
                 className="form-control"
                 style={{ padding: '0.4rem 0.65rem' }}
                 value={endDate}

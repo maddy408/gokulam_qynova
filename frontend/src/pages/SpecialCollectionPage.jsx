@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCircle2, RefreshCw, User, Eye, RotateCcw } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
+import FormattedDateInput from '../components/FormattedDateInput';
 
 export default function SpecialCollectionPage() {
   const { t } = useLanguage();
@@ -617,8 +618,7 @@ export default function SpecialCollectionPage() {
             
             <div className="form-group">
               <label className="form-label"><Calendar size={16} style={{ display: 'inline', marginRight: '4px', verticalAlign: 'text-bottom' }} /> {t.date}</label>
-              <input
-                type="date"
+              <FormattedDateInput
                 className="form-control"
                 value={paymentDate}
                 onChange={(e) => setPaymentDate(e.target.value)}
@@ -852,8 +852,7 @@ export default function SpecialCollectionPage() {
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
                     <div className="form-group">
                       <label className="form-label">{t.paymentDate}</label>
-                      <input
-                        type="date"
+                      <FormattedDateInput
                         className="form-control"
                         value={editBatchDate}
                         onChange={(e) => setEditBatchDate(e.target.value)}

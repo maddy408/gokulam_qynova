@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Landmark, CheckCircle2, AlertCircle, RefreshCw, FileText, Trash2, Edit, Pencil, Filter } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
+import FormattedDateInput from '../components/FormattedDateInput';
 
 export default function LoanPage() {
   const { t } = useLanguage();
@@ -487,8 +488,7 @@ export default function LoanPage() {
 
           <div className="form-group">
             <label className="form-label">{t.startDate} <span style={{ color: 'var(--danger)' }}>*</span></label>
-            <input
-              type="date"
+            <FormattedDateInput
               className="form-control"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
@@ -814,8 +814,7 @@ export default function LoanPage() {
 
               <div className="form-group">
                 <label className="form-label">{t.disbursedDate} <span style={{ color: 'var(--danger)' }}>*</span></label>
-                <input
-                  type="date"
+                <FormattedDateInput
                   className="form-control"
                   value={disburseDate}
                   onChange={(e) => setDisburseDate(e.target.value)}
