@@ -10,13 +10,15 @@ export default function FormattedDateInput({ value, onChange, className, style, 
   // Format YYYY-MM-DD to DD/MM/YYYY for display
   const getDisplayValue = (val) => {
     if (!val) return '';
-    const parts = val.split('-');
+    // Extract just the YYYY-MM-DD portion (handling space or T separators)
+    const cleanDate = val.split(/[T ]/)[0];
+    const parts = cleanDate.split('-');
     if (parts.length !== 3) return val;
     const [year, month, day] = parts;
     return `${day}/${month}/${year}`;
   };
 
-  const handleOpenPicker = () => {
+  const triggerPicker = () => {
     if (dateInputRef.current) {
       if (typeof dateInputRef.current.showPicker === 'function') {
         try {
@@ -31,7 +33,10 @@ export default function FormattedDateInput({ value, onChange, className, style, 
   };
 
   return (
-    <div style={{ position: 'relative', width: '100%', ...style }}>
+    <div 
+      style={{ position: 'relative', width: '100%', ...style }}
+      onClick={triggerPicker}
+    >
       {/* Visual text input showing DD/MM/YYYY format */}
       <input
         type="text"
@@ -40,11 +45,11 @@ export default function FormattedDateInput({ value, onChange, className, style, 
         value={getDisplayValue(value)}
         placeholder="DD/MM/YYYY"
         readOnly
-        onClick={handleOpenPicker}
         style={{
           width: '100%',
           cursor: 'pointer',
-          caretColor: 'transparent' // Hide text input cursor
+          caretColor: 'transparent',
+          pointerEvents: 'none' // Clicks will pass through to the container / overlay
         }}
       />
       {/* Invisible overlay native date picker input */}
@@ -57,6 +62,26 @@ export default function FormattedDateInput({ value, onChange, className, style, 
         min={min}
         max={max}
         required={required}
+        onClick={(e) => {
+          // Prevent infinite recursion since clicking triggers container click
+          e.stopPropagation();
+          try {
+            if (typeof e.target.showPicker === 'function') {
+              e.target.showPicker();
+            }
+          } catch (err) {
+            // fallback
+          }
+        }}
+        onFocus={(e) => {
+          try {
+            if (typeof e.target.showPicker === 'function') {
+              e.target.showPicker();
+            }
+          } catch (err) {
+            // fallback
+          }
+        }}
         style={{
           position: 'absolute',
           top: 0,
@@ -64,7 +89,8 @@ export default function FormattedDateInput({ value, onChange, className, style, 
           width: '100%',
           height: '100%',
           opacity: 0,
-          cursor: 'pointer'
+          cursor: 'pointer',
+          zIndex: 2
         }}
       />
     </div>
