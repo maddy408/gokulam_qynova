@@ -36,12 +36,14 @@ const seedDatabase = async () => {
       );
       employeeUserId = empResult.insertId;
 
-      // Seed 3 more employee accounts (gokulmember2 to gokulmember4, or member2 to member4)
-      for (let i = 2; i <= 4; i++) {
-        await db.query(
-          'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
-          [`${memberPrefix}${i}`, employeePasswordHash, `${memberNamePrefix} ${i}`, 'member']
-        );
+      // Seed more employee accounts for dev only (member2 to member4)
+      if (isDevDb) {
+        for (let i = 2; i <= 4; i++) {
+          await db.query(
+            'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
+            [`${memberPrefix}${i}`, employeePasswordHash, `${memberNamePrefix} ${i}`, 'member']
+          );
+        }
       }
       console.log('Users created successfully.');
     } else {

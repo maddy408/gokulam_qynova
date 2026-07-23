@@ -159,9 +159,11 @@ function initDatabase() {
             $stmt->execute(["{$memberPrefix}1", $memberHash, "{$memberNamePrefix} 1", 'member']);
             $employeeUserId = $pdo->lastInsertId();
 
-            // Seed 3 more member accounts (gokulmember2 to gokulmember4, or member2 to member4)
-            for ($i = 2; $i <= 4; $i++) {
-                $stmt->execute(["{$memberPrefix}{$i}", $memberHash, "{$memberNamePrefix} {$i}", 'member']);
+            // Seed more member accounts for dev only (member2 to member4)
+            if ($isDevDb) {
+                for ($i = 2; $i <= 4; $i++) {
+                    $stmt->execute(["{$memberPrefix}{$i}", $memberHash, "{$memberNamePrefix} {$i}", 'member']);
+                }
             }
             logProgress("Users created successfully.");
         } else {
