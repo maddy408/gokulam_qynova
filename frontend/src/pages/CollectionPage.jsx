@@ -795,8 +795,7 @@ export default function CollectionPage({ customerType = 'default' }) {
             )}
 
             {(() => {
-              const paidCount = selectedLoan.schedules ? selectedLoan.schedules.filter(s => s.status === 'paid' || parseFloat(s.amount_paid || 0) > 0).length : 0;
-              const isDisburseEditable = !selectedLoan.disbursed_amount || paidCount === 0;
+              const isDisburseEditable = true;
               return selectedLoan.status === 'active' && (
                 <button
                   type="button"
@@ -812,15 +811,13 @@ export default function CollectionPage({ customerType = 'default' }) {
                     height: '40px',
                     fontWeight: 600,
                     boxShadow: selectedLoan.disbursed_amount ? 'none' : '0 4px 6px -1px rgba(37, 99, 235, 0.2)',
-                    opacity: (selectedLoan.disbursed_amount && !isDisburseEditable) ? 0.5 : 1,
-                    cursor: (selectedLoan.disbursed_amount && !isDisburseEditable) ? 'not-allowed' : 'pointer'
+                    opacity: 1,
+                    cursor: 'pointer'
                   }}
                   onClick={() => {
-                    if (selectedLoan.disbursed_amount && !isDisburseEditable) return;
                     openDisburseModal();
                   }}
-                  title={selectedLoan.disbursed_amount ? (isDisburseEditable ? t.disbursementDetailsEdit : t.disbursementDisabledNotice) : t.disburseChit}
-                  disabled={selectedLoan.disbursed_amount && !isDisburseEditable}
+                  title={selectedLoan.disbursed_amount ? t.disbursementDetailsEdit : t.disburseChit}
                 >
                   {selectedLoan.disbursed_amount ? t.disbursementDetailsEdit : t.disburseChit}
                 </button>

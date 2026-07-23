@@ -535,19 +535,6 @@ function handleDisburseLoan($id) {
             return;
         }
 
-        // Restrict edit if payments have started
-        if ($loan['disbursed_amount'] !== null) {
-            $checkStmt = $pdo->prepare("SELECT COUNT(*) FROM emi_schedules WHERE loan_id = ? AND amount_paid > 0 AND is_deleted = 0");
-            $checkStmt->execute([$id]);
-            $paidCount = (int)$checkStmt->fetchColumn();
-            if ($paidCount > 0) {
-                $pdo->rollBack();
-                http_response_code(400);
-                echo json_encode(["error" => "Installments have already been paid for this loan, so disbursement details cannot be edited."]);
-                return;
-            }
-        }
-
         // Update Loan
         $stmt = $pdo->prepare("
             UPDATE loans 

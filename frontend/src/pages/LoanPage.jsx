@@ -696,15 +696,13 @@ export default function LoanPage() {
                                 display: 'flex', 
                                 alignItems: 'center', 
                                 gap: '3px',
-                                opacity: (loan.disbursed_amount && !isEditableBeforeFirstEMI) ? 0.5 : 1,
-                                cursor: (loan.disbursed_amount && !isEditableBeforeFirstEMI) ? 'not-allowed' : 'pointer'
+                                opacity: 1,
+                                cursor: 'pointer'
                               }}
                               onClick={() => {
-                                if (loan.disbursed_amount && !isEditableBeforeFirstEMI) return;
                                 openDisburseModal(loan);
                               }}
-                              title={loan.disbursed_amount ? (isEditableBeforeFirstEMI ? t.editDisburseDetails : 'தவணைகள் துவங்கப்பட்டதால் தொகையளிப்பு விவரங்களைத் திருத்த முடியாது') : t.disburseChit}
-                              disabled={loan.disbursed_amount && !isEditableBeforeFirstEMI}
+                              title={loan.disbursed_amount ? t.editDisburseDetails : t.disburseChit}
                             >
                               <Edit size={12} /> {loan.disbursed_amount ? t.edit : t.disburseChit}
                             </button>
