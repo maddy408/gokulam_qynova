@@ -643,8 +643,7 @@ export default function LoanPage() {
                     return true;
                   })
                   .map(loan => {
-                    const paidCount = (loan.schedules || []).filter(s => s.status === 'paid' || parseFloat(s.amount_paid || 0) > 0).length;
-                    const isEditableBeforeFirstEMI = paidCount === 0;
+                    const isDisbursed = loan.disbursed_amount && parseFloat(loan.disbursed_amount) > 0;
 
                     return (
                       <tr key={loan.id}>
@@ -677,6 +676,7 @@ export default function LoanPage() {
                         </td>
                         <td style={{ textAlign: 'right' }}>
                           <div style={{ display: 'flex', gap: '0.3rem', justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                            {!isDisbursed && (
                               <button
                                 className="btn btn-secondary btn-sm"
                                 style={{ padding: '3px 7px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '3px' }}
@@ -685,25 +685,28 @@ export default function LoanPage() {
                               >
                                 <Pencil size={12} /> {t.edit}
                               </button>
+                            )}
 
-                            <button
-                              className="btn btn-primary btn-sm"
-                              style={{ 
-                                padding: '3px 7px', 
-                                fontSize: '0.75rem', 
-                                display: 'flex', 
-                                alignItems: 'center', 
-                                gap: '3px',
-                                opacity: 1,
-                                cursor: 'pointer'
-                              }}
-                              onClick={() => {
-                                openDisburseModal(loan);
-                              }}
-                              title={loan.disbursed_amount ? t.editDisburseDetails : t.disburseChit}
-                            >
-                              <Edit size={12} /> {loan.disbursed_amount ? t.edit : t.disburseChit}
-                            </button>
+                            {!isDisbursed && (
+                              <button
+                                className="btn btn-primary btn-sm"
+                                style={{ 
+                                  padding: '3px 7px', 
+                                  fontSize: '0.75rem', 
+                                  display: 'flex', 
+                                  alignItems: 'center', 
+                                  gap: '3px',
+                                  opacity: 1,
+                                  cursor: 'pointer'
+                                }}
+                                onClick={() => {
+                                  openDisburseModal(loan);
+                                }}
+                                title={t.disburseChit}
+                              >
+                                <Edit size={12} /> {t.disburseChit}
+                              </button>
+                            )}
 
                             <button
                               className="btn btn-danger btn-sm"

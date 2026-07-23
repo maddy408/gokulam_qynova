@@ -443,6 +443,14 @@ function handleUpdateLoan($id) {
             return;
         }
 
+        // Block edit if loan is already disbursed
+        if ($existing['disbursed_amount'] !== null && (float)$existing['disbursed_amount'] > 0) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(["error" => "Cannot edit loan parameters after it has been disbursed."]);
+            return;
+        }
+
         // Check if any EMI payment has already been collected
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM emi_schedules WHERE loan_id = ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0");
         $stmt->execute([$id]);
@@ -532,6 +540,14 @@ function handleDisburseLoan($id) {
             $pdo->rollBack();
             http_response_code(404);
             echo json_encode(["error" => "Loan not found"]);
+            return;
+        }
+
+        // Block editing disbursement if already disbursed
+        if ($loan['disbursed_amount'] !== null && (float)$loan['disbursed_amount'] > 0) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(["error" => "Cannot edit disbursement details after the loan has been disbursed."]);
             return;
         }
 
