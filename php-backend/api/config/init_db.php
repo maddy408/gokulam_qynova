@@ -76,6 +76,15 @@ function initDatabase() {
             $pdo->exec("ALTER TABLE loans ADD COLUMN document_charges DECIMAL(15, 2) DEFAULT 0.00");
         }
 
+        // Dynamically alter loans table to add agreement_emi if it doesn't exist
+        try {
+            $pdo->query("SELECT agreement_emi FROM loans LIMIT 1");
+        } catch (PDOException $e) {
+            logProgress("Adding agreement_emi column to loans table...");
+            $pdo->exec("ALTER TABLE loans ADD COLUMN agreement_emi DECIMAL(15, 2) DEFAULT NULL AFTER emi_amount");
+            $pdo->exec("UPDATE loans SET agreement_emi = emi_amount WHERE agreement_emi IS NULL");
+        }
+
         // Dynamically alter customers table to add customer_type if it doesn't exist
         try {
             $pdo->query("SELECT customer_type FROM customers LIMIT 1");

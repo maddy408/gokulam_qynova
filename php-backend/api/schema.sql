@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS loans (
     loan_code VARCHAR(50) UNIQUE NOT NULL,
     loan_amount DECIMAL(15, 2) NOT NULL,
     emi_amount DECIMAL(15, 2) NOT NULL,
+    agreement_emi DECIMAL(15, 2) DEFAULT NULL,
     loan_type ENUM('weekly', 'monthly') NOT NULL,
     no_of_count INT NOT NULL,
     start_date DATE NOT NULL,

@@ -368,10 +368,10 @@ function handleCreateLoan() {
         // Insert Loan
         $stmt = $pdo->prepare("
             INSERT INTO loans 
-            (customer_id, loan_code, loan_amount, emi_amount, loan_type, no_of_count, start_date, created_by) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (customer_id, loan_code, loan_amount, emi_amount, agreement_emi, loan_type, no_of_count, start_date, created_by) 
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$customer_id, $finalLoanCode, $loan_amount, $emi_amount, $loan_type, $no_of_count, $start_date, $payload['userId']]);
+        $stmt->execute([$customer_id, $finalLoanCode, $loan_amount, $emi_amount, $emi_amount, $loan_type, $no_of_count, $start_date, $payload['userId']]);
         $loanId = $pdo->lastInsertId();
 
         // Get settings
@@ -466,10 +466,10 @@ function handleUpdateLoan($id) {
         // Update Loan Record
         $stmt = $pdo->prepare("
             UPDATE loans 
-            SET customer_id = ?, loan_code = ?, loan_amount = ?, emi_amount = ?, loan_type = ?, no_of_count = ?, start_date = ?, updated_by = ?
+            SET customer_id = ?, loan_code = ?, loan_amount = ?, emi_amount = ?, agreement_emi = ?, loan_type = ?, no_of_count = ?, start_date = ?, updated_by = ?
             WHERE id = ?
         ");
-        $stmt->execute([$customer_id, $finalLoanCode, $loan_amount, $db_emi_amount, $loan_type, $no_of_count, $start_date, $payload['userId'], $id]);
+        $stmt->execute([$customer_id, $finalLoanCode, $loan_amount, $db_emi_amount, $emi_amount, $loan_type, $no_of_count, $start_date, $payload['userId'], $id]);
 
         // Soft delete old unpaid schedules
         $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ? AND status != 'paid' AND amount_paid = 0 AND is_deleted = 0");
@@ -596,6 +596,15 @@ function handleDisburseLoan($id) {
             WHERE loan_id = ? AND due_date >= ? AND status != 'paid' AND is_deleted = 0
         ");
         $stmt->execute([$new_emi_amount, $id, $disbursed_date]);
+
+        // Reset schedules before the new disbursement date to the original agreement EMI
+        $stmt = $pdo->prepare("
+            UPDATE emi_schedules es
+            JOIN loans l ON es.loan_id = l.id
+            SET es.amount_due = l.agreement_emi
+            WHERE es.loan_id = ? AND es.due_date < ? AND es.is_deleted = 0
+        ");
+        $stmt->execute([$id, $disbursed_date]);
 
         // Audit Log
         $stmt = $pdo->prepare("SELECT name FROM customers WHERE id = ?");
