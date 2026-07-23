@@ -475,6 +475,33 @@ function handleUpdateLoan($id) {
         $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ? AND status != 'paid' AND amount_paid = 0 AND is_deleted = 0");
         $stmt->execute([$id]);
 
+        // Update amount_due for the preserved paid schedules
+        if ($isDisbursed) {
+            // Update preserved schedules before the disbursement date to the new agreement EMI
+            $stmt = $pdo->prepare("
+                UPDATE emi_schedules 
+                SET amount_due = ? 
+                WHERE loan_id = ? AND due_date < ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0
+            ");
+            $stmt->execute([$emi_amount, $id, $existing['disbursed_date']]);
+
+            // Update preserved schedules on or after the disbursement date to the rescheduled EMI
+            $stmt = $pdo->prepare("
+                UPDATE emi_schedules 
+                SET amount_due = ? 
+                WHERE loan_id = ? AND due_date >= ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0
+            ");
+            $stmt->execute([$db_emi_amount, $id, $existing['disbursed_date']]);
+        } else {
+            // Not disbursed: update all preserved schedules to the new agreement EMI
+            $stmt = $pdo->prepare("
+                UPDATE emi_schedules 
+                SET amount_due = ? 
+                WHERE loan_id = ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0
+            ");
+            $stmt->execute([$emi_amount, $id]);
+        }
+
         // Get settings
         $stmt = $pdo->query("SELECT * FROM loan_settings ORDER BY id DESC LIMIT 1");
         $settings = $stmt->fetch() ?: [
