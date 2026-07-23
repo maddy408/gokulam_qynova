@@ -815,6 +815,7 @@ export default function LoanPage() {
                   className="form-control"
                   value={disburseDate}
                   onChange={(e) => setDisburseDate(e.target.value)}
+                  min={editingDisburseLoan ? editingDisburseLoan.start_date.split(/[T ]/)[0] : undefined}
                   required
                 />
               </div>

@@ -1283,6 +1283,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                   className="form-control"
                   value={disburseDate}
                   onChange={(e) => setDisburseDate(e.target.value)}
+                  min={selectedLoan ? selectedLoan.start_date.split(/[T ]/)[0] : undefined}
                   required
                 />
               </div>

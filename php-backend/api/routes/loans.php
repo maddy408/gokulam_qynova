@@ -535,6 +535,14 @@ function handleDisburseLoan($id) {
             return;
         }
 
+        // Validate disburse date is not prior to start date
+        if (substr($disbursed_date, 0, 10) < substr($loan['start_date'], 0, 10)) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(["error" => "Disbursement date cannot be before the loan start date (" . substr($loan['start_date'], 0, 10) . ")"]);
+            return;
+        }
+
         // Update Loan
         $stmt = $pdo->prepare("
             UPDATE loans 
