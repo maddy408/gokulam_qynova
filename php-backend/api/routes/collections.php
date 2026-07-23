@@ -77,10 +77,17 @@ function handleCreateCollection() {
     $payment_mode = isset($body['payment_mode']) ? trim($body['payment_mode']) : '';
     $payment_date = isset($body['payment_date']) ? trim($body['payment_date']) : '';
     $remarks = isset($body['remarks']) ? trim($body['remarks']) : null;
+    $document_charges = isset($body['document_charges']) ? (float)$body['document_charges'] : 0.00;
 
     if (!$loan_id || !$emi_schedule_id || $amount_received === null || $amount_received <= 0 || empty($payment_mode) || empty($payment_date)) {
         http_response_code(400);
         echo json_encode(["error" => "All fields (loan_id, emi_schedule_id, amount_received, payment_mode, payment_date) are required"]);
+        return;
+    }
+
+    if ($amount_received < $document_charges) {
+        http_response_code(400);
+        echo json_encode(["error" => "Total Amount Received cannot be less than Document Charges"]);
         return;
     }
 
@@ -136,15 +143,16 @@ function handleCreateCollection() {
         // Add collection log
         $stmt = $pdo->prepare("
             INSERT INTO collections 
-            (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, payment_mode, payment_date, remarks, created_by) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, document_charges, payment_mode, payment_date, remarks, created_by) 
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$loan_id, $emi_schedule_id, $amount_received, $amount_cash, $amount_upi, $amount_excess, $payment_mode, $payment_date, $remarks, $payload['userId']]);
+        $stmt->execute([$loan_id, $emi_schedule_id, $amount_received, $amount_cash, $amount_upi, $amount_excess, $document_charges, $payment_mode, $payment_date, $remarks, $payload['userId']]);
 
         // Calculate paid amount towards schedule & any surplus overpaid to excess_balance
+        $emiPayment = max(0.00, $amount_received - $document_charges);
         $remDue = (float)$schedule['amount_due'] - (float)$schedule['amount_paid'];
-        $paidToSchedule = min($amount_received, $remDue);
-        $surplusOverpaid = max(0, $amount_received - $remDue);
+        $paidToSchedule = min($emiPayment, $remDue);
+        $surplusOverpaid = max(0.00, $emiPayment - $remDue);
 
         $newPaidAmount = (float)$schedule['amount_paid'] + $paidToSchedule;
         $newStatus = 'partially_paid';
@@ -257,6 +265,7 @@ function handleBulkCreateCollection() {
             $emi_schedule_id = (int)$p['emi_schedule_id'];
             $amt = (float)$p['amount_received'];
             $p_excess_used = isset($p['amount_excess']) ? (float)$p['amount_excess'] : 0.00;
+            $doc_charges = isset($p['document_charges']) ? (float)$p['document_charges'] : 0.00;
 
             // Fetch loan with locking
             $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 FOR UPDATE");
@@ -332,8 +341,8 @@ function handleBulkCreateCollection() {
             // Insert collection
             $stmt = $pdo->prepare("
                 INSERT INTO collections 
-                (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, payment_mode, payment_date, remarks, collection_group, created_by) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, document_charges, payment_mode, payment_date, remarks, collection_group, created_by) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
             $stmt->execute([
                 $loan_id, 
@@ -342,6 +351,7 @@ function handleBulkCreateCollection() {
                 $p_cash, 
                 $p_upi, 
                 $p_excess_used,
+                $doc_charges,
                 $payment_mode, 
                 $payment_date, 
                 $remarks, 
@@ -350,9 +360,10 @@ function handleBulkCreateCollection() {
             ]);
 
             // Update schedule status
+            $emiPayment = max(0.00, $amt - $doc_charges);
             $remDue = (float)$schedule['amount_due'] - (float)$schedule['amount_paid'];
-            $paidToSchedule = min($amt, $remDue);
-            $surplusOverpaid = max(0, $amt - $remDue);
+            $paidToSchedule = min($emiPayment, $remDue);
+            $surplusOverpaid = max(0.00, $emiPayment - $remDue);
 
             $newPaidAmount = (float)$schedule['amount_paid'] + $paidToSchedule;
             $newStatus = 'partially_paid';
@@ -368,7 +379,7 @@ function handleBulkCreateCollection() {
             $stmt->execute([$newPaidAmount, $newStatus, $payment_date, $payload['userId'], $emi_schedule_id]);
 
             // Update loan excess balance
-            $updatedExcessBalance = max(0, $currentExcess - $p_excess_used + $surplusOverpaid);
+            $updatedExcessBalance = max(0.00, $currentExcess - $p_excess_used + $surplusOverpaid);
             $stmt = $pdo->prepare("UPDATE loans SET excess_balance = ?, updated_by = ? WHERE id = ?");
             $stmt->execute([$updatedExcessBalance, $payload['userId'], $loan_id]);
 
@@ -446,6 +457,7 @@ function recalculateLoanSchedulesAndExcess($pdo, $loanId, $userId) {
     // 4. Re-apply each collection
     foreach ($collections as $c) {
         $amount_received = (float)$c['amount_received'];
+        $document_charges = (float)($c['document_charges'] ?? 0.00);
         $amount_excess = (float)$c['amount_excess'];
         $payment_date = $c['payment_date'];
         $emi_schedule_id = (int)$c['emi_schedule_id'];
@@ -465,9 +477,10 @@ function recalculateLoanSchedulesAndExcess($pdo, $loanId, $userId) {
         }
 
         // Calculate paid amount towards schedule & any surplus overpaid to excess_balance
+        $emiPayment = max(0.00, $amount_received - $document_charges);
         $remDue = (float)$schedule['amount_due'] - (float)$schedule['amount_paid'];
-        $paidToSchedule = min($amount_received, $remDue);
-        $surplusOverpaid = max(0.00, $amount_received - $remDue);
+        $paidToSchedule = min($emiPayment, $remDue);
+        $surplusOverpaid = max(0.00, $emiPayment - $remDue);
 
         $newPaidAmount = (float)$schedule['amount_paid'] + $paidToSchedule;
         $newStatus = 'partially_paid';
@@ -519,6 +532,7 @@ function handleUpdateCollection($id) {
     $amount_cash = isset($body['amount_cash']) ? (float)$body['amount_cash'] : 0.00;
     $amount_upi = isset($body['amount_upi']) ? (float)$body['amount_upi'] : 0.00;
     $amount_excess = isset($body['amount_excess']) ? (float)$body['amount_excess'] : 0.00;
+    $document_charges = isset($body['document_charges']) ? (float)$body['document_charges'] : 0.00;
     $payment_mode = isset($body['payment_mode']) ? trim($body['payment_mode']) : '';
     $payment_date = isset($body['payment_date']) ? trim($body['payment_date']) : '';
     $remarks = isset($body['remarks']) ? trim($body['remarks']) : null;
@@ -526,6 +540,12 @@ function handleUpdateCollection($id) {
     if ($amount_received === null || $amount_received <= 0 || empty($payment_mode) || empty($payment_date)) {
         http_response_code(400);
         echo json_encode(["error" => "All fields (amount_received, payment_mode, payment_date) are required"]);
+        return;
+    }
+
+    if ($amount_received < $document_charges) {
+        http_response_code(400);
+        echo json_encode(["error" => "Total Amount Received cannot be less than Document Charges"]);
         return;
     }
 
@@ -557,10 +577,10 @@ function handleUpdateCollection($id) {
         // 2. Update the collection record
         $stmt = $pdo->prepare("
             UPDATE collections 
-            SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
+            SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, document_charges = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
             WHERE id = ?
         ");
-        $stmt->execute([$amount_received, $amount_cash, $amount_upi, $amount_excess, $payment_mode, $payment_date, $remarks, $payload['userId'], $id]);
+        $stmt->execute([$amount_received, $amount_cash, $amount_upi, $amount_excess, $document_charges, $payment_mode, $payment_date, $remarks, $payload['userId'], $id]);
 
         // 3. Recalculate
         try {

@@ -84,6 +84,14 @@ function initDatabase() {
             $pdo->exec("ALTER TABLE customers ADD COLUMN customer_type ENUM('default', 'special') DEFAULT 'default'");
         }
 
+        // Dynamically alter collections table to add document_charges if it doesn't exist
+        try {
+            $pdo->query("SELECT document_charges FROM collections LIMIT 1");
+        } catch (PDOException $e) {
+            logProgress("Adding document_charges column to collections table...");
+            $pdo->exec("ALTER TABLE collections ADD COLUMN document_charges DECIMAL(15, 2) DEFAULT 0.00");
+        }
+
         // Dynamically alter customers table to add referer_name if it doesn't exist
         try {
             $pdo->query("SELECT referer_name FROM customers LIMIT 1");

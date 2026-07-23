@@ -19,6 +19,7 @@ export default function CollectionPage({ customerType = 'default' }) {
   const [activeInstallment, setActiveInstallment] = useState(null);
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
   const [amountReceived, setAmountReceived] = useState('');
+  const [emiPaidAmount, setEmiPaidAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [amountCash, setAmountCash] = useState('0');
   const [amountUpi, setAmountUpi] = useState('0');
@@ -43,6 +44,8 @@ export default function CollectionPage({ customerType = 'default' }) {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingCollection, setEditingCollection] = useState(null);
   const [editAmountReceived, setEditAmountReceived] = useState('');
+  const [editEmiPaidAmount, setEditEmiPaidAmount] = useState('');
+  const [editDocumentCharges, setEditDocumentCharges] = useState('');
   const [editPaymentMode, setEditPaymentMode] = useState('Cash');
   const [editAmountCash, setEditAmountCash] = useState('0');
   const [editAmountUpi, setEditAmountUpi] = useState('0');
@@ -183,10 +186,59 @@ export default function CollectionPage({ customerType = 'default' }) {
     }
   };
 
+  const updatePaymentAmounts = (emiAmtStr, docChargesStr, mode = paymentMode) => {
+    const emi = parseFloat(emiAmtStr) || 0;
+    const doc = parseFloat(docChargesStr) || 0;
+    const total = emi + doc;
+    
+    setAmountReceived(total.toString());
+    
+    if (mode === 'Cash') {
+      setAmountCash(total.toString());
+      setAmountUpi('0');
+    } else if (mode === 'UPI') {
+      setAmountCash('0');
+      setAmountUpi(total.toString());
+    } else if (mode === 'Split') {
+      setAmountCash((total / 2).toString());
+      setAmountUpi((total / 2).toString());
+    }
+  };
+
+  const updateEditPaymentAmounts = (emiAmtStr, docChargesStr, mode = editPaymentMode) => {
+    const emi = parseFloat(emiAmtStr) || 0;
+    const doc = parseFloat(docChargesStr) || 0;
+    const total = emi + doc;
+    
+    setEditAmountReceived(total.toString());
+    
+    if (mode === 'Cash') {
+      setEditAmountCash(total.toString());
+      setEditAmountUpi('0');
+      setEditAmountExcess('0');
+    } else if (mode === 'UPI') {
+      setEditAmountCash('0');
+      setEditAmountUpi(total.toString());
+      setEditAmountExcess('0');
+    } else if (mode === 'Excess Balance') {
+      setEditAmountCash('0');
+      setEditAmountUpi('0');
+      setEditAmountExcess(total.toString());
+    } else {
+      setEditAmountCash((total / 2).toString());
+      setEditAmountUpi((total / 2).toString());
+      setEditAmountExcess('0');
+    }
+  };
+
   // Open collection modal
   const openCollectionModal = (inst) => {
     const remainingDue = parseFloat(inst.amount_due) - parseFloat(inst.amount_paid);
     setActiveInstallment(inst);
+    
+    setEmiPaidAmount(remainingDue.toString());
+    setDocumentCharges('');
+    
     setAmountReceived(remainingDue.toString());
     setAmountCash(remainingDue.toString());
     setAmountUpi('0');
@@ -200,17 +252,7 @@ export default function CollectionPage({ customerType = 'default' }) {
   // Handle split payment logic adjustments
   const handlePaymentModeChange = (mode) => {
     setPaymentMode(mode);
-    const amt = parseFloat(amountReceived) || 0;
-    if (mode === 'Cash') {
-      setAmountCash(amt.toString());
-      setAmountUpi('0');
-    } else if (mode === 'UPI') {
-      setAmountCash('0');
-      setAmountUpi(amt.toString());
-    } else {
-      setAmountCash((amt / 2).toString());
-      setAmountUpi((amt / 2).toString());
-    }
+    updatePaymentAmounts(emiPaidAmount, documentCharges, mode);
   };
 
   // Submit collection
@@ -242,6 +284,7 @@ export default function CollectionPage({ customerType = 'default' }) {
         amount_received: received,
         amount_cash: paymentMode === 'Cash' ? received : (paymentMode === 'UPI' ? 0 : cash),
         amount_upi: paymentMode === 'UPI' ? received : (paymentMode === 'Cash' ? 0 : upi),
+        document_charges: parseFloat(documentCharges) || 0,
         payment_mode: paymentMode,
         payment_date: paymentDate,
         remarks
@@ -263,6 +306,14 @@ export default function CollectionPage({ customerType = 'default' }) {
 
   const openEditCollectionModal = (collection) => {
     setEditingCollection(collection);
+    
+    const docCharges = parseFloat(collection.document_charges || 0);
+    const received = parseFloat(collection.amount_received || 0);
+    const emi = Math.max(0, received - docCharges);
+    
+    setEditEmiPaidAmount(emi.toString());
+    setEditDocumentCharges(docCharges.toString());
+    
     setEditAmountReceived(collection.amount_received.toString());
     setEditPaymentMode(collection.payment_mode);
     setEditAmountCash(collection.amount_cash.toString());
@@ -283,9 +334,16 @@ export default function CollectionPage({ customerType = 'default' }) {
     let cash = parseFloat(editAmountCash || 0);
     let upi = parseFloat(editAmountUpi || 0);
     let excess = parseFloat(editAmountExcess || 0);
+    const doc = parseFloat(editDocumentCharges || 0);
 
     if (isNaN(received) || received <= 0) {
       setEditError('மொத்த வசூல் தொகை நேர்மறை எண்ணாக இருக்க வேண்டும்');
+      setEditLoading(false);
+      return;
+    }
+
+    if (received < doc) {
+      setEditError('மொத்த வசூல் தொகை ஆவணக் கட்டணத்தை விடக் குறைவாக இருக்கக் கூடாது');
       setEditLoading(false);
       return;
     }
@@ -317,6 +375,7 @@ export default function CollectionPage({ customerType = 'default' }) {
         amount_cash: cash,
         amount_upi: upi,
         amount_excess: excess,
+        document_charges: doc,
         payment_mode: editPaymentMode,
         payment_date: editPaymentDate,
         remarks: editRemarks
@@ -386,7 +445,7 @@ export default function CollectionPage({ customerType = 'default' }) {
         disbursed_amount: amt,
         disbursed_date: disburseDate,
         new_emi_amount: newEmi,
-        document_charges: parseFloat(documentCharges) || 0
+        document_charges: 0
       });
 
       // Update selected loan local state
@@ -417,7 +476,6 @@ export default function CollectionPage({ customerType = 'default' }) {
         disbursed_amount: amt,
         disbursed_date: disburseDate,
         emi_amount: newEmi,
-        document_charges: parseFloat(documentCharges) || 0,
         disburser_name: memberName,
         schedules: updatedSchedules
       });
@@ -714,14 +772,19 @@ export default function CollectionPage({ customerType = 'default' }) {
                   <div className="detail-label">{t.disbursedDateText}</div>
                   <div className="detail-value">{formatDate(selectedLoan.disbursed_date)}</div>
                 </div>
-                {parseFloat(selectedLoan.document_charges) > 0 && (
-                  <div className="customer-detail-row">
-                    <div className="detail-label">{t.documentCharges}</div>
-                    <div className="detail-value" style={{ fontWeight: 700, color: 'var(--danger)' }}>
-                      ₹{parseFloat(selectedLoan.document_charges).toLocaleString('en-IN')}
+                {(() => {
+                  const totalDocChargesPaid = selectedLoan.collections 
+                    ? selectedLoan.collections.reduce((sum, c) => sum + parseFloat(c.document_charges || 0), 0)
+                    : 0;
+                  return totalDocChargesPaid > 0 ? (
+                    <div className="customer-detail-row">
+                      <div className="detail-label">{t.documentCharges}</div>
+                      <div className="detail-value" style={{ fontWeight: 700, color: 'var(--danger)' }}>
+                        ₹{totalDocChargesPaid.toLocaleString('en-IN')}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  ) : null;
+                })()}
                 {selectedLoan.disburser_name && (
                   <div className="customer-detail-row">
                     <div className="detail-label">{t.disbursedBy}</div>
@@ -835,7 +898,8 @@ export default function CollectionPage({ customerType = 'default' }) {
                   <tr>
                     <th>{t.date}</th>
                     <th>{t.installmentNo}</th>
-                    <th>{lang === 'ta' ? 'பெறப்பட்ட தொகை' : 'Amount Received'}</th>
+                    <th>{lang === 'ta' ? 'பெறப்பட்ட மொத்தத் தொகை' : 'Total Received'}</th>
+                    <th>{lang === 'ta' ? 'ஆவணக் கட்டணம்' : 'Doc Charges'}</th>
                     <th>{t.cash}</th>
                     <th>{t.upi}</th>
                     <th>{t.excessBalance}</th>
@@ -850,7 +914,8 @@ export default function CollectionPage({ customerType = 'default' }) {
                     <tr key={c.id}>
                       <td>{formatDate(c.payment_date)}</td>
                       <td><strong>#{c.installment_number}</strong></td>
-                      <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{c.amount_received}</td>
+                      <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{parseFloat(c.amount_received).toLocaleString('en-IN')}</td>
+                      <td style={{ color: 'var(--danger)', fontWeight: 600 }}>₹{parseFloat(c.document_charges || 0).toLocaleString('en-IN')}</td>
                       <td>₹{c.amount_cash}</td>
                       <td>₹{c.amount_upi}</td>
                       <td>₹{c.amount_excess}</td>
@@ -909,6 +974,45 @@ export default function CollectionPage({ customerType = 'default' }) {
                 />
               </div>
 
+              <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label className="form-label">{lang === 'ta' ? 'தவணைத் தொகை (₹)' : 'EMI Payment Amount (₹)'}</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="form-control"
+                    value={emiPaidAmount}
+                    onChange={(e) => {
+                      setEmiPaidAmount(e.target.value);
+                      updatePaymentAmounts(e.target.value, documentCharges);
+                    }}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="form-label">
+                    {lang === 'ta' ? 'ஆவணக் கட்டணம் (₹)' : 'Document Charges (₹)'}
+                    {selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => parseFloat(c.document_charges || 0) > 0) && (
+                      <span style={{ fontSize: '0.75rem', color: 'var(--success)', display: 'block' }}>
+                        ({lang === 'ta' ? 'செலுத்தப்பட்டது' : 'Paid'})
+                      </span>
+                    )}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="form-control"
+                    value={documentCharges}
+                    onChange={(e) => {
+                      setDocumentCharges(e.target.value);
+                      updatePaymentAmounts(emiPaidAmount, e.target.value);
+                    }}
+                    disabled={selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => parseFloat(c.document_charges || 0) > 0)}
+                    placeholder={selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => parseFloat(c.document_charges || 0) > 0) ? "Paid" : "e.g. 200"}
+                  />
+                </div>
+              </div>
+
               <div className="form-group">
                 <label className="form-label">{lang === 'ta' ? 'பெறப்பட்ட மொத்தத் தொகை (₹)' : 'Total Amount Received (₹)'}</label>
                 <input
@@ -916,18 +1020,8 @@ export default function CollectionPage({ customerType = 'default' }) {
                   step="0.01"
                   className="form-control"
                   value={amountReceived}
-                  onChange={(e) => {
-                    setAmountReceived(e.target.value);
-                    const amt = parseFloat(e.target.value) || 0;
-                    if (paymentMode === 'Cash') {
-                      setAmountCash(amt.toString());
-                      setAmountUpi('0');
-                    } else if (paymentMode === 'UPI') {
-                      setAmountCash('0');
-                      setAmountUpi(amt.toString());
-                    }
-                  }}
-                  required
+                  disabled
+                  style={{ backgroundColor: 'var(--bg-secondary)', fontWeight: 'bold' }}
                 />
               </div>
 
@@ -1031,6 +1125,45 @@ export default function CollectionPage({ customerType = 'default' }) {
                 />
               </div>
 
+              <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label className="form-label">{lang === 'ta' ? 'தவணைத் தொகை (₹)' : 'EMI Payment Amount (₹)'}</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="form-control"
+                    value={editEmiPaidAmount}
+                    onChange={(e) => {
+                      setEditEmiPaidAmount(e.target.value);
+                      updateEditPaymentAmounts(e.target.value, editDocumentCharges);
+                    }}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="form-label">
+                    {lang === 'ta' ? 'ஆவணக் கட்டணம் (₹)' : 'Document Charges (₹)'}
+                    {selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => c.id !== editingCollection.id && parseFloat(c.document_charges || 0) > 0) && (
+                      <span style={{ fontSize: '0.75rem', color: 'var(--success)', display: 'block' }}>
+                        ({lang === 'ta' ? 'வேறு தவணையில் செலுத்தப்பட்டது' : 'Paid in other EMI'})
+                      </span>
+                    )}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="form-control"
+                    value={editDocumentCharges}
+                    onChange={(e) => {
+                      setEditDocumentCharges(e.target.value);
+                      updateEditPaymentAmounts(editEmiPaidAmount, e.target.value);
+                    }}
+                    disabled={selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => c.id !== editingCollection.id && parseFloat(c.document_charges || 0) > 0)}
+                    placeholder="e.g. 200"
+                  />
+                </div>
+              </div>
+
               <div className="form-group">
                 <label className="form-label">பெறப்பட்ட மொத்தத் தொகை (₹)</label>
                 <input
@@ -1038,24 +1171,8 @@ export default function CollectionPage({ customerType = 'default' }) {
                   step="0.01"
                   className="form-control"
                   value={editAmountReceived}
-                  onChange={(e) => {
-                    setEditAmountReceived(e.target.value);
-                    const amt = parseFloat(e.target.value) || 0;
-                    if (editPaymentMode === 'Cash') {
-                      setEditAmountCash(amt.toString());
-                      setEditAmountUpi('0');
-                      setEditAmountExcess('0');
-                    } else if (editPaymentMode === 'UPI') {
-                      setEditAmountCash('0');
-                      setEditAmountUpi(amt.toString());
-                      setEditAmountExcess('0');
-                    } else if (editPaymentMode === 'Excess Balance') {
-                      setEditAmountCash('0');
-                      setEditAmountUpi('0');
-                      setEditAmountExcess(amt.toString());
-                    }
-                  }}
-                  required
+                  disabled
+                  style={{ backgroundColor: 'var(--bg-secondary)', fontWeight: 'bold' }}
                 />
               </div>
 
@@ -1184,19 +1301,6 @@ export default function CollectionPage({ customerType = 'default' }) {
                   value={disburseAmount}
                   onChange={(e) => setDisburseAmount(e.target.value)}
                   required
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">{t.documentCharges}</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  className="form-control"
-                  placeholder="எ.கா. 1000"
-                  value={documentCharges}
-                  onChange={(e) => setDocumentCharges(e.target.value)}
                 />
               </div>
 

@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS collections (
     amount_cash DECIMAL(15, 2) DEFAULT 0.00,
     amount_upi DECIMAL(15, 2) DEFAULT 0.00,
     amount_excess DECIMAL(15, 2) DEFAULT 0.00,
+    document_charges DECIMAL(15, 2) DEFAULT 0.00,
     payment_mode VARCHAR(50) NOT NULL DEFAULT 'Cash',
     payment_date DATE NOT NULL,
     remarks TEXT,

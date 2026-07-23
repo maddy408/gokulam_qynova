@@ -50,7 +50,6 @@ export default function LoanPage() {
   const [disburseAmount, setDisburseAmount] = useState('');
   const [disburseDate, setDisburseDate] = useState(new Date().toISOString().split('T')[0]);
   const [newEmiAmount, setNewEmiAmount] = useState('');
-  const [documentCharges, setDocumentCharges] = useState('');
   const [disburseLoading, setDisburseLoading] = useState(false);
   const [disburseError, setDisburseError] = useState('');
 
@@ -238,11 +237,9 @@ export default function LoanPage() {
     if (loan.disbursed_amount) {
       setDisburseAmount(loan.disbursed_amount.toString());
       setDisburseDate(loan.disbursed_date ? loan.disbursed_date.split(/[T ]/)[0] : new Date().toISOString().split('T')[0]);
-      setDocumentCharges((loan.document_charges || 0).toString());
     } else {
       setDisburseAmount('');
       setDisburseDate(new Date().toISOString().split('T')[0]);
-      setDocumentCharges('');
     }
     setNewEmiAmount((loan.emi_amount || '').toString());
     setShowDisburseModal(true);
@@ -274,7 +271,7 @@ export default function LoanPage() {
         disbursed_amount: amt,
         disbursed_date: disburseDate,
         new_emi_amount: newEmi,
-        document_charges: parseFloat(documentCharges) || 0
+        document_charges: 0
       });
       setSuccess(`கடன் "${editingDisburseLoan.loan_code}" தொகையளிப்பு விவரங்கள் புதுப்பிக்கப்பட்டன.`);
       setShowDisburseModal(false);
@@ -668,11 +665,6 @@ export default function LoanPage() {
                             <div>
                               <strong style={{ color: 'var(--info)' }}>₹{parseFloat(loan.disbursed_amount).toLocaleString('en-IN')}</strong>
                               <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>{formatDate(loan.disbursed_date)}</div>
-                              {parseFloat(loan.document_charges) > 0 && (
-                                <div style={{ fontSize: '0.725rem', color: 'var(--danger)', fontWeight: 600 }}>
-                                  {t.documentCharges}: ₹{parseFloat(loan.document_charges).toLocaleString('en-IN')}
-                                </div>
-                              )}
                             </div>
                           ) : (
                             <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t.outstandingBalance}</span>
@@ -842,19 +834,6 @@ export default function LoanPage() {
                   value={disburseAmount}
                   onChange={(e) => setDisburseAmount(e.target.value)}
                   required
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">{t.documentCharges}</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  className="form-control"
-                  placeholder="e.g. 1000"
-                  value={documentCharges}
-                  onChange={(e) => setDocumentCharges(e.target.value)}
                 />
               </div>
 

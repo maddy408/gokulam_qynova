@@ -80,7 +80,8 @@ function handleGetCollectedReport() {
                 SELECT 
                   COALESCE(SUM(c.amount_received), 0) as totalCollected,
                   COALESCE(SUM(c.amount_cash), 0) as totalCash,
-                  COALESCE(SUM(c.amount_upi), 0) as totalUpi
+                  COALESCE(SUM(c.amount_upi), 0) as totalUpi,
+                  COALESCE(SUM(c.document_charges), 0) as totalDocumentCharges
                 FROM collections c
                 JOIN loans l ON c.loan_id = l.id
                 JOIN customers cust ON l.customer_id = cust.id
@@ -94,11 +95,13 @@ function handleGetCollectedReport() {
             $summary['totalCollected'] = (float)$summary['totalCollected'];
             $summary['totalCash'] = (float)$summary['totalCash'];
             $summary['totalUpi'] = (float)$summary['totalUpi'];
+            $summary['totalDocumentCharges'] = (float)($summary['totalDocumentCharges'] ?? 0.00);
 
             foreach ($rows as &$row) {
                 $row['amount_received'] = (float)$row['amount_received'];
                 $row['amount_cash'] = (float)$row['amount_cash'];
                 $row['amount_upi'] = (float)$row['amount_upi'];
+                $row['document_charges'] = (float)($row['document_charges'] ?? 0.00);
             }
 
             echo json_encode([
@@ -126,6 +129,7 @@ function handleGetCollectedReport() {
             $row['amount_received'] = (float)$row['amount_received'];
             $row['amount_cash'] = (float)$row['amount_cash'];
             $row['amount_upi'] = (float)$row['amount_upi'];
+            $row['document_charges'] = (float)($row['document_charges'] ?? 0.00);
         }
         echo json_encode($rows);
     } catch (PDOException $e) {
