@@ -26,7 +26,11 @@ router.post('/login', async (req, res) => {
     }
 
     // Check if user is already logged in on another active session
-    if (user.last_token) {
+    const isDev = process.env.NODE_ENV === 'development';
+    if (isDev) {
+      // In development, clear the dev session by setting last_token to NULL, bypassing the block
+      await db.query('UPDATE users SET last_token = NULL WHERE id = ?', [user.id]);
+    } else if (user.last_token) {
       try {
         jwt.verify(user.last_token, process.env.JWT_SECRET || 'gokulam_finance_jwt_secret_key_1010');
         // If verify succeeds, it means there is an active session on another device! Block login!

@@ -4,7 +4,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { PlusCircle, Users, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2 } from 'lucide-react';
 
 export default function CustomerPage() {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   // Form fields
   const [name, setName] = useState('');
   const [mobile, setMobile] = useState('');
@@ -56,7 +56,7 @@ export default function CustomerPage() {
     setLoading(true);
 
     if (!name.trim() || !mobile.trim()) {
-      setError('பெயர் மற்றும் கைபேசி எண் கட்டாயமாகும்');
+      setError(t.customerRequiredFields);
       setLoading(false);
       return;
     }
@@ -73,11 +73,11 @@ export default function CustomerPage() {
 
       if (editingCustomer) {
         await api.updateCustomer(editingCustomer.id, payload);
-        setSuccess(`வாடிக்கையாளர் விவரங்கள் வெற்றிப்படியாக புதுப்பிக்கப்பட்டன!`);
+        setSuccess(t.customerUpdateSuccess);
         setEditingCustomer(null);
       } else {
         const result = await api.createCustomer(payload);
-        setSuccess(`வாடிக்கையாளர் பதிவு செய்யப்பட்டது! உருவாகிய குறியீடு: ${result.customer.customer_code}`);
+        setSuccess(`${t.customerRegisterSuccess}${result.customer.customer_code}`);
       }
       
       // Reset form
@@ -93,7 +93,7 @@ export default function CustomerPage() {
       setCurrentPage(1);
       fetchCustomers();
     } catch (err) {
-      setError(err.message || 'வாடிக்கையாளர் பதிவில் பிழை ஏற்பட்டது.');
+      setError(err.message || t.customerRegisterError);
     } finally {
       setLoading(false);
     }
@@ -132,7 +132,7 @@ export default function CustomerPage() {
     setListLoading(true);
     try {
       await api.deleteCustomer(deletingCustomer.id, cascade);
-      setSuccess(`வாடிக்கையாளர் "${deletingCustomer.name}" வெற்றிகரமாக நீக்கப்பட்டார்.`);
+      setSuccess(t.customerDeletedSuccess);
       setShowDeleteModal(false);
       setDeletingCustomer(null);
       
@@ -143,7 +143,7 @@ export default function CustomerPage() {
       setCurrentPage(1);
       fetchCustomers();
     } catch (err) {
-      setError(err.message || 'வாடிக்கையாளரை நீக்குவதில் பிழை ஏற்பட்டது.');
+      setError(err.message || t.customerDeleteError);
     } finally {
       setListLoading(false);
     }
@@ -277,7 +277,7 @@ export default function CustomerPage() {
               {paginatedCustomers.length === 0 ? (
                 <tr>
                   <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                    வாடிக்கையாளர் பதிவுகள் ஏதும் இல்லை.
+                    {t.noCustomerRecords}
                   </td>
                 </tr>
               ) : (
@@ -288,7 +288,7 @@ export default function CustomerPage() {
                       <strong>{cust.name}</strong>
                       {(cust.referer_name || cust.referer_mobile) && (
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                          அறிமுகம்: {cust.referer_name || '-'}{cust.referer_mobile ? ` (${cust.referer_mobile})` : ''}
+                          {t.introducerName}: {cust.referer_name || '-'}{cust.referer_mobile ? ` (${cust.referer_mobile})` : ''}
                         </div>
                       )}
                     </td>
@@ -322,7 +322,7 @@ export default function CustomerPage() {
         {totalItems > pageSize && (
           <div className="pagination-container no-print">
             <div className="pagination-info">
-              {t.showing} {startIndex + 1} முதல் {endIndex} வரை (மொத்தம் {totalItems} {t.entries})
+              {t.showingRange.replace('{start}', startIndex + 1).replace('{end}', endIndex).replace('{total}', totalItems)}
             </div>
             <div className="pagination-buttons">
               <button
@@ -363,10 +363,14 @@ export default function CustomerPage() {
             </div>
             <div className="modal-body" style={{ padding: '1.25rem' }}>
               <p>
-                வாடிக்கையாளர் <strong>{deletingCustomer.name} ({deletingCustomer.customer_code})</strong> அவர்களை நிச்சயமாக நீக்க விரும்புகிறீர்களா?
+                {lang === 'ta' ? (
+                  <>வாடிக்கையாளர் <strong>{deletingCustomer.name} ({deletingCustomer.customer_code})</strong> {t.confirmDeleteText}</>
+                ) : (
+                  <>{t.confirmDeleteText} <strong>{deletingCustomer.name} ({deletingCustomer.customer_code})</strong>?</>
+                )}
               </p>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-                நீக்குதல் வகையைத் தேர்ந்தெடுக்கவும்.
+                {t.confirmDeleteType}
               </p>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1.5rem' }}>
@@ -377,7 +381,7 @@ export default function CustomerPage() {
                   onClick={() => handleDeleteSubmit(false)}
                 >
                   <div style={{ fontWeight: 600 }}>{t.deleteOnlyCustomer}</div>
-                  <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>தொடர்புடைய கடன்கள் மற்றும் தவணை விவரங்கள் கணினியில் இருக்கும்.</div>
+                  <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>{t.deleteOnlyCustomerText}</div>
                 </button>
 
                 <button 
@@ -387,7 +391,7 @@ export default function CustomerPage() {
                   onClick={() => handleDeleteSubmit(true)}
                 >
                   <div style={{ fontWeight: 600 }}>{t.deleteWithLoans}</div>
-                  <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>அனைத்து ஒப்பந்தங்கள், தவணைகள் மற்றும் வசூல் வரலாற்றை முழுமையாக நீக்கும்.</div>
+                  <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>{t.deleteWithLoansText}</div>
                 </button>
 
                 <button 

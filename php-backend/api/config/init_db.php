@@ -198,6 +198,13 @@ function initDatabase() {
 
         ensureIndex($pdo, 'collections', 'idx_coll_deleted', 'is_deleted');
 
+        // Clear active sessions in development environment on startup
+        $isDev = isset($_ENV['NODE_ENV']) && $_ENV['NODE_ENV'] === 'development';
+        if ($isDev) {
+            logProgress("Development environment: clearing all user sessions on startup...");
+            $pdo->exec("UPDATE users SET last_token = NULL");
+        }
+
         logProgress("Database tables verified/created successfully.");
     } catch (Exception $e) {
         logProgress("Critical database initialization error: " . $e->getMessage());

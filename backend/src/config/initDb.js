@@ -120,6 +120,12 @@ const initDatabase = async () => {
     // Run seed data
     await seedDatabase();
 
+    // Clear active sessions in development environment on startup
+    if (process.env.NODE_ENV === 'development') {
+      console.log('Development environment: clearing all user sessions on startup...');
+      await db.query('UPDATE users SET last_token = NULL');
+    }
+
   } catch (err) {
     console.error('Critical database initialization error:', err.message);
   }
