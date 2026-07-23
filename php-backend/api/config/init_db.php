@@ -138,27 +138,41 @@ function initDatabase() {
 
         if ($userCount == 0) {
             logProgress("Creating default users...");
-            $adminHash = password_hash('gokul@2026', PASSWORD_BCRYPT);
-            $memberHash = password_hash('gokulmember@2026', PASSWORD_BCRYPT);
+            $isDevDb = (isset($_ENV['DB_NAME']) && strpos($_ENV['DB_NAME'], 'dev') !== false);
+            
+            $adminUser = $isDevDb ? 'admin' : 'gokulfin';
+            $adminPass = $isDevDb ? 'admin@2026' : 'gokul@2026';
+            $adminName = $isDevDb ? 'Dev Admin' : 'Gokul Admin';
+            
+            $memberPrefix = $isDevDb ? 'member' : 'gokulmember';
+            $memberPass = $isDevDb ? 'member@2026' : 'gokulmember@2026';
+            $memberNamePrefix = $isDevDb ? 'Dev Member' : 'Gokul Member';
+            
+            $adminHash = password_hash($adminPass, PASSWORD_BCRYPT);
+            $memberHash = password_hash($memberPass, PASSWORD_BCRYPT);
 
             $stmt = $pdo->prepare("INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)");
             
-            $stmt->execute(['gokulfin', $adminHash, 'Gokul Admin', 'admin']);
+            $stmt->execute([$adminUser, $adminHash, $adminName, 'admin']);
             $adminUserId = $pdo->lastInsertId();
 
-            $stmt->execute(['gokulmember1', $memberHash, 'Gokul Member 1', 'member']);
+            $stmt->execute(["{$memberPrefix}1", $memberHash, "{$memberNamePrefix} 1", 'member']);
             $employeeUserId = $pdo->lastInsertId();
 
-            // Seed 3 more member accounts (gokulmember2 to gokulmember4)
+            // Seed 3 more member accounts (gokulmember2 to gokulmember4, or member2 to member4)
             for ($i = 2; $i <= 4; $i++) {
-                $stmt->execute(["gokulmember{$i}", $memberHash, "Gokul Member {$i}", 'member']);
+                $stmt->execute(["{$memberPrefix}{$i}", $memberHash, "{$memberNamePrefix} {$i}", 'member']);
             }
             logProgress("Users created successfully.");
         } else {
+            $isDevDb = (isset($_ENV['DB_NAME']) && strpos($_ENV['DB_NAME'], 'dev') !== false);
+            $adminUser = $isDevDb ? 'admin' : 'gokulfin';
+            $member1User = $isDevDb ? 'member1' : 'gokulmember1';
+
             $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ?");
-            $stmt->execute(['gokulfin']);
+            $stmt->execute([$adminUser]);
             $adminUserId = $stmt->fetchColumn();
-            $stmt->execute(['gokulmember1']);
+            $stmt->execute([$member1User]);
             $employeeUserId = $stmt->fetchColumn();
             
             if (!$adminUserId) {

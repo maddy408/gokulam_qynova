@@ -10,36 +10,45 @@ const seedDatabase = async () => {
     let adminUserId = null;
     let employeeUserId = null;
 
+    const isDevDb = (process.env.DB_NAME && process.env.DB_NAME.includes('dev'));
+    const adminUser = isDevDb ? 'admin' : 'gokulfin';
+    const adminPass = isDevDb ? 'admin@2026' : 'gokul@2026';
+    const adminName = isDevDb ? 'Dev Admin' : 'Gokul Admin';
+    
+    const memberPrefix = isDevDb ? 'member' : 'gokulmember';
+    const memberPass = isDevDb ? 'member@2026' : 'gokulmember@2026';
+    const memberNamePrefix = isDevDb ? 'Dev Member' : 'Gokul Member';
+
     if (existingUsers.length === 0) {
       console.log('Creating default users...');
-      const adminPasswordHash = await bcrypt.hash('gokul@2026', 10);
-      const employeePasswordHash = await bcrypt.hash('gokulmember@2026', 10);
+      const adminPasswordHash = await bcrypt.hash(adminPass, 10);
+      const employeePasswordHash = await bcrypt.hash(memberPass, 10);
 
       const [adminResult] = await db.query(
         'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
-        ['gokulfin', adminPasswordHash, 'Gokul Admin', 'admin']
+        [adminUser, adminPasswordHash, adminName, 'admin']
       );
       adminUserId = adminResult.insertId;
 
       const [empResult] = await db.query(
         'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
-        ['gokulmember1', employeePasswordHash, 'Gokul Member 1', 'member']
+        [`${memberPrefix}1`, employeePasswordHash, `${memberNamePrefix} 1`, 'member']
       );
       employeeUserId = empResult.insertId;
 
-      // Seed 3 more employee accounts (gokulmember2 to gokulmember4)
+      // Seed 3 more employee accounts (gokulmember2 to gokulmember4, or member2 to member4)
       for (let i = 2; i <= 4; i++) {
         await db.query(
           'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
-          [`gokulmember${i}`, employeePasswordHash, `Gokul Member ${i}`, 'member']
+          [`${memberPrefix}${i}`, employeePasswordHash, `${memberNamePrefix} ${i}`, 'member']
         );
       }
       console.log('Users created successfully.');
     } else {
       // Find existing user IDs
-      const [admins] = await db.query('SELECT id FROM users WHERE username = ?', ['gokulfin']);
+      const [admins] = await db.query('SELECT id FROM users WHERE username = ?', [adminUser]);
       adminUserId = admins.length > 0 ? admins[0].id : null;
-      const [employees] = await db.query('SELECT id FROM users WHERE username = ?', ['gokulmember1']);
+      const [employees] = await db.query('SELECT id FROM users WHERE username = ?', [`${memberPrefix}1`]);
       employeeUserId = employees.length > 0 ? employees[0].id : null;
       if (!adminUserId) adminUserId = existingUsers[0].id;
       if (!employeeUserId) employeeUserId = existingUsers[0].id;
