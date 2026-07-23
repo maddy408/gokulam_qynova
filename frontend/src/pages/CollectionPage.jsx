@@ -448,37 +448,9 @@ export default function CollectionPage({ customerType = 'default' }) {
         document_charges: 0
       });
 
-      // Update selected loan local state
-      const updatedSchedules = selectedLoan.schedules.map(s => {
-        if (s.status !== 'paid') {
-          const paid = parseFloat(s.amount_paid || 0);
-          const newDue = newEmi;
-          let status = 'pending';
-          if (paid >= newDue - 0.01) {
-            status = 'paid';
-          } else if (paid > 0) {
-            status = 'partially_paid';
-          }
-          return {
-            ...s,
-            amount_due: newDue,
-            status
-          };
-        }
-        return s;
-      });
-
-      const currentUser = api.getCurrentUser();
-      const memberName = currentUser ? currentUser.name : 'Member';
-
-      setSelectedLoan({
-        ...selectedLoan,
-        disbursed_amount: amt,
-        disbursed_date: disburseDate,
-        emi_amount: newEmi,
-        disburser_name: memberName,
-        schedules: updatedSchedules
-      });
+      // Reload full loan details to refresh schedules and collections instantly from DB
+      const fullLoan = await api.getLoanById(selectedLoan.id);
+      setSelectedLoan(fullLoan);
 
       setShowDisburseModal(false);
       setSuccessMsg(lang === 'ta' 
