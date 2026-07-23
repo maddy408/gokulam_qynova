@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS loans (
     status ENUM('active', 'completed', 'foreclosed') DEFAULT 'active',
     disbursed_amount DECIMAL(15, 2) DEFAULT NULL,
     disbursed_date DATE DEFAULT NULL,
+    document_charges DECIMAL(15, 2) DEFAULT 0.00,
     excess_balance DECIMAL(15, 2) DEFAULT 0.00,
     created_by INT NULL,
     updated_by INT NULL,

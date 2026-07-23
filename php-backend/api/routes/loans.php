@@ -150,6 +150,7 @@ function handleGetLoans() {
             $loan['loan_amount'] = (float)$loan['loan_amount'];
             $loan['emi_amount'] = (float)$loan['emi_amount'];
             $loan['excess_balance'] = (float)($loan['excess_balance'] ?? 0.00);
+            $loan['document_charges'] = (float)($loan['document_charges'] ?? 0.00);
             if ($loan['disbursed_amount'] !== null) {
                 $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
             }
@@ -211,6 +212,7 @@ function handleSearchLoans() {
             $loan['loan_amount'] = (float)$loan['loan_amount'];
             $loan['emi_amount'] = (float)$loan['emi_amount'];
             $loan['excess_balance'] = (float)($loan['excess_balance'] ?? 0.00);
+            $loan['document_charges'] = (float)($loan['document_charges'] ?? 0.00);
             if ($loan['disbursed_amount'] !== null) {
                 $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
             }
@@ -257,6 +259,7 @@ function handleGetLoanById($id) {
         $loan['loan_amount'] = (float)$loan['loan_amount'];
         $loan['emi_amount'] = (float)$loan['emi_amount'];
         $loan['excess_balance'] = (float)($loan['excess_balance'] ?? 0.00);
+        $loan['document_charges'] = (float)($loan['document_charges'] ?? 0.00);
         if ($loan['disbursed_amount'] !== null) {
             $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
         }
@@ -509,6 +512,7 @@ function handleDisburseLoan($id) {
     $disbursed_amount = isset($body['disbursed_amount']) ? (float)$body['disbursed_amount'] : null;
     $disbursed_date = isset($body['disbursed_date']) ? trim($body['disbursed_date']) : '';
     $new_emi_amount = isset($body['new_emi_amount']) ? (float)$body['new_emi_amount'] : null;
+    $document_charges = isset($body['document_charges']) ? (float)$body['document_charges'] : 0.00;
 
     if ($disbursed_amount === null || empty($disbursed_date) || $new_emi_amount === null) {
         http_response_code(400);
@@ -547,10 +551,10 @@ function handleDisburseLoan($id) {
         // Update Loan
         $stmt = $pdo->prepare("
             UPDATE loans 
-            SET disbursed_amount = ?, disbursed_date = ?, emi_amount = ?, status = 'active', updated_by = ? 
+            SET disbursed_amount = ?, disbursed_date = ?, emi_amount = ?, document_charges = ?, status = 'active', updated_by = ? 
             WHERE id = ?
         ");
-        $stmt->execute([$disbursed_amount, $disbursed_date, $new_emi_amount, $payload['userId'], $id]);
+        $stmt->execute([$disbursed_amount, $disbursed_date, $new_emi_amount, $document_charges, $payload['userId'], $id]);
 
         // Update remaining unpaid schedules
         $stmt = $pdo->prepare("

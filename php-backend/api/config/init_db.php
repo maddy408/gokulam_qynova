@@ -68,6 +68,14 @@ function initDatabase() {
             $pdo->exec("ALTER TABLE loans ADD COLUMN disbursed_amount DECIMAL(15, 2) NULL, ADD COLUMN disbursed_date DATE NULL");
         }
 
+        // Dynamically alter loans table to add document_charges if it doesn't exist
+        try {
+            $pdo->query("SELECT document_charges FROM loans LIMIT 1");
+        } catch (PDOException $e) {
+            logProgress("Adding document_charges column to loans table...");
+            $pdo->exec("ALTER TABLE loans ADD COLUMN document_charges DECIMAL(15, 2) DEFAULT 0.00");
+        }
+
         // Dynamically alter customers table to add customer_type if it doesn't exist
         try {
             $pdo->query("SELECT customer_type FROM customers LIMIT 1");

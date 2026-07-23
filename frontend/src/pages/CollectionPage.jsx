@@ -31,6 +31,7 @@ export default function CollectionPage({ customerType = 'default' }) {
   const [disburseAmount, setDisburseAmount] = useState('');
   const [disburseDate, setDisburseDate] = useState(new Date().toISOString().split('T')[0]);
   const [newEmiAmount, setNewEmiAmount] = useState('');
+  const [documentCharges, setDocumentCharges] = useState('');
   const [disburseLoading, setDisburseLoading] = useState(false);
   const [disburseError, setDisburseError] = useState('');
   const [paidDuesCount, setPaidDuesCount] = useState(0);
@@ -341,9 +342,11 @@ export default function CollectionPage({ customerType = 'default' }) {
     if (selectedLoan.disbursed_amount) {
       setDisburseAmount(selectedLoan.disbursed_amount.toString());
       setDisburseDate(selectedLoan.disbursed_date ? selectedLoan.disbursed_date.split(/[T ]/)[0] : new Date().toISOString().split('T')[0]);
+      setDocumentCharges((selectedLoan.document_charges || 0).toString());
     } else {
       setDisburseAmount('');
       setDisburseDate(new Date().toISOString().split('T')[0]);
+      setDocumentCharges('');
     }
 
     // Calculate paid dues count and total paid amount
@@ -382,7 +385,8 @@ export default function CollectionPage({ customerType = 'default' }) {
       await api.disburseLoan(selectedLoan.id, {
         disbursed_amount: amt,
         disbursed_date: disburseDate,
-        new_emi_amount: newEmi
+        new_emi_amount: newEmi,
+        document_charges: parseFloat(documentCharges) || 0
       });
 
       // Update selected loan local state
@@ -413,6 +417,7 @@ export default function CollectionPage({ customerType = 'default' }) {
         disbursed_amount: amt,
         disbursed_date: disburseDate,
         emi_amount: newEmi,
+        document_charges: parseFloat(documentCharges) || 0,
         disburser_name: memberName,
         schedules: updatedSchedules
       });
@@ -705,10 +710,18 @@ export default function CollectionPage({ customerType = 'default' }) {
                     ₹{parseFloat(selectedLoan.disbursed_amount).toLocaleString('en-IN')}
                   </div>
                 </div>
-                <div className="customer-detail-row">
+                 <div className="customer-detail-row">
                   <div className="detail-label">{t.disbursedDateText}</div>
                   <div className="detail-value">{formatDate(selectedLoan.disbursed_date)}</div>
                 </div>
+                {parseFloat(selectedLoan.document_charges) > 0 && (
+                  <div className="customer-detail-row">
+                    <div className="detail-label">{t.documentCharges}</div>
+                    <div className="detail-value" style={{ fontWeight: 700, color: 'var(--danger)' }}>
+                      ₹{parseFloat(selectedLoan.document_charges).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                )}
                 {selectedLoan.disburser_name && (
                   <div className="customer-detail-row">
                     <div className="detail-label">{t.disbursedBy}</div>
@@ -1171,6 +1184,19 @@ export default function CollectionPage({ customerType = 'default' }) {
                   value={disburseAmount}
                   onChange={(e) => setDisburseAmount(e.target.value)}
                   required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">{t.documentCharges}</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  className="form-control"
+                  placeholder="எ.கா. 1000"
+                  value={documentCharges}
+                  onChange={(e) => setDocumentCharges(e.target.value)}
                 />
               </div>
 
