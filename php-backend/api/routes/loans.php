@@ -446,12 +446,12 @@ function handleUpdateLoan($id) {
         // Check if any EMI payment has already been collected
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM emi_schedules WHERE loan_id = ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0");
         $stmt->execute([$id]);
-        $paidCount = (int)$stmt->fetchColumn();
+        $k = (int)$stmt->fetchColumn();
 
-        if ($paidCount > 0) {
+        if ($no_of_count < $k) {
             $pdo->rollBack();
             http_response_code(400);
-            echo json_encode(["error" => "Cannot edit loan parameters after first EMI repayment has been made."]);
+            echo json_encode(["error" => "Tenure count cannot be less than the number of already paid installments ({$k})"]);
             return;
         }
 
@@ -465,8 +465,8 @@ function handleUpdateLoan($id) {
         ");
         $stmt->execute([$customer_id, $finalLoanCode, $loan_amount, $emi_amount, $loan_type, $no_of_count, $start_date, $payload['userId'], $id]);
 
-        // Soft delete old schedules
-        $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ?");
+        // Soft delete old unpaid schedules
+        $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ? AND status != 'paid' AND amount_paid = 0 AND is_deleted = 0");
         $stmt->execute([$id]);
 
         // Get settings
@@ -485,7 +485,7 @@ function handleUpdateLoan($id) {
             INSERT INTO emi_schedules (loan_id, installment_number, due_date, amount_due, created_by) 
             VALUES (?, ?, ?, ?, ?)
         ");
-        for ($i = 0; $i < count($dueDates); $i++) {
+        for ($i = $k; $i < count($dueDates); $i++) {
             $schedStmt->execute([$id, $i + 1, $dueDates[$i], $emi_amount, $payload['userId']]);
         }
 
@@ -543,13 +543,13 @@ function handleDisburseLoan($id) {
         ");
         $stmt->execute([$disbursed_amount, $disbursed_date, $new_emi_amount, $document_charges, $payload['userId'], $id]);
 
-        // Update remaining unpaid schedules
+        // Update remaining unpaid schedules starting from disburse date
         $stmt = $pdo->prepare("
             UPDATE emi_schedules 
             SET amount_due = ? 
-            WHERE loan_id = ? AND status != 'paid' AND is_deleted = 0
+            WHERE loan_id = ? AND due_date >= ? AND status != 'paid' AND is_deleted = 0
         ");
-        $stmt->execute([$new_emi_amount, $id]);
+        $stmt->execute([$new_emi_amount, $id, $disbursed_date]);
 
         // Audit Log
         $stmt = $pdo->prepare("SELECT name FROM customers WHERE id = ?");
