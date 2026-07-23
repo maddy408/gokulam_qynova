@@ -146,12 +146,12 @@ function initDatabase() {
             $stmt->execute(['gokulfin', $adminHash, 'Gokul Admin', 'admin']);
             $adminUserId = $pdo->lastInsertId();
 
-            $stmt->execute(['gokulmember1', $memberHash, 'Gokul Member 1', 'employee']);
+            $stmt->execute(['gokulmember1', $memberHash, 'Gokul Member 1', 'member']);
             $employeeUserId = $pdo->lastInsertId();
 
             // Seed 3 more member accounts (gokulmember2 to gokulmember4)
             for ($i = 2; $i <= 4; $i++) {
-                $stmt->execute(["gokulmember{$i}", $memberHash, "Gokul Member {$i}", 'employee']);
+                $stmt->execute(["gokulmember{$i}", $memberHash, "Gokul Member {$i}", 'member']);
             }
             logProgress("Users created successfully.");
         } else {

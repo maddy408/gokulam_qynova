@@ -23,7 +23,7 @@ const seedDatabase = async () => {
 
       const [empResult] = await db.query(
         'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
-        ['gokulmember1', employeePasswordHash, 'Gokul Member 1', 'employee']
+        ['gokulmember1', employeePasswordHash, 'Gokul Member 1', 'member']
       );
       employeeUserId = empResult.insertId;
 
@@ -31,7 +31,7 @@ const seedDatabase = async () => {
       for (let i = 2; i <= 4; i++) {
         await db.query(
           'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
-          [`gokulmember${i}`, employeePasswordHash, `Gokul Member ${i}`, 'employee']
+          [`gokulmember${i}`, employeePasswordHash, `Gokul Member ${i}`, 'member']
         );
       }
       console.log('Users created successfully.');
