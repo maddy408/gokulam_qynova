@@ -443,14 +443,6 @@ function handleUpdateLoan($id) {
             return;
         }
 
-        // Block edit if loan is already disbursed
-        if ($existing['disbursed_amount'] !== null && (float)$existing['disbursed_amount'] > 0) {
-            $pdo->rollBack();
-            http_response_code(400);
-            echo json_encode(["error" => "Cannot edit loan parameters after it has been disbursed."]);
-            return;
-        }
-
         // Check if any EMI payment has already been collected
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM emi_schedules WHERE loan_id = ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0");
         $stmt->execute([$id]);
@@ -465,13 +457,19 @@ function handleUpdateLoan($id) {
 
         $finalLoanCode = !empty($loan_code) ? $loan_code : $existing['loan_code'];
 
+        $db_emi_amount = $emi_amount;
+        $isDisbursed = ($existing['disbursed_amount'] !== null && (float)$existing['disbursed_amount'] > 0);
+        if ($isDisbursed) {
+            $db_emi_amount = (float)$existing['emi_amount'];
+        }
+
         // Update Loan Record
         $stmt = $pdo->prepare("
             UPDATE loans 
             SET customer_id = ?, loan_code = ?, loan_amount = ?, emi_amount = ?, loan_type = ?, no_of_count = ?, start_date = ?, updated_by = ?
             WHERE id = ?
         ");
-        $stmt->execute([$customer_id, $finalLoanCode, $loan_amount, $emi_amount, $loan_type, $no_of_count, $start_date, $payload['userId'], $id]);
+        $stmt->execute([$customer_id, $finalLoanCode, $loan_amount, $db_emi_amount, $loan_type, $no_of_count, $start_date, $payload['userId'], $id]);
 
         // Soft delete old unpaid schedules
         $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ? AND status != 'paid' AND amount_paid = 0 AND is_deleted = 0");
@@ -494,7 +492,12 @@ function handleUpdateLoan($id) {
             VALUES (?, ?, ?, ?, ?)
         ");
         for ($i = $k; $i < count($dueDates); $i++) {
-            $schedStmt->execute([$id, $i + 1, $dueDates[$i], $emi_amount, $payload['userId']]);
+            $due_date = $dueDates[$i];
+            $sched_emi = $emi_amount;
+            if ($isDisbursed && $existing['disbursed_date'] && substr($due_date, 0, 10) >= substr($existing['disbursed_date'], 0, 10)) {
+                $sched_emi = $db_emi_amount;
+            }
+            $schedStmt->execute([$id, $i + 1, $due_date, $sched_emi, $payload['userId']]);
         }
 
         // Audit log
@@ -540,14 +543,6 @@ function handleDisburseLoan($id) {
             $pdo->rollBack();
             http_response_code(404);
             echo json_encode(["error" => "Loan not found"]);
-            return;
-        }
-
-        // Block editing disbursement if already disbursed
-        if ($loan['disbursed_amount'] !== null && (float)$loan['disbursed_amount'] > 0) {
-            $pdo->rollBack();
-            http_response_code(400);
-            echo json_encode(["error" => "Cannot edit disbursement details after the loan has been disbursed."]);
             return;
         }
 
