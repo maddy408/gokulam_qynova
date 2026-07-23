@@ -546,7 +546,16 @@ export const en = {
   disbursedDateText: 'Disbursed Date'
 };
 
-if (import.meta.env.DEV) {
+const isDevEnv = 
+  import.meta.env.DEV || 
+  (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.includes('devapi')) ||
+  (typeof window !== 'undefined' && (
+    window.location.hostname.includes('dev.gokulfinance.qynova.in') || 
+    window.location.hostname.includes('localhost') || 
+    window.location.hostname.includes('127.0.0.1')
+  ));
+
+if (isDevEnv) {
   ta.brandName = 'qynova finance';
   en.brandName = 'qynova finance';
   ta.member = 'qynova';
