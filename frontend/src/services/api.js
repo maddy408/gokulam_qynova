@@ -74,6 +74,15 @@ export const api = {
     return handleResponse(res);
   },
 
+  changePassword: async (oldPassword, newPassword) => {
+    const res = await fetch(`${API_URL}/auth/change-password`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ oldPassword, newPassword })
+    });
+    return handleResponse(res);
+  },
+
   // Settings
   getSettings: async () => {
     const res = await fetch(`${API_URL}/app-settings`, {

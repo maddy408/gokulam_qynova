@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Settings, CheckCircle2, AlertCircle, Globe } from 'lucide-react';
+import { Settings, CheckCircle2, AlertCircle, Globe, Key } from 'lucide-react';
 
 export default function SettingsPage() {
   const { lang, setLang, t } = useLanguage();
@@ -15,6 +15,14 @@ export default function SettingsPage() {
   const [saveLoading, setSaveLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  // Change Password State
+  const [oldPassword, setOldPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwSuccess, setPwSuccess] = useState('');
+  const [pwError, setPwError] = useState('');
+  const [pwLoading, setPwLoading] = useState(false);
 
   // Fetch active settings on mount
   useEffect(() => {
@@ -56,6 +64,30 @@ export default function SettingsPage() {
       setError(err.message || 'Error updating settings.');
     } finally {
       setSaveLoading(false);
+    }
+  };
+
+  const handlePasswordSubmit = async (e) => {
+    e.preventDefault();
+    setPwError('');
+    setPwSuccess('');
+
+    if (newPassword !== confirmPassword) {
+      setPwError(t.passwordMismatch);
+      return;
+    }
+
+    setPwLoading(true);
+    try {
+      await api.changePassword(oldPassword, newPassword);
+      setPwSuccess(t.passwordChangedSuccess);
+      setOldPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      setPwError(err.message || 'Error updating password.');
+    } finally {
+      setPwLoading(false);
     }
   };
 
@@ -194,6 +226,58 @@ export default function SettingsPage() {
             disabled={saveLoading}
           >
             {saveLoading ? t.loading : t.saveSettings}
+          </button>
+        </form>
+      </div>
+
+      {/* Change Password Card */}
+      <div className="card" style={{ margin: 0 }}>
+        <h3 className="card-title">
+          <Key size={20} className="brand-icon" /> {t.changePasswordTitle}
+        </h3>
+
+        {pwSuccess && <div className="alert alert-success"><CheckCircle2 size={18} /> {pwSuccess}</div>}
+        {pwError && <div className="alert alert-danger"><AlertCircle size={18} /> {pwError}</div>}
+
+        <form onSubmit={handlePasswordSubmit}>
+          <div className="form-group">
+            <label className="form-label">{t.oldPassword}</label>
+            <input
+              type="password"
+              className="form-control"
+              value={oldPassword}
+              onChange={(e) => setOldPassword(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">{t.newPassword}</label>
+            <input
+              type="password"
+              className="form-control"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">{t.confirmNewPassword}</label>
+            <input
+              type="password"
+              className="form-control"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            style={{ width: '100%', marginTop: '1.75rem', height: '44px' }}
+            disabled={pwLoading}
+          >
+            {pwLoading ? t.loading : t.updatePasswordBtn}
           </button>
         </form>
       </div>

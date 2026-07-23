@@ -221,6 +221,13 @@ export const ta = {
 
   // Settings Module
   settingsTitle: 'கடன் அட்டவணை அமைப்புகள்',
+  changePasswordTitle: 'கடவுச்சொல்லை மாற்று',
+  oldPassword: 'தற்போதைய கடவுச்சொல்',
+  newPassword: 'புதிய கடவுச்சொல்',
+  confirmNewPassword: 'புதிய கடவுச்சொல்லை உறுதிப்படுத்துக',
+  passwordMismatch: 'புதிய கடவுச்சொற்கள் பொருந்தவில்லை',
+  passwordChangedSuccess: 'கடவுச்சொல் வெற்றிகரமாக மாற்றப்பட்டது',
+  updatePasswordBtn: 'கடவுச்சொல்லைப் புதுப்பி',
   weeklyChitSettings: 'வாராந்திர சீட்டு அமைப்புகள்',
   weeklyCollectionDay: 'வாராந்திர வசூல் நாள்',
   monthlyChitSettings: 'மாதாந்திர சீட்டு அமைப்புகள்',
@@ -494,6 +501,13 @@ export const en = {
 
   // Settings Module
   settingsTitle: 'Loan Scheduling Settings',
+  changePasswordTitle: 'Change Password',
+  oldPassword: 'Current Password',
+  newPassword: 'New Password',
+  confirmNewPassword: 'Confirm New Password',
+  passwordMismatch: 'New passwords do not match',
+  passwordChangedSuccess: 'Password changed successfully',
+  updatePasswordBtn: 'Update Password',
   weeklyChitSettings: 'Weekly Chit Settings',
   weeklyCollectionDay: 'Weekly Collection Day',
   monthlyChitSettings: 'Monthly Chit Settings',

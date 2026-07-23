@@ -138,27 +138,27 @@ function initDatabase() {
 
         if ($userCount == 0) {
             logProgress("Creating default users...");
-            $adminHash = password_hash('admin123', PASSWORD_BCRYPT);
-            $memberHash = password_hash('member123', PASSWORD_BCRYPT);
+            $adminHash = password_hash('gokul@2026', PASSWORD_BCRYPT);
+            $memberHash = password_hash('gokulmember@2026', PASSWORD_BCRYPT);
 
             $stmt = $pdo->prepare("INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)");
             
-            $stmt->execute(['admin', $adminHash, 'Gokul Admin', 'admin']);
+            $stmt->execute(['gokulfin', $adminHash, 'Gokul Admin', 'admin']);
             $adminUserId = $pdo->lastInsertId();
 
-            $stmt->execute(['member', $memberHash, 'Gokul Member', 'employee']);
+            $stmt->execute(['gokulmember1', $memberHash, 'Gokul Member 1', 'employee']);
             $employeeUserId = $pdo->lastInsertId();
 
-            // Seed 5 member accounts (member1 to member5)
-            for ($i = 1; $i <= 5; $i++) {
-                $stmt->execute(["member{$i}", $memberHash, "Gokul Member {$i}", 'employee']);
+            // Seed 3 more member accounts (gokulmember2 to gokulmember4)
+            for ($i = 2; $i <= 4; $i++) {
+                $stmt->execute(["gokulmember{$i}", $memberHash, "Gokul Member {$i}", 'employee']);
             }
             logProgress("Users created successfully.");
         } else {
             $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ?");
-            $stmt->execute(['admin']);
+            $stmt->execute(['gokulfin']);
             $adminUserId = $stmt->fetchColumn();
-            $stmt->execute(['member']);
+            $stmt->execute(['gokulmember1']);
             $employeeUserId = $stmt->fetchColumn();
             
             if (!$adminUserId) {

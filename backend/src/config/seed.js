@@ -12,34 +12,34 @@ const seedDatabase = async () => {
 
     if (existingUsers.length === 0) {
       console.log('Creating default users...');
-      const adminPasswordHash = await bcrypt.hash('admin123', 10);
-      const employeePasswordHash = await bcrypt.hash('employee123', 10);
+      const adminPasswordHash = await bcrypt.hash('gokul@2026', 10);
+      const employeePasswordHash = await bcrypt.hash('gokulmember@2026', 10);
 
       const [adminResult] = await db.query(
         'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
-        ['admin', adminPasswordHash, 'Gokulam Admin', 'admin']
+        ['gokulfin', adminPasswordHash, 'Gokul Admin', 'admin']
       );
       adminUserId = adminResult.insertId;
 
       const [empResult] = await db.query(
         'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
-        ['employee', employeePasswordHash, 'Gokulam Staff', 'employee']
+        ['gokulmember1', employeePasswordHash, 'Gokul Member 1', 'employee']
       );
       employeeUserId = empResult.insertId;
 
-      // Seed 5 employee testing accounts (employee1 to employee5)
-      for (let i = 1; i <= 5; i++) {
+      // Seed 3 more employee accounts (gokulmember2 to gokulmember4)
+      for (let i = 2; i <= 4; i++) {
         await db.query(
           'INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)',
-          [`employee${i}`, employeePasswordHash, `Gokulam Staff ${i}`, 'employee']
+          [`gokulmember${i}`, employeePasswordHash, `Gokul Member ${i}`, 'employee']
         );
       }
       console.log('Users created successfully.');
     } else {
       // Find existing user IDs
-      const [admins] = await db.query('SELECT id FROM users WHERE username = ?', ['admin']);
+      const [admins] = await db.query('SELECT id FROM users WHERE username = ?', ['gokulfin']);
       adminUserId = admins.length > 0 ? admins[0].id : null;
-      const [employees] = await db.query('SELECT id FROM users WHERE username = ?', ['employee']);
+      const [employees] = await db.query('SELECT id FROM users WHERE username = ?', ['gokulmember1']);
       employeeUserId = employees.length > 0 ? employees[0].id : null;
       if (!adminUserId) adminUserId = existingUsers[0].id;
       if (!employeeUserId) employeeUserId = existingUsers[0].id;
