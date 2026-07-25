@@ -248,11 +248,68 @@ function initDatabase() {
 
         ensureIndex($pdo, 'collections', 'idx_coll_deleted', 'is_deleted');
 
-        // Clear active sessions in development environment on startup
-        $isDev = isset($_ENV['NODE_ENV']) && $_ENV['NODE_ENV'] === 'development';
-        if ($isDev) {
-            logProgress("Development environment: clearing all user sessions on startup...");
-            $pdo->exec("UPDATE users SET last_token = NULL");
+        // Perform Introducer to Nominee Migration
+        try {
+            $stmt = $pdo->query("SELECT id, customer_code, name, mobile, referer_name, referer_mobile, nominee_id 
+                                 FROM customers 
+                                 WHERE is_deleted = 0 AND (referer_name IS NOT NULL AND referer_name != '')");
+            $customersWithReferer = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            if (count($customersWithReferer) > 0) {
+                logProgress("Found " . count($customersWithReferer) . " customers with introducer info. Running migration...");
+                
+                $checkMobileStmt = $pdo->prepare("SELECT id FROM customers WHERE mobile = ? AND is_deleted = 0 LIMIT 1");
+                $checkNameStmt = $pdo->prepare("SELECT id FROM customers WHERE name = ? AND is_deleted = 0 LIMIT 1");
+                $lastCustStmt = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
+                $insertCustStmt = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, address, check_numbers, customer_type, created_by) 
+                                                  VALUES (?, ?, ?, ?, ?, ?, ?)");
+                $updateCustStmt = $pdo->prepare("UPDATE customers SET nominee_id = ?, referer_name = NULL, referer_mobile = NULL WHERE id = ?");
+
+                foreach ($customersWithReferer as $cust) {
+                    $refName = trim($cust['referer_name'] ?? '');
+                    $refMobile = trim($cust['referer_mobile'] ?? '');
+
+                    if (empty($refName)) {
+                        continue;
+                    }
+
+                    $nomineeId = null;
+
+                    if (!empty($refMobile)) {
+                        $checkMobileStmt->execute([$refMobile]);
+                        $nomineeId = $checkMobileStmt->fetchColumn();
+                    }
+
+                    if (!$nomineeId) {
+                        $checkNameStmt->execute([$refName]);
+                        $nomineeId = $checkNameStmt->fetchColumn();
+                    }
+
+                    if (!$nomineeId) {
+                        $lastCustStmt->execute();
+                        $lastId = $lastCustStmt->fetchColumn();
+                        $nextId = $lastId ? $lastId + 1 : 1;
+                        $customer_code = "GFCUST" . str_pad($nextId, 4, "0", STR_PAD_LEFT);
+                        $placeholderMobile = !empty($refMobile) ? $refMobile : "0000000000";
+
+                        $insertCustStmt->execute([
+                            $customer_code, 
+                            $refName, 
+                            $placeholderMobile, 
+                            'Created automatically from Introducer details', 
+                            null, 
+                            'default', 
+                            null
+                        ]);
+                        $nomineeId = $pdo->lastInsertId();
+                    }
+
+                    $updateCustStmt->execute([$nomineeId, $cust['id']]);
+                }
+                logProgress("Introducer to Nominee migration completed successfully!");
+            }
+        } catch (PDOException $migErr) {
+            logProgress("Introducer migration failed: " . $migErr->getMessage());
         }
 
         logProgress("Database tables verified/created successfully.");

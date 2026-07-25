@@ -122,8 +122,70 @@ const initDatabase = async () => {
     await ensureIndex(db, 'emi_schedules', 'idx_emi_deleted', 'is_deleted');
     await ensureIndex(db, 'emi_schedules', 'idx_emi_status', 'status');
 
-    await ensureIndex(db, 'collections', 'idx_coll_deleted', 'is_deleted');
-    
+    // Perform Introducer to Nominee Migration
+    try {
+      const [customersWithReferer] = await db.query(
+        `SELECT id, customer_code, name, mobile, referer_name, referer_mobile, nominee_id 
+         FROM customers 
+         WHERE is_deleted = 0 AND (referer_name IS NOT NULL AND referer_name != '')`
+      );
+
+      if (customersWithReferer.length > 0) {
+        console.log(`Found ${customersWithReferer.length} customers with introducer info. Running migration...`);
+        for (const cust of customersWithReferer) {
+          const refName = (cust.referer_name || '').trim();
+          const refMobile = (cust.referer_mobile || '').trim();
+
+          if (!refName) continue;
+
+          let nomineeId = null;
+
+          if (refMobile) {
+            const [existingByMobile] = await db.query(
+              'SELECT id FROM customers WHERE mobile = ? AND is_deleted = 0 LIMIT 1',
+              [refMobile]
+            );
+            if (existingByMobile.length > 0) {
+              nomineeId = existingByMobile[0].id;
+            }
+          }
+
+          if (!nomineeId) {
+            const [existingByName] = await db.query(
+              'SELECT id FROM customers WHERE name = ? AND is_deleted = 0 LIMIT 1',
+              [refName]
+            );
+            if (existingByName.length > 0) {
+              nomineeId = existingByName[0].id;
+            }
+          }
+
+          if (!nomineeId) {
+            const [lastCustomer] = await db.query('SELECT id FROM customers ORDER BY id DESC LIMIT 1');
+            const nextId = lastCustomer.length > 0 ? lastCustomer[0].id + 1 : 1;
+            const customer_code = `GFCUST${String(nextId).padStart(4, '0')}`;
+            const placeholderMobile = refMobile || `0000000000`;
+
+            const [insertResult] = await db.query(
+              `INSERT INTO customers (customer_code, name, mobile, address, check_numbers, customer_type, created_by) 
+               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              [customer_code, refName, placeholderMobile, 'Created automatically from Introducer details', null, 'default', null]
+            );
+            nomineeId = insertResult.insertId;
+          }
+
+          // Update the customer
+          await db.query(
+            'UPDATE customers SET nominee_id = ?, referer_name = NULL, referer_mobile = NULL WHERE id = ?',
+            [nomineeId, cust.id]
+          );
+        }
+        console.log('Introducer to Nominee migration completed successfully!');
+      }
+    } catch (migErr) {
+      console.error('Introducer migration failed:', migErr.message);
+    }
+
     console.log('Database tables verified/created successfully.');
     
     // Run seed data

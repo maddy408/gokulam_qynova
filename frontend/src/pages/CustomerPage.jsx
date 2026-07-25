@@ -10,8 +10,6 @@ export default function CustomerPage() {
   const [mobile, setMobile] = useState('');
   const [address, setAddress] = useState('');
   const [customerType, setCustomerType] = useState('default');
-  const [refererName, setRefererName] = useState('');
-  const [refererMobile, setRefererMobile] = useState('');
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -104,8 +102,6 @@ export default function CustomerPage() {
         mobile,
         address: address.trim() || null,
         customer_type: 'default',
-        referer_name: refererName.trim() || null,
-        referer_mobile: refererMobile.trim() || null,
         nominee_id: nomineeSearch.trim() ? nomineeId : null
       };
 
@@ -123,8 +119,6 @@ export default function CustomerPage() {
       setMobile('');
       setAddress('');
       setCustomerType('default');
-      setRefererName('');
-      setRefererMobile('');
       setNomineeId('');
       setNomineeSearch('');
       setShowFormMobile(false);
@@ -146,8 +140,6 @@ export default function CustomerPage() {
     setMobile(cust.mobile);
     setAddress(cust.address || '');
     setCustomerType(cust.customer_type || 'default');
-    setRefererName(cust.referer_name || '');
-    setRefererMobile(cust.referer_mobile || '');
     setNomineeId(cust.nominee_id || '');
     setNomineeSearch(cust.nominee_name ? `${cust.nominee_name} (${cust.nominee_mobile})` : '');
     setShowFormMobile(true);
@@ -160,8 +152,6 @@ export default function CustomerPage() {
     setMobile('');
     setAddress('');
     setCustomerType('default');
-    setRefererName('');
-    setRefererMobile('');
     setNomineeId('');
     setNomineeSearch('');
     setShowFormMobile(false);
@@ -262,30 +252,7 @@ export default function CustomerPage() {
             />
           </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="cust-referer-name">{t.introducerName}</label>
-            <input
-              type="text"
-              id="cust-referer-name"
-              className="form-control"
-              placeholder={t.placeholderIntroducerName}
-              value={refererName}
-              onChange={(e) => setRefererName(e.target.value)}
-            />
-          </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="cust-referer-mobile">{t.introducerMobile}</label>
-            <input
-              type="tel"
-              id="cust-referer-mobile"
-              className="form-control"
-              placeholder={t.placeholderIntroducerMobile}
-              pattern="[0-9]{10}"
-              value={refererMobile}
-              onChange={(e) => setRefererMobile(e.target.value)}
-            />
-          </div>
 
           <div className="form-group" ref={nomineeDropdownRef} style={{ position: 'relative' }}>
             <label className="form-label" htmlFor="cust-nominee">{t.nominee}</label>
@@ -391,11 +358,7 @@ export default function CustomerPage() {
                     <td><span className="badge badge-info">{cust.customer_code}</span></td>
                     <td>
                       <strong>{cust.name}</strong>
-                      {(cust.referer_name || cust.referer_mobile) && (
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                          {t.introducerName}: {cust.referer_name || '-'}{cust.referer_mobile ? ` (${cust.referer_mobile})` : ''}
-                        </div>
-                      )}
+
                       {cust.nominee_name && (
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                           {t.nominee}: {cust.nominee_name}{cust.nominee_mobile ? ` (${cust.nominee_mobile})` : ''}
