@@ -17,6 +17,37 @@ export default function CustomerPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  const [nomineeId, setNomineeId] = useState('');
+  const [nomineeSearch, setNomineeSearch] = useState('');
+  const [showNomineeDropdown, setShowNomineeDropdown] = useState(false);
+  const [nomineeList, setNomineeList] = useState([]);
+  const nomineeDropdownRef = React.useRef(null);
+
+  const fetchNomineeList = async () => {
+    try {
+      const data = await api.getCustomers();
+      setNomineeList(Array.isArray(data) ? data : (data.data || []));
+    } catch (err) {
+      console.error('Failed to load nominees list:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchNomineeList();
+  }, []);
+
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (nomineeDropdownRef.current && !nomineeDropdownRef.current.contains(event.target)) {
+        setShowNomineeDropdown(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []);
+
   // Editing state
   const [editingCustomer, setEditingCustomer] = useState(null);
 
@@ -61,6 +92,12 @@ export default function CustomerPage() {
       return;
     }
 
+    if (nomineeSearch.trim() && !nomineeId) {
+      setError(t.nomineeRequiredAlert);
+      setLoading(false);
+      return;
+    }
+
     try {
       const payload = {
         name,
@@ -68,7 +105,8 @@ export default function CustomerPage() {
         address: address.trim() || null,
         customer_type: 'default',
         referer_name: refererName.trim() || null,
-        referer_mobile: refererMobile.trim() || null
+        referer_mobile: refererMobile.trim() || null,
+        nominee_id: nomineeSearch.trim() ? nomineeId : null
       };
 
       if (editingCustomer) {
@@ -87,9 +125,12 @@ export default function CustomerPage() {
       setCustomerType('default');
       setRefererName('');
       setRefererMobile('');
+      setNomineeId('');
+      setNomineeSearch('');
       setShowFormMobile(false);
       
       // Refresh list
+      fetchNomineeList();
       setCurrentPage(1);
       fetchCustomers();
     } catch (err) {
@@ -107,6 +148,8 @@ export default function CustomerPage() {
     setCustomerType(cust.customer_type || 'default');
     setRefererName(cust.referer_name || '');
     setRefererMobile(cust.referer_mobile || '');
+    setNomineeId(cust.nominee_id || '');
+    setNomineeSearch(cust.nominee_name ? `${cust.nominee_name} (${cust.nominee_mobile})` : '');
     setShowFormMobile(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -119,6 +162,8 @@ export default function CustomerPage() {
     setCustomerType('default');
     setRefererName('');
     setRefererMobile('');
+    setNomineeId('');
+    setNomineeSearch('');
     setShowFormMobile(false);
   };
 
@@ -140,6 +185,7 @@ export default function CustomerPage() {
         cancelEdit();
       }
 
+      fetchNomineeList();
       setCurrentPage(1);
       fetchCustomers();
     } catch (err) {
@@ -241,6 +287,65 @@ export default function CustomerPage() {
             />
           </div>
 
+          <div className="form-group" ref={nomineeDropdownRef} style={{ position: 'relative' }}>
+            <label className="form-label" htmlFor="cust-nominee">{t.nominee}</label>
+            <input
+              type="text"
+              id="cust-nominee"
+              className="form-control"
+              placeholder={lang === 'ta' ? 'வாரிசுதாரரைத் தேர்ந்தெடு...' : 'Search nominee customer...'}
+              value={nomineeSearch}
+              onChange={(e) => {
+                setNomineeSearch(e.target.value);
+                setNomineeId('');
+                setShowNomineeDropdown(true);
+              }}
+              onFocus={() => setShowNomineeDropdown(true)}
+            />
+            {showNomineeDropdown && nomineeSearch.trim() && (
+              <div style={{
+                position: 'absolute',
+                top: '100%',
+                left: 0,
+                right: 0,
+                backgroundColor: 'var(--bg-secondary)',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--border-radius-md)',
+                boxShadow: 'var(--modal-shadow)',
+                zIndex: 100,
+                maxHeight: '150px',
+                overflowY: 'auto',
+                marginTop: '4px'
+              }}>
+                {nomineeList
+                  .filter(c => {
+                    if (editingCustomer && c.id === editingCustomer.id) return false;
+                    const q = nomineeSearch.toLowerCase();
+                    return c.name.toLowerCase().includes(q) || c.mobile.includes(q);
+                  })
+                  .map(c => (
+                    <div
+                      key={c.id}
+                      onClick={() => {
+                        setNomineeId(c.id);
+                        setNomineeSearch(`${c.name} (${c.mobile})`);
+                        setShowNomineeDropdown(false);
+                      }}
+                      style={{
+                        padding: '0.5rem 0.75rem',
+                        cursor: 'pointer',
+                        borderBottom: '1px solid var(--bg-tertiary)'
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'}
+                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                    >
+                      <strong>{c.name}</strong> ({c.mobile})
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
             {editingCustomer && (
               <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={cancelEdit}>
@@ -289,6 +394,11 @@ export default function CustomerPage() {
                       {(cust.referer_name || cust.referer_mobile) && (
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                           {t.introducerName}: {cust.referer_name || '-'}{cust.referer_mobile ? ` (${cust.referer_mobile})` : ''}
+                        </div>
+                      )}
+                      {cust.nominee_name && (
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                          {t.nominee}: {cust.nominee_name}{cust.nominee_mobile ? ` (${cust.nominee_mobile})` : ''}
                         </div>
                       )}
                     </td>

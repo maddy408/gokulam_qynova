@@ -197,6 +197,13 @@ export const api = {
     return handleResponse(res);
   },
 
+  getLoansByNominee: async (nomineeId) => {
+    const res = await fetch(`${API_URL}/loans/by-nominee?nominee_id=${nomineeId}`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   // Collections
   collectPayment: async (payment) => {
     const res = await fetch(`${API_URL}/collections`, {

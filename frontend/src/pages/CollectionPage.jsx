@@ -27,6 +27,11 @@ export default function CollectionPage({ customerType = 'default' }) {
   const [collectLoading, setCollectLoading] = useState(false);
   const [collectError, setCollectError] = useState('');
 
+  // Bulk pay states
+  const [selectedInstIds, setSelectedInstIds] = useState([]);
+  const [activeInstallments, setActiveInstallments] = useState([]);
+  const [isBulkPayment, setIsBulkPayment] = useState(false);
+
   // Disbursement modal state
   const [showDisburseModal, setShowDisburseModal] = useState(false);
   const [disburseAmount, setDisburseAmount] = useState('');
@@ -99,6 +104,7 @@ export default function CollectionPage({ customerType = 'default' }) {
     setSuccessMsg('');
     setSelectedLoan(null);
     setLoans([]);
+    setSelectedInstIds([]);
 
     try {
       const data = await api.searchLoans(searchQuery, customerType);
@@ -177,6 +183,7 @@ export default function CollectionPage({ customerType = 'default' }) {
     setError('');
     setSuccessMsg('');
     try {
+      setSelectedInstIds([]);
       const fullLoan = await api.getLoanById(loan.id);
       setSelectedLoan(fullLoan);
     } catch (err) {
@@ -234,13 +241,37 @@ export default function CollectionPage({ customerType = 'default' }) {
   // Open collection modal
   const openCollectionModal = (inst) => {
     const remainingDue = parseFloat(inst.amount_due) - parseFloat(inst.amount_paid);
+    setIsBulkPayment(false);
     setActiveInstallment(inst);
+    setActiveInstallments([inst]);
     
     setEmiPaidAmount(remainingDue.toString());
     setDocumentCharges('');
     
     setAmountReceived(remainingDue.toString());
     setAmountCash(remainingDue.toString());
+    setAmountUpi('0');
+    setPaymentMode('Cash');
+    setPaymentDate(new Date().toISOString().split('T')[0]);
+    setRemarks('');
+    setCollectError('');
+    setShowModal(true);
+  };
+
+  const openBulkCollectionModal = (insts) => {
+    const totalRemainingDue = insts.reduce((sum, inst) => {
+      return sum + (parseFloat(inst.amount_due) - parseFloat(inst.amount_paid));
+    }, 0);
+
+    setIsBulkPayment(true);
+    setActiveInstallment(insts[0]);
+    setActiveInstallments(insts);
+
+    setEmiPaidAmount(totalRemainingDue.toString());
+    setDocumentCharges('');
+
+    setAmountReceived(totalRemainingDue.toString());
+    setAmountCash(totalRemainingDue.toString());
     setAmountUpi('0');
     setPaymentMode('Cash');
     setPaymentDate(new Date().toISOString().split('T')[0]);
@@ -278,25 +309,62 @@ export default function CollectionPage({ customerType = 'default' }) {
     }
 
     try {
-      const payload = {
-        loan_id: selectedLoan.id,
-        emi_schedule_id: activeInstallment.id,
-        amount_received: received,
-        amount_cash: paymentMode === 'Cash' ? received : (paymentMode === 'UPI' ? 0 : cash),
-        amount_upi: paymentMode === 'UPI' ? received : (paymentMode === 'Cash' ? 0 : upi),
-        document_charges: parseFloat(documentCharges) || 0,
-        payment_mode: paymentMode,
-        payment_date: paymentDate,
-        remarks
-      };
+      if (isBulkPayment) {
+        let remainingEmiAmount = parseFloat(emiPaidAmount) || 0;
+        const paymentsArray = activeInstallments.map((inst, index) => {
+          const instDue = parseFloat(inst.amount_due) - parseFloat(inst.amount_paid);
+          let allocated = 0;
+          if (index === activeInstallments.length - 1) {
+            allocated = remainingEmiAmount;
+          } else {
+            allocated = Math.min(remainingEmiAmount, instDue);
+            remainingEmiAmount -= allocated;
+          }
 
-      await api.collectPayment(payload);
+          const instDocCharges = (index === 0) ? (parseFloat(documentCharges) || 0) : 0;
+
+          return {
+            loan_id: selectedLoan.id,
+            emi_schedule_id: inst.id,
+            amount_received: allocated + instDocCharges,
+            document_charges: instDocCharges
+          };
+        });
+
+        const payload = {
+          payments: paymentsArray,
+          total_amount_received: received,
+          amount_cash: paymentMode === 'Cash' ? received : (paymentMode === 'UPI' ? 0 : cash),
+          amount_upi: paymentMode === 'UPI' ? received : (paymentMode === 'Cash' ? 0 : upi),
+          payment_mode: paymentMode,
+          payment_date: paymentDate,
+          remarks: remarks.trim() || null
+        };
+
+        await api.collectBulkPayments(payload);
+        setSuccessMsg(lang === 'ta' ? `தேர்ந்தெடுக்கப்பட்ட தவணைகள் வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!` : `Bulk payment of ₹${received} collected successfully for selected installments!`);
+      } else {
+        const payload = {
+          loan_id: selectedLoan.id,
+          emi_schedule_id: activeInstallment.id,
+          amount_received: received,
+          amount_cash: paymentMode === 'Cash' ? received : (paymentMode === 'UPI' ? 0 : cash),
+          amount_upi: paymentMode === 'UPI' ? received : (paymentMode === 'Cash' ? 0 : upi),
+          document_charges: parseFloat(documentCharges) || 0,
+          payment_mode: paymentMode,
+          payment_date: paymentDate,
+          remarks
+        };
+
+        await api.collectPayment(payload);
+        setSuccessMsg(`தவணை வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!`);
+      }
       
       // Reload full loan details to refresh schedules and collections history immediately
       const fullLoan = await api.getLoanById(selectedLoan.id);
       setSelectedLoan(fullLoan);
+      setSelectedInstIds([]);
       setShowModal(false);
-      setSuccessMsg(`தவணை வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!`);
     } catch (err) {
       setCollectError(err.message || 'நிதி நடவடிக்கையைப் பதிவிடுவதில் பிழை.');
     } finally {
@@ -801,7 +869,32 @@ export default function CollectionPage({ customerType = 'default' }) {
           <div className="card" style={{ margin: 0 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
               <h3 className="card-title" style={{ margin: 0 }}>{t.installmentSchedule}</h3>
-              <div className="no-print" style={{ display: 'flex', gap: '0.5rem' }}>
+              <div className="no-print" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                {selectedInstIds.length > 0 && (
+                  <button
+                    className="btn btn-primary"
+                    style={{
+                      background: 'linear-gradient(135deg, var(--primary), #1d4ed8)',
+                      fontWeight: 'bold',
+                      padding: '0.4rem 0.85rem',
+                      fontSize: '0.85rem'
+                    }}
+                    onClick={() => {
+                      const selectedInsts = selectedLoan.schedules.filter(inst => selectedInstIds.includes(inst.id));
+                      openBulkCollectionModal(selectedInsts);
+                    }}
+                  >
+                    {lang === 'ta' ? `தேர்ந்தெடுக்கப்பட்டவற்றை செலுத்து (₹${
+                      selectedLoan.schedules
+                        .filter(inst => selectedInstIds.includes(inst.id))
+                        .reduce((sum, inst) => sum + (parseFloat(inst.amount_due) - parseFloat(inst.amount_paid)), 0)
+                    })` : `Pay Selected (${selectedInstIds.length}) - ₹${
+                      selectedLoan.schedules
+                        .filter(inst => selectedInstIds.includes(inst.id))
+                        .reduce((sum, inst) => sum + (parseFloat(inst.amount_due) - parseFloat(inst.amount_paid)), 0)
+                    }`}
+                  </button>
+                )}
                 <button className="btn btn-secondary btn-sm" onClick={handlePrintStatement}>
                   {t.print}
                 </button>
@@ -814,6 +907,29 @@ export default function CollectionPage({ customerType = 'default' }) {
               <table className="table">
                 <thead>
                   <tr>
+                    <th style={{ width: '40px' }} className="no-print">
+                      {selectedLoan.schedules && selectedLoan.schedules.some(inst => inst.status !== 'paid') && (
+                        <input
+                          type="checkbox"
+                          style={{ transform: 'scale(1.2)', cursor: 'pointer' }}
+                          checked={
+                            selectedLoan.schedules
+                              .filter(inst => inst.status !== 'paid')
+                              .every(inst => selectedInstIds.includes(inst.id))
+                          }
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              const pendingIds = selectedLoan.schedules
+                                .filter(inst => inst.status !== 'paid')
+                                .map(inst => inst.id);
+                              setSelectedInstIds(pendingIds);
+                            } else {
+                              setSelectedInstIds([]);
+                            }
+                          }}
+                        />
+                      )}
+                    </th>
                     <th>{t.installmentNo}</th>
                     <th>{t.startDate}</th>
                     <th>{t.emiAmount}</th>
@@ -826,6 +942,22 @@ export default function CollectionPage({ customerType = 'default' }) {
                 <tbody>
                   {selectedLoan.schedules && selectedLoan.schedules.map(inst => (
                     <tr key={inst.id}>
+                      <td className="no-print">
+                        {inst.status !== 'paid' && selectedLoan.status === 'active' ? (
+                          <input
+                            type="checkbox"
+                            style={{ transform: 'scale(1.2)', cursor: 'pointer' }}
+                            checked={selectedInstIds.includes(inst.id)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedInstIds([...selectedInstIds, inst.id]);
+                              } else {
+                                setSelectedInstIds(selectedInstIds.filter(id => id !== inst.id));
+                              }
+                            }}
+                          />
+                        ) : null}
+                      </td>
                       <td><strong>#{inst.installment_number}</strong></td>
                       <td>{formatDate(inst.due_date)}</td>
                       <td>₹{inst.amount_due}</td>
@@ -911,27 +1043,46 @@ export default function CollectionPage({ customerType = 'default' }) {
       )}
 
       {/* Collection Modal Dialog */}
-      {showModal && activeInstallment && (
+      {showModal && (activeInstallment || activeInstallments.length > 0) && (
         <div className="modal-overlay">
           <div className="modal-content">
             <div className="modal-header">
-              <h3 className="modal-title">{lang === 'ta' ? 'தவணைத் தொகை வசூல் பதிவு' : 'Collect EMI Payment'}</h3>
+              <h3 className="modal-title">
+                {isBulkPayment 
+                  ? (lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட தவணைகள் வசூல் பதிவு' : 'Collect Selected Installments')
+                  : (lang === 'ta' ? 'தவணைத் தொகை வசூல் பதிவு' : 'Collect EMI Payment')}
+              </h3>
               <button className="modal-close" onClick={() => setShowModal(false)}>×</button>
             </div>
             
             {collectError && <div className="alert alert-danger" style={{ padding: '0.5rem 0.75rem' }}>{collectError}</div>}
 
             <form onSubmit={handleCollectSubmit}>
-              <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div>
-                  <label className="form-label">{t.installmentNo}</label>
-                  <input type="text" className="form-control" value={`#${activeInstallment.installment_number}`} disabled />
+              {isBulkPayment ? (
+                <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div>
+                    <label className="form-label">{lang === 'ta' ? 'தவணைகள்' : 'Selected Installments'}</label>
+                    <input type="text" className="form-control" value={activeInstallments.map(i => `#${i.installment_number}`).join(', ')} disabled />
+                  </div>
+                  <div>
+                    <label className="form-label">{lang === 'ta' ? 'மொத்த நிலுவை' : 'Total Pending'}</label>
+                    <input type="text" className="form-control" value={`₹${activeInstallments.reduce((sum, inst) => sum + (parseFloat(inst.amount_due) - parseFloat(inst.amount_paid)), 0)}`} disabled />
+                  </div>
                 </div>
-                <div>
-                  <label className="form-label">{lang === 'ta' ? 'நிலுவைத் தொகை' : 'Pending Amount'}</label>
-                  <input type="text" className="form-control" value={`₹${activeInstallment.amount_due}`} disabled />
-                </div>
-              </div>
+              ) : (
+                activeInstallment && (
+                  <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                    <div>
+                      <label className="form-label">{t.installmentNo}</label>
+                      <input type="text" className="form-control" value={`#${activeInstallment.installment_number}`} disabled />
+                    </div>
+                    <div>
+                      <label className="form-label">{lang === 'ta' ? 'நிலுவைத் தொகை' : 'Pending Amount'}</label>
+                      <input type="text" className="form-control" value={`₹${activeInstallment.amount_due}`} disabled />
+                    </div>
+                  </div>
+                )
+              )}
 
               <div className="form-group">
                 <label className="form-label">{t.date}</label>
@@ -1066,7 +1217,7 @@ export default function CollectionPage({ customerType = 'default' }) {
         <div className="modal-overlay">
           <div className="modal-content">
             <div className="modal-header">
-              <h3 className="modal-title">வசூல் பதிவு திருத்தம் (Edit Collection)</h3>
+              <h3 className="modal-title">{t.editCollectionTitle}</h3>
               <button className="modal-close" onClick={() => setShowEditModal(false)}>×</button>
             </div>
             
@@ -1075,11 +1226,11 @@ export default function CollectionPage({ customerType = 'default' }) {
             <form onSubmit={handleEditCollectionSubmit}>
               <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
-                  <label className="form-label">தவணை எண்</label>
+                  <label className="form-label">{t.installmentNoLabel}</label>
                   <input type="text" className="form-control" value={`#${editingCollection.installment_number}`} disabled />
                 </div>
                 <div>
-                  <label className="form-label">கடன் குறியீடு</label>
+                  <label className="form-label">{t.loanCodeLabel}</label>
                   <input type="text" className="form-control" value={selectedLoan.loan_code} disabled />
                 </div>
               </div>
@@ -1134,7 +1285,7 @@ export default function CollectionPage({ customerType = 'default' }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">பெறப்பட்ட மொத்தத் தொகை (₹)</label>
+                <label className="form-label">{lang === 'ta' ? 'பெறப்பட்ட மொத்தத் தொகை (₹)' : 'Total Amount Received (₹)'}</label>
                 <input
                   type="number"
                   step="0.01"
@@ -1168,7 +1319,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 >
                   <option value="Cash">{t.cash}</option>
                   <option value="UPI">{t.upi}</option>
-                  <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி)</option>
+                  <option value="Split">{lang === 'ta' ? 'பகுதி வசூல் (ரொக்கம் + இணையவழி)' : 'Split Collection (Cash + UPI)'}</option>
                 </select>
               </div>
 
@@ -1176,7 +1327,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 <div className="split-form" style={{ background: 'var(--bg-secondary)', padding: '0.75rem', borderRadius: '4px', marginBottom: '1rem' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
                     <div>
-                      <label className="form-label" style={{ fontSize: '0.75rem' }}>ரொக்கம் பகுதி (₹)</label>
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>{lang === 'ta' ? 'ரொக்கம் பகுதி (₹)' : 'Cash Portion (₹)'}</label>
                       <input
                         type="number"
                         step="0.01"
@@ -1187,7 +1338,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                       />
                     </div>
                     <div>
-                      <label className="form-label" style={{ fontSize: '0.75rem' }}>இணையவழி (₹)</label>
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>{lang === 'ta' ? 'இணையவழி (₹)' : 'UPI Portion (₹)'}</label>
                       <input
                         type="number"
                         step="0.01"
@@ -1205,7 +1356,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 <label className="form-label">{t.remarks}</label>
                 <textarea
                   className="form-control"
-                  placeholder="குறிப்புகள் (விருப்பமான)"
+                  placeholder={t.remarksOptional}
                   rows="2"
                   value={editRemarks}
                   onChange={(e) => setEditRemarks(e.target.value)}
@@ -1217,7 +1368,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                   {t.cancel}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={editLoading}>
-                  {editLoading ? t.loading : 'மாற்றங்களைச் சேமிக்கவும்'}
+                  {editLoading ? t.loading : t.saveChangesBtn}
                 </button>
               </div>
             </form>
@@ -1240,17 +1391,17 @@ export default function CollectionPage({ customerType = 'default' }) {
               {/* Info panel */}
               <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.85rem', borderRadius: 'var(--border-radius-sm)', marginBottom: '1.25rem', fontSize: '0.9rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>இதுவரை செலுத்திய தவணைகள்:</span>
-                  <strong style={{ color: 'var(--primary)' }}>{paidDuesCount} {selectedLoan.loan_type === 'weekly' ? 'வாரங்கள்' : 'மாதங்கள்'}</strong>
+                  <span style={{ color: 'var(--text-muted)' }}>{t.installmentsPaidSoFar}</span>
+                  <strong style={{ color: 'var(--primary)' }}>{paidDuesCount} {selectedLoan.loan_type === 'weekly' ? t.weeksLabel : t.monthsLabel}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>செலுத்தப்பட்ட மொத்தத் தொகை:</span>
+                  <span style={{ color: 'var(--text-muted)' }}>{t.totalAmountPaidText}</span>
                   <strong>₹{totalPaidAmount.toLocaleString('en-IN')}</strong>
                 </div>
               </div>
 
               <div className="form-group">
-                <label className="form-label">தொகையளிக்கப்பட்ட தேதி <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <label className="form-label">{t.disbursedDateText} <span style={{ color: 'var(--danger)' }}>*</span></label>
                 <FormattedDateInput
                   className="form-control"
                   value={disburseDate}
@@ -1261,13 +1412,13 @@ export default function CollectionPage({ customerType = 'default' }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">வழங்கப்பட்ட தொகை (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <label className="form-label">{t.disbursedAmountText} <span style={{ color: 'var(--danger)' }}>*</span></label>
                 <input
                   type="number"
                   step="0.01"
                   min="0"
                   className="form-control"
-                  placeholder="எ.கா. 50000"
+                  placeholder={t.exampleAmountPlaceholder}
                   value={disburseAmount}
                   onChange={(e) => setDisburseAmount(e.target.value)}
                   required
@@ -1275,7 +1426,7 @@ export default function CollectionPage({ customerType = 'default' }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">புதிய தவணைத் தொகை (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <label className="form-label">{t.newEmiAmountText} <span style={{ color: 'var(--danger)' }}>*</span></label>
                 <input
                   type="number"
                   step="0.01"
@@ -1292,7 +1443,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                   {t.cancel}
                 </button>
                 <button type="submit" className="btn btn-primary" style={{ background: 'linear-gradient(135deg, var(--primary), #0066cc)', border: 'none' }} disabled={disburseLoading}>
-                  {disburseLoading ? t.loading : 'தொகையளிப்பை உறுதி செய்'}
+                  {disburseLoading ? t.loading : t.confirmDisbursementBtn}
                 </button>
               </div>
             </form>

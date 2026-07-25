@@ -72,6 +72,15 @@ const initDatabase = async () => {
       await db.query("ALTER TABLE customers ADD COLUMN customer_type ENUM('default', 'special') DEFAULT 'default'");
     }
 
+    // Dynamically alter customers table to add nominee_id if it doesn't exist
+    try {
+      await db.query('SELECT nominee_id FROM customers LIMIT 1');
+    } catch (e) {
+      console.log('Adding nominee_id column to customers table...');
+      await db.query('ALTER TABLE customers ADD COLUMN nominee_id INT NULL');
+      await db.query('ALTER TABLE customers ADD CONSTRAINT fk_customers_nominee FOREIGN KEY (nominee_id) REFERENCES customers(id) ON DELETE SET NULL');
+    }
+
     // Dynamically alter loans table to add excess_balance if it doesn't exist
     try {
       await db.query('SELECT excess_balance FROM loans LIMIT 1');

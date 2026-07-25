@@ -2,7 +2,10 @@
 
 export const ta = {
   // Brand & Navigation
-  brandName: 'கோகுல் ஃபைனான்ஸ்',
+  brandName: 'கோகுலம் ஃபைனான்ஸ்',
+  nominee: 'வாரிசுதாரர் (Nominee)',
+  nomineeRequiredAlert: 'பரிந்துரைக்கப்பட்டவர் (Nominee) ஏற்கனவே வாடிக்கையாளராக இருக்க வேண்டும். முதலில் அவரை வாடிக்கையாளராக சேர்க்கவும்.',
+  loadByNominee: 'பரிந்துரைக்கப்பட்டவர் மூலம் (Nominee):',
   navCollection: 'வசூல்',
   navSpecialCollection: 'சிறப்பு வசூல்',
   navDashboard: 'முகப்புப் பலகை',
@@ -275,15 +278,30 @@ export const ta = {
   disbursementDetailsEdit: 'தொகையளிப்பு விவரங்களை திருத்து',
   disbursementDisabledNotice: 'தவணைகள் துவங்கப்பட்டதால் தொகையளிப்பு விவரங்களைத் திருத்த முடியாது',
   collectStatement: 'கடன் தவணை அறிக்கைப் பதிவேடு',
-  statementReceipt: 'கோகுல் ஃபைனான்ஸ் - கடன் தவணை அறிக்கைப் பதிவேடு',
+  statementReceipt: 'கோகுலம் ஃபைனான்ஸ் - கடன் தவணை அறிக்கைப் பதிவேடு',
   statementGeneratedDate: 'உருவாக்கப்பட்ட தேதி',
   disbursedAmountText: 'வழங்கப்பட்ட தொகை',
-  disbursedDateText: 'வழங்கப்பட்ட தேதி'
+  disbursedDateText: 'வழங்கப்பட்ட தேதி',
+  installmentsPaidSoFar: 'இதுவரை செலுத்திய தவணைகள்:',
+  totalAmountPaidText: 'செலுத்தப்பட்ட மொத்தத் தொகை:',
+  weeksLabel: 'வாரங்கள்',
+  monthsLabel: 'மாதங்கள்',
+  newEmiAmountText: 'புதிய தவணைத் தொகை (₹)',
+  confirmDisbursementBtn: 'தொகையளிப்பை உறுதி செய்',
+  saveChangesBtn: 'மாற்றங்களைச் சேமிக்கவும்',
+  editCollectionTitle: 'வசூல் பதிவு திருத்தம் (Edit Collection)',
+  installmentNoLabel: 'தவணை எண்',
+  loanCodeLabel: 'கடன் குறியீடு',
+  remarksOptionalPlaceholder: 'குறிப்புகள் (விருப்பமான)',
+  exampleAmountPlaceholder: 'எ.கா. 50000'
 };
 
 export const en = {
   // Brand & Navigation
-  brandName: 'Gokul Finance',
+  brandName: 'Gokulam Finance',
+  nominee: 'Nominee',
+  nomineeRequiredAlert: 'Nominee must be an existing customer. Please add them as a customer first.',
+  loadByNominee: 'Load by Nominee:',
   navCollection: 'Collection',
   navSpecialCollection: 'Special Collection',
   navDashboard: 'Dashboard',
@@ -556,10 +574,22 @@ export const en = {
   disbursementDetailsEdit: 'Edit Disbursement Details',
   disbursementDisabledNotice: 'Installments have started. Disbursement details cannot be edited.',
   collectStatement: 'Loan Statement Ledger',
-  statementReceipt: 'Gokul Finance - Loan Statement Ledger',
+  statementReceipt: 'Gokulam Finance - Loan Statement Ledger',
   statementGeneratedDate: 'Generated Date',
   disbursedAmountText: 'Disbursed Amount',
-  disbursedDateText: 'Disbursed Date'
+  disbursedDateText: 'Disbursed Date',
+  installmentsPaidSoFar: 'Installments Paid So Far:',
+  totalAmountPaidText: 'Total Paid Amount:',
+  weeksLabel: 'weeks',
+  monthsLabel: 'months',
+  newEmiAmountText: 'New EMI Amount (₹)',
+  confirmDisbursementBtn: 'Confirm Disbursement',
+  saveChangesBtn: 'Save Changes',
+  editCollectionTitle: 'Edit Collection Record',
+  installmentNoLabel: 'Installment No',
+  loanCodeLabel: 'Loan Code',
+  remarksOptionalPlaceholder: 'Remarks (Optional)',
+  exampleAmountPlaceholder: 'e.g. 50000'
 };
 
 const isDevEnv = 

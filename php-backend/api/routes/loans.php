@@ -58,20 +58,15 @@ function generateScheduleDates($loanType, $startDateStr, $count, $settings) {
                 $dates[] = sprintf("%04d-%02d-%02d", $y, $m, $actualDate);
             }
         } else {
-            $weekNum = isset($settings['monthly_collection_day_week_number']) ? (int)$settings['monthly_collection_day_week_number'] : 4;
             $dayOfWeek = isset($settings['monthly_collection_day_of_week']) ? (int)$settings['monthly_collection_day_of_week'] : 1;
-            
-            $currentMonthTarget = getNthWeekdayOfMonth($year, $month, $dayOfWeek, $weekNum);
-            if ($start > $currentMonthTarget) {
-                $month++;
+            $current = clone $start;
+            // Find first occurrence of dayOfWeek starting from start date
+            while ((int)$current->format('w') !== $dayOfWeek) {
+                $current->modify('+1 day');
             }
             for ($i = 0; $i < $count; $i++) {
-                $m = $month + $i;
-                $y = $year + (int)(($m - 1) / 12);
-                $m = (($m - 1) % 12) + 1;
-                
-                $targetDate = getNthWeekdayOfMonth($y, $m, $dayOfWeek, $weekNum);
-                $dates[] = $targetDate->format('Y-m-d');
+                $dates[] = $current->format('Y-m-d');
+                $current->modify('+28 days');
             }
         }
     }
@@ -710,6 +705,57 @@ function handleDeleteLoan($id) {
         echo json_encode(["message" => "Loan agreement and its collections deleted successfully"]);
     } catch (PDOException $e) {
         $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleGetLoansByNominee() {
+    getAuthPayload();
+    $pdo = getDbConnection();
+    $nominee_id = isset($_GET['nominee_id']) ? (int)$_GET['nominee_id'] : null;
+
+    if (!$nominee_id) {
+        http_response_code(400);
+        echo json_encode(["error" => "nominee_id is required"]);
+        return;
+    }
+
+    try {
+        $query = "
+            SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type
+            FROM loans l 
+            JOIN customers c ON l.customer_id = c.id
+            WHERE l.is_deleted = 0 AND c.is_deleted = 0 AND l.status = 'active' AND c.nominee_id = ?
+            ORDER BY l.id DESC
+        ";
+        
+        $stmt = $pdo->prepare($query);
+        $stmt->execute([$nominee_id]);
+        $loans = $stmt->fetchAll();
+
+        // Fetch schedules
+        $schedStmt = $pdo->prepare("SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 ORDER BY installment_number ASC");
+        foreach ($loans as &$loan) {
+            $loan['loan_amount'] = (float)$loan['loan_amount'];
+            $loan['emi_amount'] = (float)$loan['emi_amount'];
+            $loan['excess_balance'] = (float)($loan['excess_balance'] ?? 0.00);
+            $loan['document_charges'] = (float)($loan['document_charges'] ?? 0.00);
+            if ($loan['disbursed_amount'] !== null) {
+                $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
+            }
+            
+            $schedStmt->execute([$loan['id']]);
+            $schedules = $schedStmt->fetchAll();
+            foreach ($schedules as &$s) {
+                $s['amount_due'] = (float)$s['amount_due'];
+                $s['amount_paid'] = (float)$s['amount_paid'];
+            }
+            $loan['schedules'] = $schedules;
+        }
+
+        echo json_encode($loans);
+    } catch (PDOException $e) {
         http_response_code(500);
         echo json_encode(["error" => "Database error: " . $e->getMessage()]);
     }

@@ -116,37 +116,17 @@ const seedDatabase = async () => {
             current.setDate(current.getDate() + 7);
           }
         } else {
-          // monthly: 4th Monday of each month
-          let year = current.getFullYear();
-          let month = current.getMonth();
-          if (current.getDate() > 25) { // fallback if date is too late in the month
-            month++;
+          // monthly: 28 days interval starting from first Monday
+          while (current.getDay() !== 1) {
+            current.setDate(current.getDate() + 1);
           }
           for (let i = 1; i <= count; i++) {
-            // Find 4th Monday of this month
-            let countMondays = 0;
-            let date = new Date(year, month, 1);
-            let dueDate = null;
-            while (date.getMonth() === month % 12) {
-              if (date.getDay() === 1) {
-                countMondays++;
-                if (countMondays === 4) {
-                  dueDate = new Date(date);
-                  break;
-                }
-              }
-              date.setDate(date.getDate() + 1);
-            }
-            if (!dueDate) {
-              // Fail-safe
-              dueDate = new Date(year, month, 25);
-            }
             schedule.push({
               installment_number: i,
-              due_date: dueDate.toISOString().split('T')[0],
+              due_date: new Date(current).toISOString().split('T')[0],
               amount_due: emi
             });
-            month++;
+            current.setDate(current.getDate() + 28);
           }
         }
         return schedule;

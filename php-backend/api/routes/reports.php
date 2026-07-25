@@ -56,10 +56,11 @@ function handleGetCollectedReport() {
 
             // Paginated List
             $dataQuery = "
-                SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, u.name as collector_name
+                SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as collector_name
                 FROM collections c
                 JOIN loans l ON c.loan_id = l.id
                 JOIN customers cust ON l.customer_id = cust.id
+                LEFT JOIN customers nom ON cust.nominee_id = nom.id
                 LEFT JOIN users u ON c.created_by = u.id
                 {$baseWhere}
                 ORDER BY c.payment_date DESC, c.id DESC
@@ -114,10 +115,11 @@ function handleGetCollectedReport() {
 
         // Full non-paginated list
         $dataQuery = "
-            SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, u.name as collector_name
+            SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as collector_name
             FROM collections c
             JOIN loans l ON c.loan_id = l.id
             JOIN customers cust ON l.customer_id = cust.id
+            LEFT JOIN customers nom ON cust.nominee_id = nom.id
             LEFT JOIN users u ON c.created_by = u.id
             {$baseWhere}
             ORDER BY c.payment_date DESC, c.id DESC
@@ -192,10 +194,11 @@ function handleGetPendingReport() {
 
             // Paginated List
             $dataQuery = "
-                SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, u.name as disbursed_by_name
+                SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as disbursed_by_name
                 FROM emi_schedules es
                 JOIN loans l ON es.loan_id = l.id
                 JOIN customers cust ON l.customer_id = cust.id
+                LEFT JOIN customers nom ON cust.nominee_id = nom.id
                 LEFT JOIN users u ON l.created_by = u.id
                 {$baseWhere}
                 ORDER BY es.due_date ASC, es.id ASC
@@ -248,10 +251,11 @@ function handleGetPendingReport() {
 
         // Full non-paginated list
         $dataQuery = "
-            SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, u.name as disbursed_by_name
+            SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as disbursed_by_name
             FROM emi_schedules es
             JOIN loans l ON es.loan_id = l.id
             JOIN customers cust ON l.customer_id = cust.id
+            LEFT JOIN customers nom ON cust.nominee_id = nom.id
             LEFT JOIN users u ON l.created_by = u.id
             {$baseWhere}
             ORDER BY es.due_date ASC, es.id ASC

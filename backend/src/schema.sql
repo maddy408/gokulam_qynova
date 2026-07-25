@@ -34,12 +34,14 @@ CREATE TABLE IF NOT EXISTS customers (
     customer_type ENUM('default', 'special') DEFAULT 'default',
     referer_name VARCHAR(255) NULL,
     referer_mobile VARCHAR(20) NULL,
+    nominee_id INT NULL,
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (created_by) REFERENCES users(id),
-    FOREIGN KEY (updated_by) REFERENCES users(id)
+    FOREIGN KEY (updated_by) REFERENCES users(id),
+    FOREIGN KEY (nominee_id) REFERENCES customers(id) ON DELETE SET NULL
 );
 
 -- 4. Loans Table

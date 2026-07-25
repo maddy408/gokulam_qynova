@@ -560,6 +560,7 @@ export default function ReportsPage() {
                       <tr>
                         <th>{t.date}</th>
                         <th>{t.fullName}</th>
+                        <th>{t.nominee}</th>
                         <th>{t.customerCode}</th>
                         <th>{t.loanCode}</th>
                         <th>{t.loanType}</th>
@@ -574,7 +575,7 @@ export default function ReportsPage() {
                     <tbody>
                       {paginatedData.length === 0 ? (
                         <tr>
-                          <td colSpan="11" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                          <td colSpan="12" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                             {t.noCollectionRecords}
                           </td>
                         </tr>
@@ -583,6 +584,7 @@ export default function ReportsPage() {
                           <tr key={c.id}>
                             <td>{formatDate(c.payment_date)}</td>
                             <td><strong>{c.customer_name}</strong></td>
+                            <td>{c.nominee_name || '-'}</td>
                             <td><span className="badge badge-info">{c.customer_code}</span></td>
                             <td><span className="badge badge-info">{c.loan_code}</span></td>
                             <td style={{ textTransform: 'capitalize' }}>{c.loan_type === 'weekly' ? t.weekly : t.monthly}</td>
@@ -657,6 +659,7 @@ export default function ReportsPage() {
                       <tr>
                         <th>{t.dueDate}</th>
                         <th>{t.fullName}</th>
+                        <th>{t.nominee}</th>
                         <th>{t.customerCode}</th>
                         <th>{t.loanCode}</th>
                         <th>{t.loanType}</th>
@@ -670,7 +673,7 @@ export default function ReportsPage() {
                     <tbody>
                       {paginatedData.length === 0 ? (
                         <tr>
-                          <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                          <td colSpan="11" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                             {t.noPendingRecords}
                           </td>
                         </tr>
@@ -681,6 +684,7 @@ export default function ReportsPage() {
                             <tr key={p.id}>
                               <td>{formatDate(p.due_date)}</td>
                               <td><strong>{p.customer_name}</strong></td>
+                              <td>{p.nominee_name || '-'}</td>
                               <td><span className="badge badge-info">{p.customer_code}</span></td>
                               <td><span className="badge badge-info">{p.loan_code}</span></td>
                               <td style={{ textTransform: 'capitalize' }}>{p.loan_type === 'weekly' ? t.weekly : t.monthly}</td>

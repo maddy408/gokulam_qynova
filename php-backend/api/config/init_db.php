@@ -117,6 +117,15 @@ function initDatabase() {
             $pdo->exec("ALTER TABLE customers ADD COLUMN referer_mobile VARCHAR(20) NULL");
         }
 
+        // Dynamically alter customers table to add nominee_id if it doesn't exist
+        try {
+            $pdo->query("SELECT nominee_id FROM customers LIMIT 1");
+        } catch (PDOException $e) {
+            logProgress("Adding nominee_id column to customers table...");
+            $pdo->exec("ALTER TABLE customers ADD COLUMN nominee_id INT NULL");
+            $pdo->exec("ALTER TABLE customers ADD FOREIGN KEY (nominee_id) REFERENCES customers(id) ON DELETE SET NULL");
+        }
+
         // Dynamically alter loans table to add excess_balance if it doesn't exist
         try {
             $pdo->query("SELECT excess_balance FROM loans LIMIT 1");

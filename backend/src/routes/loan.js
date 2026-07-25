@@ -62,21 +62,16 @@ function generateScheduleDates(loanType, startDateStr, count, settings) {
         dates.push(new Date(y, m, actualDate));
       }
     } else {
-      // day_of_week (e.g., 4th Monday)
-      const weekNum = settings.monthly_collection_day_week_number !== undefined ? settings.monthly_collection_day_week_number : 4;
+      // day_of_week (e.g., every 28 days starting from the first occurrence of the day of week)
       const dayOfWeek = settings.monthly_collection_day_of_week !== undefined ? settings.monthly_collection_day_of_week : 1;
-
-      // Find target date of current month
-      const currentMonthTarget = getNthWeekdayOfMonth(year, month, dayOfWeek, weekNum);
-      if (start > currentMonthTarget) {
-        month++;
+      let current = new Date(start);
+      // Find first occurrence of dayOfWeek starting from start date
+      while (current.getDay() !== dayOfWeek) {
+        current.setDate(current.getDate() + 1);
       }
-
       for (let i = 0; i < count; i++) {
-        const m = (month + i) % 12;
-        const y = year + Math.floor((month + i) / 12);
-        const targetDate = getNthWeekdayOfMonth(y, m, dayOfWeek, weekNum);
-        dates.push(targetDate);
+        dates.push(new Date(current));
+        current.setDate(current.getDate() + 28);
       }
     }
   }
@@ -295,6 +290,38 @@ router.get('/search', auth, async (req, res) => {
     res.json(loans);
   } catch (err) {
     console.error('Loan search error:', err);
+    res.status(500).json({ error: 'Database error' });
+  }
+});
+
+// GET /api/loans/by-nominee?nominee_id=XYZ
+router.get('/by-nominee', auth, async (req, res) => {
+  const { nominee_id } = req.query;
+  if (!nominee_id) {
+    return res.status(400).json({ error: 'nominee_id is required' });
+  }
+
+  try {
+    const [loans] = await db.query(
+      `SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type
+       FROM loans l
+       JOIN customers c ON l.customer_id = c.id
+       WHERE l.is_deleted = 0 AND c.is_deleted = 0 AND l.status = 'active' AND c.nominee_id = ?
+       ORDER BY l.id DESC`,
+      [nominee_id]
+    );
+
+    for (const loan of loans) {
+      const [schedules] = await db.query(
+        'SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 ORDER BY installment_number ASC',
+        [loan.id]
+      );
+      loan.schedules = schedules;
+    }
+
+    res.json(loans);
+  } catch (err) {
+    console.error('Fetch loans by nominee error:', err);
     res.status(500).json({ error: 'Database error' });
   }
 });

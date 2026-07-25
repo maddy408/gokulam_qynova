@@ -16,7 +16,7 @@ function handleGetCustomers() {
             $stmt = $pdo->query("SELECT COUNT(*) FROM customers WHERE is_deleted = 0");
             $total = $stmt->fetchColumn();
 
-            $stmt = $pdo->prepare("SELECT * FROM customers WHERE is_deleted = 0 ORDER BY name ASC LIMIT ? OFFSET ?");
+            $stmt = $pdo->prepare("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC LIMIT ? OFFSET ?");
             $stmt->bindValue(1, $limit, PDO::PARAM_INT);
             $stmt->bindValue(2, $offset, PDO::PARAM_INT);
             $stmt->execute();
@@ -29,7 +29,7 @@ function handleGetCustomers() {
             return;
         }
 
-        $stmt = $pdo->query("SELECT * FROM customers WHERE is_deleted = 0 ORDER BY name ASC");
+        $stmt = $pdo->query("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC");
         $rows = $stmt->fetchAll();
         echo json_encode($rows);
     } catch (PDOException $e) {
@@ -49,6 +49,7 @@ function handleCreateCustomer() {
     $customer_type = isset($body['customer_type']) ? trim($body['customer_type']) : 'default';
     $referer_name = isset($body['referer_name']) ? trim($body['referer_name']) : null;
     $referer_mobile = isset($body['referer_mobile']) ? trim($body['referer_mobile']) : null;
+    $nominee_id = isset($body['nominee_id']) && (int)$body['nominee_id'] > 0 ? (int)$body['nominee_id'] : null;
 
     if (empty($name) || empty($mobile)) {
         http_response_code(400);
@@ -68,10 +69,10 @@ function handleCreateCustomer() {
 
         $stmt = $pdo->prepare("
             INSERT INTO customers 
-            (customer_code, name, mobile, address, check_numbers, customer_type, referer_name, referer_mobile, created_by) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (customer_code, name, mobile, address, check_numbers, customer_type, referer_name, referer_mobile, nominee_id, created_by) 
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$customer_code, $name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $payload['userId']]);
+        $stmt->execute([$customer_code, $name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $nominee_id, $payload['userId']]);
         $customerId = $pdo->lastInsertId();
 
         // Audit Log
@@ -90,7 +91,8 @@ function handleCreateCustomer() {
                 "check_numbers" => $check_numbers,
                 "customer_type" => $customer_type,
                 "referer_name" => $referer_name,
-                "referer_mobile" => $referer_mobile
+                "referer_mobile" => $referer_mobile,
+                "nominee_id" => $nominee_id
             ]
         ]);
     } catch (PDOException $e) {
@@ -111,6 +113,7 @@ function handleUpdateCustomer($id) {
     $customer_type = isset($body['customer_type']) ? trim($body['customer_type']) : 'default';
     $referer_name = isset($body['referer_name']) ? trim($body['referer_name']) : null;
     $referer_mobile = isset($body['referer_mobile']) ? trim($body['referer_mobile']) : null;
+    $nominee_id = isset($body['nominee_id']) && (int)$body['nominee_id'] > 0 ? (int)$body['nominee_id'] : null;
 
     if (empty($name) || empty($mobile)) {
         http_response_code(400);
@@ -133,10 +136,10 @@ function handleUpdateCustomer($id) {
 
         $stmt = $pdo->prepare("
             UPDATE customers 
-            SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, referer_name = ?, referer_mobile = ?, updated_by = ?
+            SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, referer_name = ?, referer_mobile = ?, nominee_id = ?, updated_by = ?
             WHERE id = ?
         ");
-        $stmt->execute([$name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $payload['userId'], $id]);
+        $stmt->execute([$name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $nominee_id, $payload['userId'], $id]);
 
         // Audit Log
         logActivity($pdo, $payload['userId'], 'Customer Updated', "Updated customer details for {$name} ({$existing['customer_code']}).");

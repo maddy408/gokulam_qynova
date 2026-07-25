@@ -75,9 +75,9 @@ export default function App() {
     <div className="app-container">
       {/* Header / Nav */}
       <header className="app-header no-print">
-        <div className="brand">
-          <span className="brand-icon">
-            <Landmark size={24} />
+        <div className="brand" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span className="brand-icon" style={{ display: 'flex', alignItems: 'center' }}>
+            <img src="/logo.png" alt="Logo" style={{ height: '32px', width: 'auto', objectFit: 'contain' }} />
           </span>
           <span>{t.brandName}</span>
         </div>

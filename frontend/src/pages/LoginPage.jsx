@@ -50,9 +50,13 @@ export default function LoginPage({ onLoginSuccess }) {
           </select>
         </div>
 
-        <div className="brand" style={{ justifyContent: 'center', marginBottom: '1.5rem', fontSize: '1.5rem', color: '#000000' }}>
-          <span className="brand-icon">
-            <Landmark size={32} />
+        <div style={{ textAlign: 'center', fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-secondary)', marginBottom: '1rem', fontStyle: 'italic', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          {lang === 'ta' ? 'ஸ்ரீ முப்பிடாதி அம்மன் துணை' : 'Sri Muppidathi Amman Thunai'}
+        </div>
+
+        <div className="brand" style={{ justifyContent: 'center', marginBottom: '1.5rem', fontSize: '1.5rem', color: '#000000', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span className="brand-icon" style={{ display: 'flex', alignItems: 'center' }}>
+            <img src="/logo.png" alt="Logo" style={{ height: '40px', width: 'auto', objectFit: 'contain' }} />
           </span>
           <span>{t.brandName.toUpperCase()}</span>
         </div>
