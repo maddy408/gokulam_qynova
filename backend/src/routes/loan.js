@@ -306,9 +306,9 @@ router.get('/by-nominee', auth, async (req, res) => {
       `SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type
        FROM loans l
        JOIN customers c ON l.customer_id = c.id
-       WHERE l.is_deleted = 0 AND c.is_deleted = 0 AND l.status = 'active' AND c.nominee_id = ?
+       WHERE l.is_deleted = 0 AND c.is_deleted = 0 AND l.status = 'active' AND (c.nominee_id = ? OR c.id = ?)
        ORDER BY l.id DESC`,
-      [nominee_id]
+      [nominee_id, nominee_id]
     );
 
     for (const loan of loans) {
