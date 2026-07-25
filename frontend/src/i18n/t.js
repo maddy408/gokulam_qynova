@@ -553,7 +553,7 @@ export const en = {
   remarksOptional: 'Remarks (Optional)',
   confirmCollectionBtn: 'Confirm Collection',
   excessBalance: 'Excess Balance',
-  partialCollection: 'Partial Collection',
+  partialCollection: 'Split Collection',
   tamilActions: 'Actions',
   customerDeletedSuccess: 'Customer details successfully deleted.',
   customerDeleteError: 'Error occurred while deleting customer.',
