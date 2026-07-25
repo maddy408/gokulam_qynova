@@ -2,7 +2,7 @@
 
 export const ta = {
   // Brand & Navigation
-  brandName: 'கோகுலம் ஃபைனான்ஸ்',
+  brandName: 'கோகுல்',
   nominee: 'வாரிசுதாரர் (Nominee)',
   nomineeRequiredAlert: 'பரிந்துரைக்கப்பட்டவர் (Nominee) ஏற்கனவே வாடிக்கையாளராக இருக்க வேண்டும். முதலில் அவரை வாடிக்கையாளராக சேர்க்கவும்.',
   loadByNominee: 'பரிந்துரைக்கப்பட்டவர் மூலம் (Nominee):',
@@ -278,7 +278,7 @@ export const ta = {
   disbursementDetailsEdit: 'தொகையளிப்பு விவரங்களை திருத்து',
   disbursementDisabledNotice: 'தவணைகள் துவங்கப்பட்டதால் தொகையளிப்பு விவரங்களைத் திருத்த முடியாது',
   collectStatement: 'கடன் தவணை அறிக்கைப் பதிவேடு',
-  statementReceipt: 'கோகுலம் ஃபைனான்ஸ் - கடன் தவணை அறிக்கைப் பதிவேடு',
+  statementReceipt: 'கோகுல் - கடன் தவணை அறிக்கைப் பதிவேடு',
   statementGeneratedDate: 'உருவாக்கப்பட்ட தேதி',
   disbursedAmountText: 'வழங்கப்பட்ட தொகை',
   disbursedDateText: 'வழங்கப்பட்ட தேதி',
@@ -298,7 +298,7 @@ export const ta = {
 
 export const en = {
   // Brand & Navigation
-  brandName: 'Gokulam Finance',
+  brandName: 'Gokul',
   nominee: 'Nominee',
   nomineeRequiredAlert: 'Nominee must be an existing customer. Please add them as a customer first.',
   loadByNominee: 'Load by Nominee:',
@@ -574,7 +574,7 @@ export const en = {
   disbursementDetailsEdit: 'Edit Disbursement Details',
   disbursementDisabledNotice: 'Installments have started. Disbursement details cannot be edited.',
   collectStatement: 'Loan Statement Ledger',
-  statementReceipt: 'Gokulam Finance - Loan Statement Ledger',
+  statementReceipt: 'Gokul - Loan Statement Ledger',
   statementGeneratedDate: 'Generated Date',
   disbursedAmountText: 'Disbursed Amount',
   disbursedDateText: 'Disbursed Date',
@@ -602,9 +602,9 @@ const isDevEnv =
   ));
 
 if (isDevEnv) {
-  ta.brandName = 'qynova finance';
-  en.brandName = 'qynova finance';
-  ta.member = 'qynova';
-  en.member = 'qynova';
+  ta.brandName = 'Gokul';
+  en.brandName = 'Gokul';
+  ta.member = 'Gokul';
+  en.member = 'Gokul';
 }
 
