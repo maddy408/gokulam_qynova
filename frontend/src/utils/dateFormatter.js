@@ -1,7 +1,7 @@
 /**
- * Safe, timezone-independent formatter to output MM/DD/YYYY
+ * Safe, timezone-independent formatter to output DD/MM/YYYY
  * @param {string|null} dateStr - Date string from backend (e.g. YYYY-MM-DD or ISO string)
- * @returns {string} Formatted date (MM/DD/YYYY) or '-' if empty
+ * @returns {string} Formatted date (DD/MM/YYYY) or '-' if empty
  */
 export const formatDate = (dateStr) => {
   if (!dateStr) return '-';
@@ -13,5 +13,5 @@ export const formatDate = (dateStr) => {
   if (parts.length !== 3) return cleanDate; // Fallback to raw string if format is unexpected
   
   const [year, month, day] = parts;
-  return `${month}/${day}/${year}`;
+  return `${day}/${month}/${year}`;
 };

@@ -293,7 +293,9 @@ export const ta = {
   installmentNoLabel: 'தவணை எண்',
   loanCodeLabel: 'கடன் குறியீடு',
   remarksOptionalPlaceholder: 'குறிப்புகள் (விருப்பமான)',
-  exampleAmountPlaceholder: 'எ.கா. 50000'
+  exampleAmountPlaceholder: 'எ.கா. 50000',
+  otherCharges: 'இதர கட்டணம்',
+  pendingAmount: 'நிலுவைத் தொகை'
 };
 
 export const en = {
@@ -589,7 +591,9 @@ export const en = {
   installmentNoLabel: 'Installment No',
   loanCodeLabel: 'Loan Code',
   remarksOptionalPlaceholder: 'Remarks (Optional)',
-  exampleAmountPlaceholder: 'e.g. 50000'
+  exampleAmountPlaceholder: 'e.g. 50000',
+  otherCharges: 'Other Charges',
+  pendingAmount: 'Pending Amount'
 };
 
 const isDevEnv = 

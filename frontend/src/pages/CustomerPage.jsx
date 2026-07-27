@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { PlusCircle, Users, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2 } from 'lucide-react';
+import { getPaginationRange } from '../utils/pagination';
 
 export default function CustomerPage() {
   const { lang, t } = useLanguage();
@@ -405,14 +406,18 @@ export default function CustomerPage() {
               >
                 {t.prev}
               </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                <button
-                  key={page}
-                  className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
-                  onClick={() => setCurrentPage(page)}
-                >
-                  {page}
-                </button>
+              {getPaginationRange(currentPage, totalPages).map((page, index) => (
+                page === '...' ? (
+                  <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
+                ) : (
+                  <button
+                    key={page}
+                    className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
+                    onClick={() => setCurrentPage(page)}
+                  >
+                    {page}
+                  </button>
+                )
               ))}
               <button
                 className="pagination-btn"

@@ -4,6 +4,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { Landmark, CheckCircle2, AlertCircle, RefreshCw, FileText, Trash2, Edit, Pencil, Filter } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
+import { getPaginationRange } from '../utils/pagination';
 
 export default function LoanPage() {
   const { t } = useLanguage();
@@ -736,14 +737,18 @@ export default function LoanPage() {
               >
                 {t.prev}
               </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                <button
-                  key={page}
-                  className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
-                  onClick={() => setCurrentPage(page)}
-                >
-                  {page}
-                </button>
+              {getPaginationRange(currentPage, totalPages).map((page, index) => (
+                page === '...' ? (
+                  <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
+                ) : (
+                  <button
+                    key={page}
+                    className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
+                    onClick={() => setCurrentPage(page)}
+                  >
+                    {page}
+                  </button>
+                )
               ))}
               <button
                 className="pagination-btn"

@@ -4,6 +4,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { Search, IndianRupee, Calendar, User, FileText, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
+import { getPaginationRange } from '../utils/pagination';
 
 export default function CollectionPage({ customerType = 'default' }) {
   const { lang, t } = useLanguage();
@@ -126,16 +127,33 @@ export default function CollectionPage({ customerType = 'default' }) {
   };
 
   const handleExportStatementCSV = () => {
-    if (!selectedLoan || !selectedLoan.schedules) return;
+    if (!selectedLoan) return;
 
-    const headers = [t.installmentNo, t.dueDate, t.emiAmount, t.paidAmount, t.paidDate, t.status];
-    const rows = selectedLoan.schedules.map(inst => [
+    const headers = [
+      t.installmentNo, 
+      t.dueDate, 
+      t.emiAmount, 
+      t.otherCharges || (lang === 'ta' ? 'இதர கட்டணம்' : 'Other Charges'),
+      t.paidAmount, 
+      t.pendingAmount || (lang === 'ta' ? 'நிலுவைத் தொகை' : 'Pending Amount'),
+      t.paidDate, 
+      t.status
+    ];
+    const rows = visibleSchedules.map(inst => [
       `#${inst.installment_number}`,
       formatDate(inst.due_date),
       inst.amount_due,
+      getInstallmentDocumentCharges(inst.id),
       inst.amount_paid,
+      parseFloat(inst.amount_due) - parseFloat(inst.amount_paid),
       formatDate(inst.paid_date),
-      inst.status === 'paid' ? t.completed : (inst.status === 'partially_paid' ? t.partiallyPaid : t.pending)
+      inst.status === 'paid' 
+        ? t.completed 
+        : (inst.status === 'partially_paid' 
+            ? t.partiallyPaid 
+            : (showDangerWarning 
+                ? (lang === 'ta' ? 'நிலுவை (எச்சரிக்கை)' : 'Pending (Warning)') 
+                : t.pending))
     ]);
 
     const escapeCSV = (val) => {
@@ -462,6 +480,291 @@ export default function CollectionPage({ customerType = 'default' }) {
     }
   };
 
+  const handlePrintReceipt = (collection) => {
+    if (!selectedLoan) return;
+
+    let items = [];
+    if (collection.collection_group) {
+      items = selectedLoan.collections.filter(c => c.collection_group === collection.collection_group);
+      items.sort((a, b) => a.installment_number - b.installment_number);
+    } else {
+      items = [collection];
+    }
+
+    const totalReceived = items.reduce((sum, x) => sum + parseFloat(x.amount_received || 0), 0);
+    const totalDocCharges = items.reduce((sum, x) => sum + parseFloat(x.document_charges || 0), 0);
+    const totalEmiPaid = totalReceived - totalDocCharges;
+
+    const installmentNumbersStr = items.map(x => `#${x.installment_number}`).join(', ');
+    const receiptId = collection.collection_group || `RCT-${collection.id.toString().padStart(6, '0')}`;
+    const paymentDateStr = formatDate(collection.payment_date);
+
+    const printWindow = window.open('', '_blank', 'width=600,height=700');
+    if (!printWindow) {
+      alert(lang === 'ta' ? 'பாப்-அப் பிளாக் செய்யப்பட்டுள்ளது. அனுமதியளிக்கவும்.' : 'Popup blocked! Please allow popups to print receipt.');
+      return;
+    }
+
+    const htmlContent = `
+<!DOCTYPE html>
+<html>
+<head>
+  <title>${lang === 'ta' ? 'வசூல் ரசீது' : 'Payment Receipt'} - ${selectedLoan.customer_name}</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      margin: 0;
+      padding: 20px;
+      color: #333;
+      background-color: #fff;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .receipt-card {
+      max-width: 440px;
+      margin: 0 auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 20px;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+    }
+    .header {
+      text-align: center;
+      margin-bottom: 20px;
+      border-bottom: 2px dashed #cbd5e1;
+      padding-bottom: 12px;
+    }
+    .header h2 {
+      margin: 0;
+      color: #1d4ed8;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+    .header p {
+      margin: 4px 0 0 0;
+      font-size: 12px;
+      color: #64748b;
+      font-weight: 500;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      font-size: 12px;
+      margin-bottom: 15px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .meta-item span {
+      display: block;
+      color: #64748b;
+      font-size: 10px;
+      text-transform: uppercase;
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+    .meta-item strong {
+      color: #0f172a;
+      font-size: 13px;
+    }
+    .customer-info {
+      background-color: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 15px;
+      font-size: 13px;
+    }
+    .customer-info h4 {
+      margin: 0 0 6px 0;
+      color: #64748b;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      font-weight: 600;
+    }
+    .customer-name {
+      font-weight: 700;
+      color: #0f172a;
+      font-size: 14px;
+    }
+    .customer-details {
+      margin-top: 4px;
+      font-size: 12px;
+      color: #475569;
+    }
+    .details-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 15px;
+    }
+    .details-table th {
+      text-align: left;
+      color: #64748b;
+      font-weight: 600;
+      padding: 6px 0;
+      border-bottom: 1px solid #cbd5e1;
+      font-size: 11px;
+      text-transform: uppercase;
+    }
+    .details-table td {
+      padding: 8px 0;
+      border-bottom: 1px solid #e2e8f0;
+      color: #334155;
+    }
+    .amount-col {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .total-row td {
+      font-weight: 700;
+      color: #0f172a;
+      border-bottom: 2px solid #0f172a;
+      font-size: 14px;
+      padding-top: 10px;
+    }
+    .signature-section {
+      margin-top: 35px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      font-size: 12px;
+    }
+    .sig-box {
+      text-align: center;
+    }
+    .sig-line {
+      border-top: 1px dashed #cbd5e1;
+      margin-top: 30px;
+      padding-top: 5px;
+      color: #64748b;
+      font-weight: 500;
+    }
+    .footer {
+      margin-top: 25px;
+      text-align: center;
+      font-size: 11px;
+      color: #94a3b8;
+      border-top: 1px solid #f1f5f9;
+      padding-top: 10px;
+    }
+    @media print {
+      body {
+        padding: 0;
+      }
+      .receipt-card {
+        border: none;
+        box-shadow: none;
+        padding: 10px;
+        max-width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="receipt-card">
+    <div class="header">
+      <h2>${lang === 'ta' ? 'கோகுல் ஃபைனான்ஸ்' : 'GOKUL FINANCE'}</h2>
+      <p>${lang === 'ta' ? 'தவணை வசூல் ரசீது' : 'EMI Collection Receipt'}</p>
+    </div>
+    
+    <div class="meta-grid">
+      <div class="meta-item">
+        <span>${lang === 'ta' ? 'ரசீது எண்' : 'Receipt No'}</span>
+        <strong>${receiptId}</strong>
+      </div>
+      <div class="meta-item">
+        <span>${lang === 'ta' ? 'வசூல் தேதி' : 'Collection Date'}</span>
+        <strong>${paymentDateStr}</strong>
+      </div>
+      <div class="meta-item">
+        <span>${lang === 'ta' ? 'ஒப்பந்த எண்' : 'Loan Code'}</span>
+        <strong>${selectedLoan.loan_code}</strong>
+      </div>
+      <div class="meta-item">
+        <span>${lang === 'ta' ? 'செலுத்தும் முறை' : 'Payment Mode'}</span>
+        <strong>${collection.payment_mode}</strong>
+      </div>
+    </div>
+
+    <div class="customer-info">
+      <h4>${lang === 'ta' ? 'வாடிக்கையாளர் விவரம்' : 'Customer Details'}</h4>
+      <div class="customer-name">${selectedLoan.customer_name}</div>
+      <div class="customer-details">
+        ${lang === 'ta' ? 'குறியீடு' : 'Code'}: ${selectedLoan.customer_code} | ${lang === 'ta' ? 'கைபேசி' : 'Mobile'}: ${selectedLoan.mobile}
+      </div>
+    </div>
+
+    <div style="font-size: 11px; font-weight: 600; text-transform: uppercase; color: #64748b; margin-bottom: 6px;">
+      ${lang === 'ta' ? 'கட்டண விவரங்கள்' : 'Payment Breakdown'}
+    </div>
+    <table class="details-table">
+      <thead>
+        <tr>
+          <th>${lang === 'ta' ? 'விளக்கம்' : 'Description'}</th>
+          <th class="amount-col">${lang === 'ta' ? 'தொகை' : 'Amount'}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            ${lang === 'ta' ? 'தவணை செலுத்துகை' : 'EMI Installment Amount'}
+            <div style="font-size: 11px; color: #64748b; margin-top: 2px;">
+              ${lang === 'ta' ? `தவணை எண்: ${installmentNumbersStr}` : `Installment No: ${installmentNumbersStr}`}
+            </div>
+          </td>
+          <td class="amount-col">₹${totalEmiPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+        </tr>
+        \${totalDocCharges > 0 ? \`
+        <tr>
+          <td>\${lang === 'ta' ? 'ஆவணக் கட்டணம்' : 'Document Charges'}</td>
+          <td class="amount-col">₹\${totalDocCharges.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+        </tr>
+        \` : ''}
+        <tr class="total-row">
+          <td>${lang === 'ta' ? 'பெறப்பட்ட மொத்தத் தொகை' : 'Total Amount Received'}</td>
+          <td class="amount-col">₹${totalReceived.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    \${collection.remarks ? \`
+    <div style="font-size: 12px; color: #475569; margin-top: 10px; background-color: #f8fafc; padding: 8px; border-radius: 4px; border: 1px solid #e2e8f0;">
+      <strong>\${lang === 'ta' ? 'குறிப்புகள்' : 'Remarks'}:</strong> \${collection.remarks}
+    </div>
+    \` : ''}
+
+    <div class="signature-section">
+      <div class="sig-box">
+        <div class="sig-line">${lang === 'ta' ? 'வாடிக்கையாளர் கையொப்பம்' : 'Customer Signature'}</div>
+      </div>
+      <div class="sig-box">
+        <div class="sig-line">${lang === 'ta' ? 'வசூலித்தவர்' : 'Collected By'}<br/><span style="font-size: 11px; color: #334155; font-weight: bold; margin-top: 4px; display: block;">\${collection.collector_name || 'Staff'}</span></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      Thank you for your business!
+    </div>
+  </div>
+
+  <script>
+    window.onload = function() {
+      window.print();
+      setTimeout(function() { window.close(); }, 500);
+    };
+  </script>
+</body>
+</html>
+    `;
+
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+  };
+
   const openDisburseModal = () => {
     if (!selectedLoan || !selectedLoan.schedules) return;
 
@@ -536,14 +839,48 @@ export default function CollectionPage({ customerType = 'default' }) {
   const startIndex = (currentPage - 1) * pageSize;
   const endIndex = Math.min(startIndex + pageSize, totalItems);
 
+  const todayStr = new Date().toISOString().split('T')[0];
+  const visibleSchedules = (selectedLoan?.schedules || []).filter(inst => {
+    const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+    return instDate <= todayStr;
+  });
+
+  const unpaidCount = visibleSchedules.filter(inst => inst.status !== 'paid').length;
+  const showDangerWarning = unpaidCount >= 2;
+
+  const getInstallmentDocumentCharges = (instId) => {
+    if (!selectedLoan || !selectedLoan.collections) return 0;
+    return selectedLoan.collections
+      .filter(c => Number(c.emi_schedule_id) === Number(instId))
+      .reduce((sum, c) => sum + parseFloat(c.document_charges || 0), 0);
+  };
+
   return (
     <div>
       {selectedLoan && (
         <div className="print-banner">
-          <div className="print-title">{t.brandName}</div>
-          <p style={{ margin: '0.25rem 0 0 0', fontWeight: 600 }}>{t.collectStatement}</p>
-          <div className="print-date" style={{ marginTop: '0.4rem' }}>
-            {t.statementGeneratedDate}: {new Date().toLocaleString('en-IN')}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <div className="print-title">{t.brandName}</div>
+            <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>
+              {t.statementGeneratedDate}: {new Date().toLocaleDateString('en-IN')}
+            </div>
+          </div>
+          <p style={{ margin: '0.25rem 0 0.75rem 0', fontWeight: 700, fontSize: '1.1rem', borderBottom: '1px solid #000', paddingBottom: '4px', textTransform: 'uppercase' }}>
+            {t.collectStatement}
+          </p>
+          
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px 20px', fontSize: '0.85rem', marginBottom: '1rem', marginTop: '0.5rem' }}>
+            <div><strong>{t.fullName}:</strong> {selectedLoan.customer_name}</div>
+            <div><strong>{t.customerCode}:</strong> {selectedLoan.customer_code}</div>
+            <div><strong>{t.mobileNumber}:</strong> {selectedLoan.mobile}</div>
+            
+            <div><strong>{t.loanCode}:</strong> {selectedLoan.loan_code}</div>
+            <div><strong>{t.loanType}:</strong> {selectedLoan.loan_type === 'weekly' ? t.weekly : t.monthly}</div>
+            <div><strong>{t.startDate}:</strong> {formatDate(selectedLoan.start_date)}</div>
+            
+            <div><strong>{t.totalLoanAmount}:</strong> ₹{parseFloat(selectedLoan.loan_amount).toLocaleString('en-IN')}</div>
+            <div><strong>{t.emiAmount}:</strong> ₹{parseFloat(selectedLoan.emi_amount).toLocaleString('en-IN')}</div>
+            <div><strong>{t.tenureCount}:</strong> {selectedLoan.no_of_count}</div>
           </div>
         </div>
       )}
@@ -714,14 +1051,18 @@ export default function CollectionPage({ customerType = 'default' }) {
                   >
                     {t.prev}
                   </button>
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                    <button
-                      key={page}
-                      className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
-                      onClick={() => setCurrentPage(page)}
-                    >
-                      {page}
-                    </button>
+                  {getPaginationRange(currentPage, totalPages).map((page, index) => (
+                    page === '...' ? (
+                      <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
+                    ) : (
+                      <button
+                        key={page}
+                        className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
+                        onClick={() => setCurrentPage(page)}
+                      >
+                        {page}
+                      </button>
+                    )
                   ))}
                   <button
                     className="pagination-btn"
@@ -788,6 +1129,16 @@ export default function CollectionPage({ customerType = 'default' }) {
                 </span>
               </div>
             </div>
+            {showDangerWarning && (
+              <div className="customer-detail-row" style={{ backgroundColor: '#fee2e2', borderRadius: '4px', padding: '6px 8px', marginTop: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div className="detail-label" style={{ color: '#b91c1c', fontWeight: 700, margin: 0 }}>
+                  {lang === 'ta' ? 'எச்சரிக்கை:' : 'Warning:'}
+                </div>
+                <div className="detail-value" style={{ color: '#b91c1c', fontWeight: 700, margin: 0 }}>
+                  {lang === 'ta' ? `${unpaidCount} தவணைகள் நிலுவை!` : `${unpaidCount} EMIs Unpaid!`}
+                </div>
+              </div>
+            )}
             
             <div className="customer-detail-row" style={{ borderTop: '1px solid var(--border-color)', marginTop: '0.75rem', paddingTop: '0.75rem' }}>
               <div className="detail-label">{t.disbursementStatus}</div>
@@ -880,16 +1231,16 @@ export default function CollectionPage({ customerType = 'default' }) {
                       fontSize: '0.85rem'
                     }}
                     onClick={() => {
-                      const selectedInsts = selectedLoan.schedules.filter(inst => selectedInstIds.includes(inst.id));
+                      const selectedInsts = visibleSchedules.filter(inst => selectedInstIds.includes(inst.id));
                       openBulkCollectionModal(selectedInsts);
                     }}
                   >
                     {lang === 'ta' ? `தேர்ந்தெடுக்கப்பட்டவற்றை செலுத்து (₹${
-                      selectedLoan.schedules
+                      visibleSchedules
                         .filter(inst => selectedInstIds.includes(inst.id))
                         .reduce((sum, inst) => sum + (parseFloat(inst.amount_due) - parseFloat(inst.amount_paid)), 0)
                     })` : `Pay Selected (${selectedInstIds.length}) - ₹${
-                      selectedLoan.schedules
+                      visibleSchedules
                         .filter(inst => selectedInstIds.includes(inst.id))
                         .reduce((sum, inst) => sum + (parseFloat(inst.amount_due) - parseFloat(inst.amount_paid)), 0)
                     }`}
@@ -903,23 +1254,35 @@ export default function CollectionPage({ customerType = 'default' }) {
                 </button>
               </div>
             </div>
+
+            {showDangerWarning && (
+              <div className="alert alert-danger no-print" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '8px', padding: '0.75rem 1rem' }}>
+                <AlertCircle size={18} />
+                <span>
+                  <strong>{lang === 'ta' ? 'நிலுவை எச்சரிக்கை:' : 'Overdue Warning:'}</strong>{' '}
+                  {lang === 'ta' 
+                    ? `இந்தக் கணக்கில் ${unpaidCount} தவணைகள் செலுத்தப்படவில்லை!` 
+                    : `There are ${unpaidCount} unpaid EMIs on this account!`}
+                </span>
+              </div>
+            )}
             <div className="table-wrapper" style={{ maxWidth: '100%', overflowX: 'auto' }}>
               <table className="table">
                 <thead>
                   <tr>
                     <th style={{ width: '40px' }} className="no-print">
-                      {selectedLoan.schedules && selectedLoan.schedules.some(inst => inst.status !== 'paid') && (
+                      {visibleSchedules.some(inst => inst.status !== 'paid') && (
                         <input
                           type="checkbox"
                           style={{ transform: 'scale(1.2)', cursor: 'pointer' }}
                           checked={
-                            selectedLoan.schedules
+                            visibleSchedules
                               .filter(inst => inst.status !== 'paid')
                               .every(inst => selectedInstIds.includes(inst.id))
                           }
                           onChange={(e) => {
                             if (e.target.checked) {
-                              const pendingIds = selectedLoan.schedules
+                              const pendingIds = visibleSchedules
                                 .filter(inst => inst.status !== 'paid')
                                 .map(inst => inst.id);
                               setSelectedInstIds(pendingIds);
@@ -933,14 +1296,16 @@ export default function CollectionPage({ customerType = 'default' }) {
                     <th>{t.installmentNo}</th>
                     <th>{t.startDate}</th>
                     <th>{t.emiAmount}</th>
+                    <th>{t.otherCharges || (lang === 'ta' ? 'இதர கட்டணம்' : 'Other Charges')}</th>
                     <th>{t.paidAmount}</th>
+                    <th>{t.pendingAmount || (lang === 'ta' ? 'நிலுவைத் தொகை' : 'Pending Amount')}</th>
                     <th>{t.paidDate}</th>
                     <th>{t.status}</th>
                     <th style={{ textAlign: 'right' }}>{t.actions}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedLoan.schedules && selectedLoan.schedules.map(inst => (
+                  {visibleSchedules.map(inst => (
                     <tr key={inst.id}>
                       <td className="no-print">
                         {inst.status !== 'paid' && selectedLoan.status === 'active' ? (
@@ -961,13 +1326,36 @@ export default function CollectionPage({ customerType = 'default' }) {
                       <td><strong>#{inst.installment_number}</strong></td>
                       <td>{formatDate(inst.due_date)}</td>
                       <td>₹{inst.amount_due}</td>
+                      <td>₹{getInstallmentDocumentCharges(inst.id).toLocaleString('en-IN')}</td>
                       <td>₹{inst.amount_paid}</td>
+                      <td>
+                        {(() => {
+                          const pendingAmt = parseFloat(inst.amount_due) - parseFloat(inst.amount_paid);
+                          const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+                          const isOverdue = instDate < todayStr && pendingAmt > 0;
+                          return (
+                            <span style={isOverdue ? { color: 'var(--danger)', fontWeight: 700 } : {}}>
+                              ₹{pendingAmt.toLocaleString('en-IN')}
+                            </span>
+                          );
+                        })()}
+                      </td>
                       <td>{formatDate(inst.paid_date)}</td>
                       <td>
                         <span className={`badge badge-${
-                          inst.status === 'paid' ? 'success' : (inst.status === 'partially_paid' ? 'info' : 'warning')
+                          inst.status === 'paid' 
+                            ? 'success' 
+                            : (showDangerWarning 
+                                ? 'danger' 
+                                : (inst.status === 'partially_paid' ? 'info' : 'warning'))
                         }`}>
-                          {inst.status === 'paid' ? t.completedStatus : (inst.status === 'partially_paid' ? t.partiallyPaid : t.pending)}
+                          {inst.status === 'paid' 
+                            ? t.completedStatus 
+                            : (inst.status === 'partially_paid' 
+                                ? t.partiallyPaid 
+                                : (showDangerWarning 
+                                    ? (lang === 'ta' ? 'நிலுவை (எச்சரிக்கை)' : 'PENDING (WARNING)') 
+                                    : t.pending))}
                         </span>
                       </td>
                       <td style={{ textAlign: 'right' }}>
@@ -1028,9 +1416,14 @@ export default function CollectionPage({ customerType = 'default' }) {
                       <td>{c.collector_name || 'Staff'}</td>
                       <td style={{ fontSize: '0.8rem', maxWidth: '150px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={c.remarks}>{c.remarks || '-'}</td>
                       <td style={{ textAlign: 'right', paddingRight: '1rem' }}>
-                        <button className="btn btn-secondary btn-sm" onClick={() => openEditCollectionModal(c)}>
-                          {t.edit}
-                        </button>
+                        <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
+                          <button className="btn btn-secondary btn-sm" onClick={() => handlePrintReceipt(c)}>
+                            {lang === 'ta' ? 'அச்சிடு' : 'Print'}
+                          </button>
+                          <button className="btn btn-secondary btn-sm" onClick={() => openEditCollectionModal(c)}>
+                            {t.edit}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

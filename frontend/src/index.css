@@ -815,10 +815,7 @@ button, input, select, textarea {
   }
   
   .customer-card-info {
-    margin-bottom: 1.5rem !important;
-    border: 1px solid #cbd5e1 !important;
-    padding: 1rem !important;
-    border-radius: 4px !important;
+    display: none !important;
   }
   
   .app-main {
