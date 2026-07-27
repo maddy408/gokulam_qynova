@@ -438,6 +438,29 @@ function handleUpdateLoan($id) {
             return;
         }
 
+        $isDisbursed = ($existing['disbursed_amount'] !== null && (float)$existing['disbursed_amount'] > 0);
+
+        // Clear disbursement if the disbursement date is before the new start date
+        if ($isDisbursed && $existing['disbursed_date'] && substr($existing['disbursed_date'], 0, 10) < substr($start_date, 0, 10)) {
+            $stmt = $pdo->prepare("
+                UPDATE loans 
+                SET disbursed_amount = NULL, disbursed_date = NULL, status = 'pending', updated_by = ?
+                WHERE id = ?
+            ");
+            $stmt->execute([$payload['userId'], $id]);
+            
+            $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1 WHERE loan_id = ?");
+            $stmt->execute([$id]);
+            
+            $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ?");
+            $stmt->execute([$id]);
+            
+            $isDisbursed = false;
+            $existing['disbursed_amount'] = null;
+            $existing['disbursed_date'] = null;
+            $existing['status'] = 'pending';
+        }
+
         // Check if any EMI payment has already been collected
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM emi_schedules WHERE loan_id = ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0");
         $stmt->execute([$id]);
@@ -453,7 +476,6 @@ function handleUpdateLoan($id) {
         $finalLoanCode = !empty($loan_code) ? $loan_code : $existing['loan_code'];
 
         $db_emi_amount = $emi_amount;
-        $isDisbursed = ($existing['disbursed_amount'] !== null && (float)$existing['disbursed_amount'] > 0);
         if ($isDisbursed) {
             $db_emi_amount = (float)$existing['emi_amount'];
         }
@@ -465,37 +487,6 @@ function handleUpdateLoan($id) {
             WHERE id = ?
         ");
         $stmt->execute([$customer_id, $finalLoanCode, $loan_amount, $db_emi_amount, $emi_amount, $loan_type, $no_of_count, $start_date, $payload['userId'], $id]);
-
-        // Soft delete old unpaid schedules
-        $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ? AND status != 'paid' AND amount_paid = 0 AND is_deleted = 0");
-        $stmt->execute([$id]);
-
-        // Update amount_due for the preserved paid schedules
-        if ($isDisbursed) {
-            // Update preserved schedules before the disbursement date to the new agreement EMI
-            $stmt = $pdo->prepare("
-                UPDATE emi_schedules 
-                SET amount_due = ? 
-                WHERE loan_id = ? AND due_date < ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0
-            ");
-            $stmt->execute([$emi_amount, $id, $existing['disbursed_date']]);
-
-            // Update preserved schedules on or after the disbursement date to the rescheduled EMI
-            $stmt = $pdo->prepare("
-                UPDATE emi_schedules 
-                SET amount_due = ? 
-                WHERE loan_id = ? AND due_date >= ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0
-            ");
-            $stmt->execute([$db_emi_amount, $id, $existing['disbursed_date']]);
-        } else {
-            // Not disbursed: update all preserved schedules to the new agreement EMI
-            $stmt = $pdo->prepare("
-                UPDATE emi_schedules 
-                SET amount_due = ? 
-                WHERE loan_id = ? AND (status = 'paid' OR amount_paid > 0) AND is_deleted = 0
-            ");
-            $stmt->execute([$emi_amount, $id]);
-        }
 
         // Get settings
         $stmt = $pdo->query("SELECT * FROM loan_settings ORDER BY id DESC LIMIT 1");
@@ -509,17 +500,49 @@ function handleUpdateLoan($id) {
 
         // Generate new schedules
         $dueDates = generateScheduleDates($loan_type, $start_date, $no_of_count, $settings);
-        $schedStmt = $pdo->prepare("
-            INSERT INTO emi_schedules (loan_id, installment_number, due_date, amount_due, created_by) 
-            VALUES (?, ?, ?, ?, ?)
-        ");
-        for ($i = $k; $i < count($dueDates); $i++) {
+
+        // Fetch existing active schedules
+        $stmt = $pdo->prepare("SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 ORDER BY installment_number ASC, id ASC");
+        $stmt->execute([$id]);
+        $activeSchedules = $stmt->fetchAll();
+        $activeCount = count($activeSchedules);
+
+        // Update existing active schedules or insert new ones
+        for ($i = 0; $i < $no_of_count; $i++) {
             $due_date = $dueDates[$i];
             $sched_emi = $emi_amount;
             if ($isDisbursed && $existing['disbursed_date'] && substr($due_date, 0, 10) >= substr($existing['disbursed_date'], 0, 10)) {
                 $sched_emi = $db_emi_amount;
             }
-            $schedStmt->execute([$id, $i + 1, $due_date, $sched_emi, $payload['userId']]);
+
+            if ($i < $activeCount) {
+                $schedId = $activeSchedules[$i]['id'];
+                $updStmt = $pdo->prepare("
+                    UPDATE emi_schedules 
+                    SET installment_number = ?, due_date = ?, amount_due = ? 
+                    WHERE id = ?
+                ");
+                $updStmt->execute([$i + 1, $due_date, $sched_emi, $schedId]);
+            } else {
+                $insStmt = $pdo->prepare("
+                    INSERT INTO emi_schedules (loan_id, installment_number, due_date, amount_due, created_by) 
+                    VALUES (?, ?, ?, ?, ?)
+                ");
+                $insStmt->execute([$id, $i + 1, $due_date, $sched_emi, $payload['userId']]);
+            }
+        }
+
+        // Soft delete any excess active schedules
+        if ($activeCount > $no_of_count) {
+            for ($i = $no_of_count; $i < $activeCount; $i++) {
+                $schedId = $activeSchedules[$i]['id'];
+                
+                $delCollStmt = $pdo->prepare("UPDATE collections SET is_deleted = 1 WHERE emi_schedule_id = ?");
+                $delCollStmt->execute([$schedId]);
+                
+                $delSchedStmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE id = ?");
+                $delSchedStmt->execute([$schedId]);
+            }
         }
 
         // Audit log
