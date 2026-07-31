@@ -840,12 +840,12 @@ export default function CollectionPage({ customerType = 'default' }) {
   const endIndex = Math.min(startIndex + pageSize, totalItems);
 
   const todayStr = new Date().toISOString().split('T')[0];
-  const visibleSchedules = (selectedLoan?.schedules || []).filter(inst => {
-    const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
-    return instDate <= todayStr;
-  });
+  const visibleSchedules = selectedLoan?.schedules || [];
 
-  const unpaidCount = visibleSchedules.filter(inst => inst.status !== 'paid').length;
+  const unpaidCount = (selectedLoan?.schedules || []).filter(inst => {
+    const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+    return instDate <= todayStr && inst.status !== 'paid';
+  }).length;
   const showDangerWarning = unpaidCount >= 2;
 
   const getInstallmentDocumentCharges = (instId) => {
@@ -1327,7 +1327,23 @@ export default function CollectionPage({ customerType = 'default' }) {
                       <td>{formatDate(inst.due_date)}</td>
                       <td>₹{inst.amount_due}</td>
                       <td>₹{getInstallmentDocumentCharges(inst.id).toLocaleString('en-IN')}</td>
-                      <td>₹{inst.amount_paid}</td>
+                      <td>
+                        {(() => {
+                          const dueDateStr = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+                          const paidDateStr = inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '';
+                          const isPaidLate = inst.paid_date && paidDateStr > dueDateStr;
+                          return (
+                            <span style={isPaidLate ? { color: 'var(--danger)', fontWeight: 700 } : {}}>
+                              ₹{inst.amount_paid}
+                              {isPaidLate && (
+                                <div style={{ fontSize: '0.675rem', color: 'var(--danger)', fontWeight: 600 }}>
+                                  {lang === 'ta' ? 'நிலுவை வசூல்' : 'Overdue Paid'}
+                                </div>
+                              )}
+                            </span>
+                          );
+                        })()}
+                      </td>
                       <td>
                         {(() => {
                           const pendingAmt = parseFloat(inst.amount_due) - parseFloat(inst.amount_paid);
@@ -1342,21 +1358,46 @@ export default function CollectionPage({ customerType = 'default' }) {
                       </td>
                       <td>{formatDate(inst.paid_date)}</td>
                       <td>
-                        <span className={`badge badge-${
-                          inst.status === 'paid' 
-                            ? 'success' 
-                            : (showDangerWarning 
-                                ? 'danger' 
-                                : (inst.status === 'partially_paid' ? 'info' : 'warning'))
-                        }`}>
-                          {inst.status === 'paid' 
-                            ? t.completedStatus 
-                            : (inst.status === 'partially_paid' 
-                                ? t.partiallyPaid 
-                                : (showDangerWarning 
-                                    ? (lang === 'ta' ? 'நிலுவை (எச்சரிக்கை)' : 'PENDING (WARNING)') 
-                                    : t.pending))}
-                        </span>
+                        {(() => {
+                          const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+                          const isOverdue = instDate < todayStr && inst.status !== 'paid';
+                          const dueDateStr = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+                          const paidDateStr = inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '';
+                          const isPaidLate = inst.paid_date && paidDateStr > dueDateStr;
+
+                          if (inst.status === 'paid') {
+                            return (
+                              <div>
+                                <span className="badge badge-success">
+                                  {t.completedStatus}
+                                </span>
+                                {isPaidLate && (
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--danger)', fontWeight: 700, marginTop: '2px' }}>
+                                    {lang === 'ta' ? 'தாமதக் கட்டணம்' : 'Paid Late'}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          } else if (inst.status === 'partially_paid') {
+                            return (
+                              <span className="badge badge-info">
+                                {t.partiallyPaid}
+                              </span>
+                            );
+                          } else if (isOverdue) {
+                            return (
+                              <span className="badge badge-danger">
+                                {lang === 'ta' ? 'நிலுவை (எச்சரிக்கை)' : 'PENDING (WARNING)'}
+                              </span>
+                            );
+                          } else {
+                            return (
+                              <span className="badge badge-warning">
+                                {t.pending}
+                              </span>
+                            );
+                          }
+                        })()}
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         {inst.status !== 'paid' && selectedLoan.status === 'active' ? (
