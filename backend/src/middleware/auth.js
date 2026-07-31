@@ -16,10 +16,13 @@ module.exports = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET || 'gokulam_finance_jwt_secret_key_1010');
     
-    // Check if current token matches the last login token in the database
-    const [rows] = await db.query('SELECT last_token FROM users WHERE id = ?', [decoded.userId]);
-    if (rows.length === 0 || rows[0].last_token !== token) {
-      return res.status(401).json({ error: 'Logged in on another device' });
+    // Check if current token matches the last login token in the database (skip in development)
+    const isDev = process.env.NODE_ENV === 'development';
+    if (!isDev) {
+      const [rows] = await db.query('SELECT last_token FROM users WHERE id = ?', [decoded.userId]);
+      if (rows.length === 0 || rows[0].last_token !== token) {
+        return res.status(401).json({ error: 'Logged in on another device' });
+      }
     }
 
     req.userId = decoded.userId;
