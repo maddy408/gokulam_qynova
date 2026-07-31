@@ -60,13 +60,13 @@ export default function CustomerPage() {
   const [listLoading, setListLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
-  const pageSize = 10;
+  const pageSize = 20;
 
-  const fetchCustomers = async (page = 1) => {
+  const fetchCustomers = async (page = 1, append = false) => {
     setListLoading(true);
     try {
       const res = await api.getCustomers({ page, limit: pageSize });
-      setCustomers(res.data || []);
+      setCustomers(prev => append ? [...prev, ...(res.data || [])] : (res.data || []));
       setTotalItems(res.total || 0);
     } catch (err) {
       console.error(err);
@@ -76,8 +76,19 @@ export default function CustomerPage() {
   };
 
   useEffect(() => {
-    fetchCustomers(currentPage);
-  }, [currentPage]);
+    fetchCustomers(1, false);
+  }, []);
+
+  const handleScroll = (e) => {
+    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+    if (scrollHeight - scrollTop - clientHeight < 50) {
+      if (!listLoading && customers.length < totalItems) {
+        const nextPage = currentPage + 1;
+        setCurrentPage(nextPage);
+        fetchCustomers(nextPage, true);
+      }
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -127,7 +138,7 @@ export default function CustomerPage() {
       // Refresh list
       fetchNomineeList();
       setCurrentPage(1);
-      fetchCustomers();
+      fetchCustomers(1, false);
     } catch (err) {
       setError(err.message || t.customerRegisterError);
     } finally {
@@ -178,7 +189,7 @@ export default function CustomerPage() {
 
       fetchNomineeList();
       setCurrentPage(1);
-      fetchCustomers();
+      fetchCustomers(1, false);
     } catch (err) {
       setError(err.message || t.customerDeleteError);
     } finally {
@@ -331,12 +342,12 @@ export default function CustomerPage() {
       <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
           <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> {t.customerDirectory}</h3>
-          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchCustomers(); }} disabled={listLoading}>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchCustomers(1, false); }} disabled={listLoading}>
             {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
           </button>
         </div>
 
-        <div className="table-wrapper" style={{ flex: 1, maxHeight: '550px', maxWidth: '100%', overflowX: 'auto' }}>
+        <div className="table-wrapper" onScroll={handleScroll} style={{ flex: 1, maxHeight: '550px', maxWidth: '100%', overflow: 'auto' }}>
           <table className="table">
             <thead>
               <tr>
@@ -392,43 +403,16 @@ export default function CustomerPage() {
           </table>
         </div>
 
-        {/* Pagination Controls */}
-        {totalItems > pageSize && (
-          <div className="pagination-container no-print">
-            <div className="pagination-info">
-              {t.showingRange.replace('{start}', startIndex + 1).replace('{end}', endIndex).replace('{total}', totalItems)}
-            </div>
-            <div className="pagination-buttons">
-              <button
-                className="pagination-btn"
-                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                disabled={currentPage === 1}
-              >
-                {t.prev}
-              </button>
-              {getPaginationRange(currentPage, totalPages).map((page, index) => (
-                page === '...' ? (
-                  <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
-                ) : (
-                  <button
-                    key={page}
-                    className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
-                    onClick={() => setCurrentPage(page)}
-                  >
-                    {page}
-                  </button>
-                )
-              ))}
-              <button
-                className="pagination-btn"
-                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                disabled={currentPage === totalPages}
-              >
-                {t.next}
-              </button>
-            </div>
-          </div>
-        )}
+        {/* Scroll Info */}
+        <div style={{ padding: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'center', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'center', gap: '0.5rem', alignItems: 'center' }}>
+          {listLoading ? (
+            <span>{lang === 'ta' ? 'மேலும் ஏற்றப்படுகிறது...' : 'Loading more...'}</span>
+          ) : (
+            <span>
+              {lang === 'ta' ? `${totalItems} வாடிக்கையாளர்களில் ${customers.length} பேர் காட்டப்படுகிறார்கள்` : `Showing ${customers.length} of ${totalItems} customers`}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Delete Confirmation Modal */}

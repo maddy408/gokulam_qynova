@@ -68,11 +68,11 @@ export default function LoanPage() {
   }, []);
 
   // Fetch loans list and stats
-  const fetchLoans = async (page = 1) => {
+  const fetchLoans = async (page = 1, append = false) => {
     setListLoading(true);
     try {
       const res = await api.getLoans({ page, limit: pageSize });
-      setLoansList(res.loans || []);
+      setLoansList(prev => append ? [...prev, ...(res.loans || [])] : (res.loans || []));
       setTotalItems(res.total || 0);
       if (res.stats) {
         setStats(res.stats);
@@ -85,8 +85,19 @@ export default function LoanPage() {
   };
 
   useEffect(() => {
-    fetchLoans(currentPage);
-  }, [currentPage]);
+    fetchLoans(1, false);
+  }, []);
+
+  const handleScroll = (e) => {
+    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+    if (scrollHeight - scrollTop - clientHeight < 50) {
+      if (!listLoading && loansList.length < totalItems) {
+        const nextPage = currentPage + 1;
+        setCurrentPage(nextPage);
+        fetchLoans(nextPage, true);
+      }
+    }
+  };
 
   // Sync selected customer text on selection change or load
   useEffect(() => {
@@ -277,7 +288,8 @@ export default function LoanPage() {
       setSuccess(`கடன் "${editingDisburseLoan.loan_code}" தொகையளிப்பு விவரங்கள் புதுப்பிக்கப்பட்டன.`);
       setShowDisburseModal(false);
       setEditingDisburseLoan(null);
-      fetchLoans(currentPage);
+      setCurrentPage(1);
+      fetchLoans(1);
     } catch (err) {
       setDisburseError(err.message || 'தொகையளிப்பு விவரங்களைப் புதுப்பிப்பதில் பிழை.');
     } finally {
@@ -517,7 +529,7 @@ export default function LoanPage() {
           <h3 className="card-title" style={{ margin: 0 }}>
             <FileText size={18} className="brand-icon" /> {t.loanMasterLedger}
           </h3>
-          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchLoans(1); }} disabled={listLoading}>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchLoans(1, false); }} disabled={listLoading}>
             {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
           </button>
         </div>
@@ -607,7 +619,7 @@ export default function LoanPage() {
         </div>
 
         {/* Agreements Table */}
-        <div className="table-wrapper" style={{ flex: 1, maxHeight: '550px', maxWidth: '100%', overflowX: 'auto' }}>
+        <div className="table-wrapper" onScroll={handleScroll} style={{ flex: 1, maxHeight: '550px', maxWidth: '100%', overflow: 'auto' }}>
           <table className="table" style={{ fontSize: '0.8rem' }}>
             <thead>
               <tr>
@@ -723,43 +735,16 @@ export default function LoanPage() {
           </table>
         </div>
 
-        {/* Pagination Controls */}
-        {totalItems > pageSize && (
-          <div className="pagination-container no-print" style={{ marginTop: '1rem' }}>
-            <div className="pagination-info">
-              {t.showing} {startIndex + 1} - {endIndex} ({totalItems} {t.entries})
-            </div>
-            <div className="pagination-buttons">
-              <button
-                className="pagination-btn"
-                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                disabled={currentPage === 1}
-              >
-                {t.prev}
-              </button>
-              {getPaginationRange(currentPage, totalPages).map((page, index) => (
-                page === '...' ? (
-                  <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
-                ) : (
-                  <button
-                    key={page}
-                    className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
-                    onClick={() => setCurrentPage(page)}
-                  >
-                    {page}
-                  </button>
-                )
-              ))}
-              <button
-                className="pagination-btn"
-                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                disabled={currentPage === totalPages}
-              >
-                {t.next}
-              </button>
-            </div>
-          </div>
-        )}
+        {/* Scroll Info */}
+        <div style={{ padding: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'center', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'center', gap: '0.5rem', alignItems: 'center' }}>
+          {listLoading ? (
+            <span>{t.loading}...</span>
+          ) : (
+            <span>
+              {t.showing} {loansList.length} / {totalItems} {t.entries}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Delete Loan Confirmation Modal */}
