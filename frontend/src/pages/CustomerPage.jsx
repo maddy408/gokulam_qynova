@@ -21,6 +21,10 @@ export default function CustomerPage() {
   const [showNomineeDropdown, setShowNomineeDropdown] = useState(false);
   const [nomineeList, setNomineeList] = useState([]);
   const nomineeDropdownRef = React.useRef(null);
+  const nomineeIdRef = React.useRef('');
+  nomineeIdRef.current = nomineeId;
+  const nomineeSearchRef = React.useRef('');
+  nomineeSearchRef.current = nomineeSearch;
 
   const fetchNomineeList = async () => {
     try {
@@ -93,7 +97,7 @@ export default function CustomerPage() {
 
   const handleNomineeBlur = () => {
     setTimeout(() => {
-      if (nomineeSearch.trim() && !nomineeId) {
+      if (nomineeSearchRef.current.trim() && !nomineeIdRef.current) {
         setNomineeSearch('');
         setNomineeId('');
         setError(lang === 'ta' ? 'வாரிசுதாரரைத் தேடி பட்டியலிலிருந்து மட்டுமே தேர்ந்தெடுக்க வேண்டும்!' : 'Nominee must be selected from the search dropdown list!');
@@ -317,6 +321,7 @@ export default function CustomerPage() {
                     .map(c => (
                       <div
                         key={c.id}
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
                           setNomineeId(c.id);
                           setNomineeSearch(`${c.name} (${c.mobile})`);
