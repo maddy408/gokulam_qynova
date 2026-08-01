@@ -60,6 +60,7 @@ export default function CollectionPage({ customerType = 'default' }) {
   const [editRemarks, setEditRemarks] = useState('');
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState('');
+  const [editGroupSchedules, setEditGroupSchedules] = useState([]);
 
   // Recent loans list states
   const [loansList, setLoansList] = useState([]);

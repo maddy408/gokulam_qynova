@@ -7,7 +7,7 @@ import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
 
 export default function LoanPage() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [customers, setCustomers] = useState([]);
   const [customerId, setCustomerId] = useState('');
   const [loanCode, setLoanCode] = useState('');
