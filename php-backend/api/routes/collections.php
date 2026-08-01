@@ -656,11 +656,33 @@ function handleUpdateBulkCollection($groupCode) {
         $existingCollections = $stmt->fetchAll();
 
         if (empty($existingCollections)) {
+            $passedIds = [];
+            foreach ($payments as $p) {
+                if (isset($p['id']) && $p['id']) {
+                    $passedIds[] = (int)$p['id'];
+                }
+            }
+            if (!empty($passedIds)) {
+                $inClause = implode(',', array_fill(0, count($passedIds), '?'));
+                $stmt = $pdo->prepare("SELECT * FROM collections WHERE id IN ($inClause) AND is_deleted = 0 FOR UPDATE");
+                $stmt->execute($passedIds);
+                $existingCollections = $stmt->fetchAll();
+                
+                // Update their groupCode to this groupCode
+                $stmt = $pdo->prepare("UPDATE collections SET collection_group = ? WHERE id IN ($inClause)");
+                $stmt->execute(array_merge([$groupCode], $passedIds));
+            }
+        }
+
+        if (empty($existingCollections)) {
             $pdo->rollBack();
             http_response_code(404);
-            echo json_encode(["error" => "Bulk collection group not found"]);
+            echo json_encode(["error" => "Bulk collection group or associated payments not found"]);
             return;
         }
+
+        // Get common loan ID from existing collections in group
+        $groupLoanId = (int)$existingCollections[0]['loan_id'];
 
         // Map existing collections by ID for quick lookup
         $existingMap = [];
@@ -668,26 +690,34 @@ function handleUpdateBulkCollection($groupCode) {
             $existingMap[(int)$ec['id']] = $ec;
         }
 
+        // Identify which collections are deleted
+        $passedIds = [];
+        foreach ($payments as $p) {
+            if (isset($p['id']) && $p['id']) {
+                $passedIds[] = (int)$p['id'];
+            }
+        }
+
+        $affectedLoanIds = [$groupLoanId];
+
+        // Mark missing collections in the group as deleted
+        foreach ($existingCollections as $ec) {
+            $ec_id = (int)$ec['id'];
+            if (!in_array($ec_id, $passedIds)) {
+                $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?");
+                $stmt->execute([$payload['userId'], $ec_id]);
+            }
+        }
+
         $allocatedCash = 0;
         $numPayments = count($payments);
-        $affectedLoanIds = [];
 
-        // 2. Update each collection in the bulk group
+        // 2. Update/Insert each collection in the bulk group
         for ($i = 0; $i < $numPayments; $i++) {
             $p = $payments[$i];
-            $coll_id = (int)$p['id'];
+            $coll_id = isset($p['id']) ? (int)$p['id'] : null;
+            $emi_schedule_id = (int)$p['emi_schedule_id'];
             $amt = (float)$p['amount_received'];
-
-            if (!isset($existingMap[$coll_id])) {
-                $pdo->rollBack();
-                http_response_code(400);
-                echo json_encode(["error" => "Payment ID {$coll_id} does not belong to this bulk group"]);
-                return;
-            }
-
-            $ec = $existingMap[$coll_id];
-            $loanId = (int)$ec['loan_id'];
-            $affectedLoanIds[] = $loanId;
 
             // Calculate split for this payment
             $p_cash = 0.00;
@@ -710,13 +740,35 @@ function handleUpdateBulkCollection($groupCode) {
                 $p_upi = max(0.00, $amt - $p_cash);
             }
 
-            // Update this collection in db
-            $stmt = $pdo->prepare("
-                UPDATE collections 
-                SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
-                WHERE id = ?
-            ");
-            $stmt->execute([$amt, $p_cash, $p_upi, $p_excess_used, $payment_mode, $payment_date, $remarks, $payload['userId'], $coll_id]);
+            if ($coll_id && isset($existingMap[$coll_id])) {
+                // Update existing
+                $stmt = $pdo->prepare("
+                    UPDATE collections 
+                    SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
+                    WHERE id = ?
+                ");
+                $stmt->execute([$amt, $p_cash, $p_upi, $p_excess_used, $payment_mode, $payment_date, $remarks, $payload['userId'], $coll_id]);
+            } else {
+                // Insert new collection into this group
+                $stmt = $pdo->prepare("
+                    INSERT INTO collections 
+                    (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, payment_mode, payment_date, remarks, collection_group, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ");
+                $stmt->execute([
+                    $groupLoanId,
+                    $emi_schedule_id,
+                    $amt,
+                    $p_cash,
+                    $p_upi,
+                    $p_excess_used,
+                    $payment_mode,
+                    $payment_date,
+                    $remarks,
+                    $groupCode,
+                    $payload['userId']
+                ]);
+            }
         }
 
         // 3. Recalculate all unique affected loans

@@ -482,7 +482,78 @@ export default function CollectionPage({ customerType = 'default' }) {
     setEditPaymentDate(collection.payment_date ? collection.payment_date.split(/[T ]/)[0] : '');
     setEditRemarks(collection.remarks || '');
     setEditError('');
+
+    // Construct editGroupSchedules
+    const rawColls = collection.isGroup ? collection.rawCollections : [collection];
+    const eligible = (selectedLoan.schedules || []).filter(s => {
+      const inGroup = rawColls.some(rc => rc.emi_schedule_id === s.id);
+      return s.status !== 'paid' || inGroup;
+    }).map(s => {
+      const inGroup = rawColls.some(rc => rc.emi_schedule_id === s.id);
+      const existingColl = rawColls.find(rc => rc.emi_schedule_id === s.id);
+      return {
+        id: s.id,
+        installment_number: s.installment_number,
+        amount_due: parseFloat(s.amount_due),
+        amount_paid: parseFloat(s.amount_paid),
+        checked: inGroup,
+        collection_id: existingColl ? existingColl.id : null,
+        amount_received: existingColl ? parseFloat(existingColl.amount_received) : parseFloat(s.amount_due) - parseFloat(s.amount_paid)
+      };
+    });
+    setEditGroupSchedules(eligible);
+
     setShowEditModal(true);
+  };
+
+  const recalculateEditTotal = (schedulesList, mode = editPaymentMode) => {
+    let total = 0;
+    schedulesList.forEach(s => {
+      if (s.checked) {
+        total += parseFloat(s.amount_received || 0);
+      }
+    });
+    setEditAmountReceived(total.toString());
+    
+    if (mode === 'Cash') {
+      setEditAmountCash(total.toString());
+      setEditAmountUpi('0');
+      setEditAmountExcess('0');
+    } else if (mode === 'UPI') {
+      setEditAmountCash('0');
+      setEditAmountUpi(total.toString());
+      setEditAmountExcess('0');
+    } else if (mode === 'Excess Balance') {
+      setEditAmountCash('0');
+      setEditAmountUpi('0');
+      setEditAmountExcess(total.toString());
+    } else {
+      setEditAmountCash((total / 2).toString());
+      setEditAmountUpi((total / 2).toString());
+      setEditAmountExcess('0');
+    }
+  };
+
+  const handleToggleEditSchedule = (scheduleId) => {
+    const updated = editGroupSchedules.map(s => {
+      if (s.id === scheduleId) {
+        return { ...s, checked: !s.checked };
+      }
+      return s;
+    });
+    setEditGroupSchedules(updated);
+    recalculateEditTotal(updated);
+  };
+
+  const handleEditScheduleAmountChange = (scheduleId, val) => {
+    const updated = editGroupSchedules.map(s => {
+      if (s.id === scheduleId) {
+        return { ...s, amount_received: val };
+      }
+      return s;
+    });
+    setEditGroupSchedules(updated);
+    recalculateEditTotal(updated);
   };
 
   const handleEditCollectionSubmit = async (e) => {
@@ -497,13 +568,7 @@ export default function CollectionPage({ customerType = 'default' }) {
     const doc = parseFloat(editDocumentCharges || 0);
 
     if (isNaN(received) || received <= 0) {
-      setEditError('மொத்த வசூல் தொகை நேர்மறை எண்ணாக இருக்க வேண்டும்');
-      setEditLoading(false);
-      return;
-    }
-
-    if (received < doc) {
-      setEditError('மொத்த வசூல் தொகை ஆவணக் கட்டணத்தை விடக் குறைவாக இருக்கக் கூடாது');
+      setEditError('குறைந்தது ஒரு தவணையையாவது தேர்ந்தெடுத்து தொகை உள்ளிடவும்');
       setEditLoading(false);
       return;
     }
@@ -530,34 +595,29 @@ export default function CollectionPage({ customerType = 'default' }) {
     }
 
     try {
-      if (editingCollection.isGroup) {
-        // Bulk Collection Edit
-        await api.updateBulkCollection(editingCollection.collection_group, {
-          payment_date: editPaymentDate,
-          payment_mode: editPaymentMode,
-          remarks: editRemarks,
-          total_amount_received: received,
-          amount_cash: cash,
-          amount_upi: upi,
-          amount_excess: excess,
-          payments: editingCollection.rawCollections.map(c => ({
-            id: c.id,
-            amount_received: parseFloat(c.amount_received)
-          }))
-        });
-      } else {
-        // Single Collection Edit
-        await api.updateCollection(editingCollection.id, {
-          amount_received: received,
-          amount_cash: cash,
-          amount_upi: upi,
-          amount_excess: excess,
-          document_charges: doc,
-          payment_mode: editPaymentMode,
-          payment_date: editPaymentDate,
-          remarks: editRemarks
-        });
+      const activeSchedules = editGroupSchedules.filter(s => s.checked);
+      if (activeSchedules.length === 0) {
+        setEditError('குறைந்தது ஒரு தவணையையாவது தேர்ந்தெடுக்க வேண்டும்');
+        setEditLoading(false);
+        return;
       }
+
+      const groupCode = editingCollection.collection_group || `COLL-${Date.now()}`;
+
+      await api.updateBulkCollection(groupCode, {
+        payment_date: editPaymentDate,
+        payment_mode: editPaymentMode,
+        remarks: editRemarks,
+        total_amount_received: received,
+        amount_cash: cash,
+        amount_upi: upi,
+        amount_excess: excess,
+        payments: activeSchedules.map(s => ({
+          id: s.collection_id,
+          emi_schedule_id: s.id,
+          amount_received: parseFloat(s.amount_received)
+        }))
+      });
 
       // Reload full loan details to refresh schedules and collections
       const fullLoan = await api.getLoanById(selectedLoan.id);
@@ -1766,14 +1826,10 @@ export default function CollectionPage({ customerType = 'default' }) {
             {editError && <div className="alert alert-danger" style={{ padding: '0.5rem 0.75rem' }}>{editError}</div>}
 
             <form onSubmit={handleEditCollectionSubmit}>
-              <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div>
-                  <label className="form-label">{t.installmentNoLabel}</label>
-                  <input type="text" className="form-control" value={editingCollection.isGroup ? editingCollection.displayInstallment : `#${editingCollection.installment_number}`} disabled />
-                </div>
+              <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '0.75rem' }}>
                 <div>
                   <label className="form-label">{t.loanCodeLabel}</label>
-                  <input type="text" className="form-control" value={selectedLoan.loan_code} disabled />
+                  <input type="text" className="form-control" value={selectedLoan.loan_code} disabled style={{ backgroundColor: 'var(--bg-secondary)' }} />
                 </div>
               </div>
 
@@ -1787,43 +1843,49 @@ export default function CollectionPage({ customerType = 'default' }) {
                 />
               </div>
 
-              <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div>
-                  <label className="form-label">{lang === 'ta' ? 'தவணைத் தொகை (₹)' : 'EMI Payment Amount (₹)'}</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    className="form-control"
-                    value={editEmiPaidAmount}
-                    onChange={(e) => {
-                      setEditEmiPaidAmount(e.target.value);
-                      updateEditPaymentAmounts(e.target.value, editDocumentCharges);
-                    }}
-                    required
-                    disabled={editingCollection.isGroup}
-                  />
-                </div>
-                <div>
-                  <label className="form-label">
-                    {lang === 'ta' ? 'ஆவணக் கட்டணம் (₹)' : 'Document Charges (₹)'}
-                    {selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => c.id !== editingCollection.id && parseFloat(c.document_charges || 0) > 0) && (
-                      <span style={{ fontSize: '0.75rem', color: 'var(--success)', display: 'block' }}>
-                        ({lang === 'ta' ? 'வேறு தவணையில் செலுத்தப்பட்டது' : 'Paid in other EMI'})
-                      </span>
-                    )}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    className="form-control"
-                    value={editDocumentCharges}
-                    onChange={(e) => {
-                      setEditDocumentCharges(e.target.value);
-                      updateEditPaymentAmounts(editEmiPaidAmount, e.target.value);
-                    }}
-                    disabled={editingCollection.isGroup || (selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => c.id !== editingCollection.id && parseFloat(c.document_charges || 0) > 0))}
-                    placeholder="e.g. 200"
-                  />
+              <div className="form-group">
+                <label className="form-label" style={{ fontWeight: 700 }}>
+                  {lang === 'ta' ? 'தவணை பட்டியல் (Installments)' : 'Installments List'}
+                </label>
+                <div style={{ 
+                  border: '1px solid var(--border-color)', 
+                  borderRadius: 'var(--border-radius-sm)', 
+                  padding: '0.75rem', 
+                  maxHeight: '180px', 
+                  overflowY: 'auto',
+                  backgroundColor: 'var(--bg-tertiary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.5rem'
+                }}>
+                  {editGroupSchedules.map(s => {
+                    const due = s.amount_due - (s.collection_id ? (s.amount_paid - s.amount_received) : s.amount_paid);
+                    return (
+                      <div key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', fontSize: '0.85rem' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', margin: 0, fontWeight: s.checked ? 'bold' : 'normal' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={s.checked} 
+                            onChange={() => handleToggleEditSchedule(s.id)}
+                          />
+                          <span>#{s.installment_number} ({lang === 'ta' ? 'நிலுவை' : 'Due'}: ₹{Math.max(0, due).toLocaleString('en-IN')})</span>
+                        </label>
+                        {s.checked && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>₹</span>
+                            <input 
+                              type="number" 
+                              step="0.01" 
+                              className="form-control" 
+                              style={{ width: '90px', height: '28px', padding: '2px 6px', fontSize: '0.8rem', margin: 0 }}
+                              value={s.amount_received}
+                              onChange={(e) => handleEditScheduleAmountChange(s.id, e.target.value)}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
