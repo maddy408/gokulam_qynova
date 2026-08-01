@@ -72,12 +72,26 @@ export default function CollectionPage({ customerType = 'default' }) {
     setListLoading(true);
     try {
       const res = await api.getLoans({ page, limit: pageSize, customer_type: customerType });
-      setLoansList(res.loans || []);
+      if (page === 1) {
+        setLoansList(res.loans || []);
+      } else {
+        setLoansList(prev => [...prev, ...(res.loans || [])]);
+      }
       setTotalItems(res.total || 0);
     } catch (err) {
       console.error('Error fetching recent loans:', err);
     } finally {
       setListLoading(false);
+    }
+  };
+
+  const handleListScroll = (e) => {
+    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+    if (scrollHeight - scrollTop - clientHeight < 50) {
+      if (!listLoading && loansList.length < totalItems) {
+        const nextPage = currentPage + 1;
+        setCurrentPage(nextPage);
+      }
     }
   };
 
@@ -111,7 +125,7 @@ export default function CollectionPage({ customerType = 'default' }) {
       const data = await api.searchLoans(searchQuery, customerType);
       setLoans(data);
       if (data.length === 1) {
-        setSelectedLoan(data[0]);
+        await selectLoan(data[0]);
       } else if (data.length === 0) {
         setError(t.noLoansFound);
       }
@@ -390,6 +404,66 @@ export default function CollectionPage({ customerType = 'default' }) {
     }
   };
 
+  const getGroupedCollections = () => {
+    if (!selectedLoan || !selectedLoan.collections) return [];
+    
+    const groups = {};
+    const result = [];
+    
+    selectedLoan.collections.forEach(c => {
+      if (!c.collection_group) {
+        // Individual collection
+        result.push({
+          ...c,
+          isGroup: false,
+          displayInstallment: `#${c.installment_number}`,
+          installmentNumbers: [c.installment_number],
+          rawCollections: [c]
+        });
+      } else {
+        // Grouped collection
+        if (!groups[c.collection_group]) {
+          groups[c.collection_group] = {
+            id: c.id, // Use first collection ID for key
+            collection_group: c.collection_group,
+            payment_date: c.payment_date,
+            payment_mode: c.payment_mode,
+            collector_name: c.collector_name,
+            remarks: c.remarks,
+            amount_received: 0,
+            document_charges: 0,
+            amount_cash: 0,
+            amount_upi: 0,
+            amount_excess: 0,
+            installmentNumbers: [],
+            isGroup: true,
+            rawCollections: []
+          };
+          result.push(groups[c.collection_group]);
+        }
+        
+        const g = groups[c.collection_group];
+        g.amount_received += parseFloat(c.amount_received || 0);
+        g.document_charges += parseFloat(c.document_charges || 0);
+        g.amount_cash += parseFloat(c.amount_cash || 0);
+        g.amount_upi += parseFloat(c.amount_upi || 0);
+        g.amount_excess += parseFloat(c.amount_excess || 0);
+        g.installmentNumbers.push(c.installment_number);
+        g.rawCollections.push(c);
+      }
+    });
+    
+    // Format display installment numbers for groups
+    result.forEach(r => {
+      if (r.isGroup) {
+        r.installmentNumbers.sort((a, b) => a - b);
+        r.displayInstallment = r.installmentNumbers.map(n => `#${n}`).join(', ');
+      }
+    });
+    
+    return result;
+  };
+
   const openEditCollectionModal = (collection) => {
     setEditingCollection(collection);
     
@@ -456,16 +530,34 @@ export default function CollectionPage({ customerType = 'default' }) {
     }
 
     try {
-      await api.updateCollection(editingCollection.id, {
-        amount_received: received,
-        amount_cash: cash,
-        amount_upi: upi,
-        amount_excess: excess,
-        document_charges: doc,
-        payment_mode: editPaymentMode,
-        payment_date: editPaymentDate,
-        remarks: editRemarks
-      });
+      if (editingCollection.isGroup) {
+        // Bulk Collection Edit
+        await api.updateBulkCollection(editingCollection.collection_group, {
+          payment_date: editPaymentDate,
+          payment_mode: editPaymentMode,
+          remarks: editRemarks,
+          total_amount_received: received,
+          amount_cash: cash,
+          amount_upi: upi,
+          amount_excess: excess,
+          payments: editingCollection.rawCollections.map(c => ({
+            id: c.id,
+            amount_received: parseFloat(c.amount_received)
+          }))
+        });
+      } else {
+        // Single Collection Edit
+        await api.updateCollection(editingCollection.id, {
+          amount_received: received,
+          amount_cash: cash,
+          amount_upi: upi,
+          amount_excess: excess,
+          document_charges: doc,
+          payment_mode: editPaymentMode,
+          payment_date: editPaymentDate,
+          remarks: editRemarks
+        });
+      }
 
       // Reload full loan details to refresh schedules and collections
       const fullLoan = await api.getLoanById(selectedLoan.id);
@@ -972,7 +1064,7 @@ export default function CollectionPage({ customerType = 'default' }) {
               {t.collectionLedger}
             </h3>
             
-            <div className="table-wrapper" style={{ maxHeight: '550px', maxWidth: '100%', overflowX: 'auto' }}>
+           <div className="table-wrapper" onScroll={handleListScroll} style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflowX: 'auto' }}>
               <table className="table" style={{ fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
@@ -988,7 +1080,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {listLoading ? (
+                  {listLoading && currentPage === 1 ? (
                     <tr>
                       <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                         <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
@@ -1001,76 +1093,58 @@ export default function CollectionPage({ customerType = 'default' }) {
                       </td>
                     </tr>
                   ) : (
-                    loansList.map(loan => (
-                      <tr key={loan.id}>
-                        <td><span className="badge badge-info">{loan.loan_code}</span></td>
-                        <td><strong>{loan.customer_name}</strong></td>
-                        <td>{loan.customer_code}</td>
-                        <td><strong>₹{parseFloat(loan.loan_amount).toLocaleString('en-IN')}</strong></td>
-                        <td>₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}</td>
-                        <td style={{ textTransform: 'capitalize' }}>
-                          <span className={`badge badge-${loan.loan_type === 'weekly' ? 'success' : 'info'}`}>
-                            {loan.loan_type === 'weekly' ? t.weekly : t.monthly}
-                          </span>
-                        </td>
-                        <td>
-                          {loan.disbursed_amount ? (
-                            <span style={{ color: 'var(--info)', fontWeight: 600 }}>₹{parseFloat(loan.disbursed_amount).toLocaleString('en-IN')}</span>
-                          ) : (
-                            <span style={{ color: 'var(--warning)', fontWeight: 500 }}>{t.outstandingBalance}</span>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`badge badge-${loan.status === 'active' ? 'success' : (loan.status === 'completed' ? 'info' : 'warning')}`}>
-                            {loan.status === 'active' ? t.active : (loan.status === 'completed' ? t.completed : t.closed)}
-                          </span>
-                        </td>
-                        <td>
-                          <button className="btn btn-primary btn-sm" onClick={() => selectLoan(loan)}>
-                            {t.selectBtn}
-                          </button>
-                        </td>
-                      </tr>
-                    ))
+                    <>
+                      {loansList.map(loan => (
+                        <tr key={loan.id}>
+                          <td><span className="badge badge-info">{loan.loan_code}</span></td>
+                          <td><strong>{loan.customer_name}</strong></td>
+                          <td>{loan.customer_code}</td>
+                          <td><strong>₹{parseFloat(loan.loan_amount).toLocaleString('en-IN')}</strong></td>
+                          <td>₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}</td>
+                          <td style={{ textTransform: 'capitalize' }}>
+                            <span className={`badge badge-${loan.loan_type === 'weekly' ? 'success' : 'info'}`}>
+                              {loan.loan_type === 'weekly' ? t.weekly : t.monthly}
+                            </span>
+                          </td>
+                          <td>
+                            {loan.disbursed_amount ? (
+                              <span style={{ color: 'var(--info)', fontWeight: 600 }}>₹{parseFloat(loan.disbursed_amount).toLocaleString('en-IN')}</span>
+                            ) : (
+                              <span style={{ color: 'var(--warning)', fontWeight: 500 }}>{t.outstandingBalance}</span>
+                            )}
+                          </td>
+                          <td>
+                            <span className={`badge badge-${loan.status === 'active' ? 'success' : (loan.status === 'completed' ? 'info' : 'warning')}`}>
+                              {loan.status === 'active' ? t.active : (loan.status === 'completed' ? t.completed : t.closed)}
+                            </span>
+                          </td>
+                          <td>
+                            <button className="btn btn-primary btn-sm" onClick={() => selectLoan(loan)}>
+                              {t.selectBtn}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {listLoading && (
+                        <tr>
+                          <td colSpan="9" style={{ textAlign: 'center', padding: '1rem', color: 'var(--text-muted)' }}>
+                            <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}...
+                          </td>
+                        </tr>
+                      )}
+                    </>
                   )}
                 </tbody>
               </table>
             </div>
 
-            {/* Pagination Controls */}
-            {totalItems > pageSize && (
-              <div className="pagination-container no-print" style={{ marginTop: '1rem' }}>
-                <div className="pagination-info">
-                  {t.showingRange.replace('{start}', startIndex + 1).replace('{end}', endIndex).replace('{total}', totalItems)}
-                </div>
-                <div className="pagination-buttons">
-                  <button
-                    className="pagination-btn"
-                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                    disabled={currentPage === 1}
-                  >
-                    {t.prev}
-                  </button>
-                  {getPaginationRange(currentPage, totalPages).map((page, index) => (
-                    page === '...' ? (
-                      <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
-                    ) : (
-                      <button
-                        key={page}
-                        className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
-                        onClick={() => setCurrentPage(page)}
-                      >
-                        {page}
-                      </button>
-                    )
-                  ))}
-                  <button
-                    className="pagination-btn"
-                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                    disabled={currentPage === totalPages}
-                  >
-                    {t.next}
-                  </button>
+            {/* List Status Info */}
+            {totalItems > 0 && (
+              <div style={{ padding: '0.75rem 1rem', fontSize: '0.85rem', color: 'var(--text-muted)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  {lang === 'ta' 
+                    ? `${totalItems} பதிவுகளில் 1 முதல் ${loansList.length} வரை காட்டுகிறது`
+                    : `Showing 1 to ${loansList.length} of ${totalItems} entries`}
                 </div>
               </div>
             )}
@@ -1328,27 +1402,31 @@ export default function CollectionPage({ customerType = 'default' }) {
                       <td>₹{inst.amount_due}</td>
                       <td>₹{getInstallmentDocumentCharges(inst.id).toLocaleString('en-IN')}</td>
                       <td>
-                        {(() => {
-                          const dueDateStr = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
-                          const paidDateStr = inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '';
-                          const isPaidLate = inst.paid_date && paidDateStr > dueDateStr;
-                          return (
-                            <span style={isPaidLate ? { color: 'var(--danger)', fontWeight: 700 } : {}}>
-                              ₹{inst.amount_paid}
-                              {isPaidLate && (
-                                <div style={{ fontSize: '0.675rem', color: 'var(--danger)', fontWeight: 600 }}>
-                                  {lang === 'ta' ? 'நிலுவை வசூல்' : 'Overdue Paid'}
-                                </div>
-                              )}
-                            </span>
-                          );
-                        })()}
+                        <span>
+                          ₹{inst.amount_paid}
+                        </span>
                       </td>
                       <td>
                         {(() => {
                           const pendingAmt = parseFloat(inst.amount_due) - parseFloat(inst.amount_paid);
                           const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
                           const isOverdue = instDate < todayStr && pendingAmt > 0;
+                          
+                          const dueDateStr = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+                          const paidDateStr = inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '';
+                          const isPaidLate = inst.paid_date && paidDateStr > dueDateStr;
+
+                          if (isPaidLate) {
+                            return (
+                              <span style={{ color: 'var(--success)', fontWeight: 700 }}>
+                                ₹{inst.amount_paid}
+                                <div style={{ fontSize: '0.675rem', color: 'var(--success)', fontWeight: 600 }}>
+                                  {lang === 'ta' ? 'நிலுவை வசூல்' : 'Overdue Paid'}
+                                </div>
+                              </span>
+                            );
+                          }
+
                           return (
                             <span style={isOverdue ? { color: 'var(--danger)', fontWeight: 700 } : {}}>
                               ₹{pendingAmt.toLocaleString('en-IN')}
@@ -1440,15 +1518,15 @@ export default function CollectionPage({ customerType = 'default' }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedLoan.collections.map(c => (
-                    <tr key={c.id}>
+                  {getGroupedCollections().map(c => (
+                    <tr key={c.collection_group || c.id}>
                       <td>{formatDate(c.payment_date)}</td>
-                      <td><strong>#{c.installment_number}</strong></td>
+                      <td><strong>{c.displayInstallment}</strong></td>
                       <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{parseFloat(c.amount_received).toLocaleString('en-IN')}</td>
                       <td style={{ color: 'var(--danger)', fontWeight: 600 }}>₹{parseFloat(c.document_charges || 0).toLocaleString('en-IN')}</td>
-                      <td>₹{c.amount_cash}</td>
-                      <td>₹{c.amount_upi}</td>
-                      <td>₹{c.amount_excess}</td>
+                      <td>₹{c.amount_cash.toLocaleString('en-IN')}</td>
+                      <td>₹{c.amount_upi.toLocaleString('en-IN')}</td>
+                      <td>₹{c.amount_excess.toLocaleString('en-IN')}</td>
                       <td>
                         <span className={`badge badge-${c.payment_mode === 'Cash' ? 'success' : (c.payment_mode === 'UPI' ? 'info' : 'warning')}`}>
                           {c.payment_mode === 'Cash' ? t.cash : (c.payment_mode === 'UPI' ? t.upi : (c.payment_mode === 'Excess Balance' ? t.excessBalance : t.partialCollection))}
@@ -1661,7 +1739,7 @@ export default function CollectionPage({ customerType = 'default' }) {
               <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
                   <label className="form-label">{t.installmentNoLabel}</label>
-                  <input type="text" className="form-control" value={`#${editingCollection.installment_number}`} disabled />
+                  <input type="text" className="form-control" value={editingCollection.isGroup ? editingCollection.displayInstallment : `#${editingCollection.installment_number}`} disabled />
                 </div>
                 <div>
                   <label className="form-label">{t.loanCodeLabel}</label>
@@ -1692,6 +1770,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                       updateEditPaymentAmounts(e.target.value, editDocumentCharges);
                     }}
                     required
+                    disabled={editingCollection.isGroup}
                   />
                 </div>
                 <div>
@@ -1712,7 +1791,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                       setEditDocumentCharges(e.target.value);
                       updateEditPaymentAmounts(editEmiPaidAmount, e.target.value);
                     }}
-                    disabled={selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => c.id !== editingCollection.id && parseFloat(c.document_charges || 0) > 0)}
+                    disabled={editingCollection.isGroup || (selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => c.id !== editingCollection.id && parseFloat(c.document_charges || 0) > 0))}
                     placeholder="e.g. 200"
                   />
                 </div>

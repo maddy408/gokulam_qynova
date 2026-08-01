@@ -59,6 +59,15 @@ function handleCreateCustomer() {
 
     $pdo = getDbConnection();
     try {
+        // Check if mobile number already exists
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE mobile = ? AND is_deleted = 0");
+        $stmt->execute([$mobile]);
+        if ($stmt->fetchColumn() > 0) {
+            http_response_code(400);
+            echo json_encode(["error" => "இந்த கைபேசி எண் ஏற்கனவே மற்றொரு வாடிக்கையாளருக்குப் பயன்படுத்தப்பட்டுள்ளது (Mobile number already exists)"]);
+            return;
+        }
+
         $pdo->beginTransaction();
 
         // Get last ID to generate customer code (hyphenless)
@@ -131,6 +140,15 @@ function handleUpdateCustomer($id) {
         if (!$existing) {
             http_response_code(404);
             echo json_encode(["error" => "Customer not found"]);
+            return;
+        }
+
+        // Check if mobile number already exists for another customer
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE mobile = ? AND id != ? AND is_deleted = 0");
+        $stmt->execute([$mobile, $id]);
+        if ($stmt->fetchColumn() > 0) {
+            http_response_code(400);
+            echo json_encode(["error" => "இந்த கைபேசி எண் ஏற்கனவே மற்றொரு வாடிக்கையாளருக்குப் பயன்படுத்தப்பட்டுள்ளது (Mobile number already exists)"]);
             return;
         }
 

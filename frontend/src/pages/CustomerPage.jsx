@@ -11,7 +11,7 @@ export default function CustomerPage() {
   const [mobile, setMobile] = useState('');
   const [address, setAddress] = useState('');
   const [customerType, setCustomerType] = useState('default');
-  
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -90,6 +90,16 @@ export default function CustomerPage() {
     }
   };
 
+  const handleNomineeBlur = () => {
+    setTimeout(() => {
+      if (nomineeSearch.trim() && !nomineeId) {
+        setNomineeSearch('');
+        setNomineeId('');
+        setError(lang === 'ta' ? 'வாரிசுதாரரைத் தேடி பட்டியலிலிருந்து மட்டுமே தேர்ந்தெடுக்க வேண்டும்!' : 'Nominee must be selected from the search dropdown list!');
+      }
+    }, 250);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -125,7 +135,7 @@ export default function CustomerPage() {
         const result = await api.createCustomer(payload);
         setSuccess(`${t.customerRegisterSuccess}${result.customer.customer_code}`);
       }
-      
+
       // Reset form
       setName('');
       setMobile('');
@@ -134,7 +144,7 @@ export default function CustomerPage() {
       setNomineeId('');
       setNomineeSearch('');
       setShowFormMobile(false);
-      
+
       // Refresh list
       fetchNomineeList();
       setCurrentPage(1);
@@ -182,7 +192,7 @@ export default function CustomerPage() {
       setSuccess(t.customerDeletedSuccess);
       setShowDeleteModal(false);
       setDeletingCustomer(null);
-      
+
       if (editingCustomer && editingCustomer.id === deletingCustomer.id) {
         cancelEdit();
       }
@@ -204,7 +214,7 @@ export default function CustomerPage() {
 
   return (
     <div>
-      <button 
+      <button
         className="btn btn-primary mobile-toggle-btn"
         onClick={() => setShowFormMobile(!showFormMobile)}
         style={{ display: 'none', marginBottom: '1rem', width: '100%', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', height: '44px' }}
@@ -216,267 +226,268 @@ export default function CustomerPage() {
       <div className="split-layout-form">
         {/* Add/Edit Customer Form */}
         <div className={`card ${showFormMobile ? 'mobile-expanded-form' : 'mobile-collapsed-form'}`} style={{ height: 'fit-content' }}>
-        <h3 className="card-title">
-          <PlusCircle size={20} className="brand-icon" /> 
-          {editingCustomer ? t.editCustomerDetails : t.registerNewCustomer}
-        </h3>
-        
-        {success && <div className="alert alert-success"><CheckCircle2 size={18} /> {success}</div>}
-        {error && <div className="alert alert-danger"><AlertCircle size={18} /> {error}</div>}
+          <h3 className="card-title">
+            <PlusCircle size={20} className="brand-icon" />
+            {editingCustomer ? t.editCustomerDetails : t.registerNewCustomer}
+          </h3>
 
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label className="form-label" htmlFor="cust-name">{t.fullName} <span style={{ color: 'var(--danger)' }}>*</span></label>
-            <input
-              type="text"
-              id="cust-name"
-              className="form-control"
-              placeholder={t.placeholderName}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-          </div>
+          {success && <div className="alert alert-success"><CheckCircle2 size={18} /> {success}</div>}
+          {error && <div className="alert alert-danger"><AlertCircle size={18} /> {error}</div>}
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="cust-mobile">{t.mobileNumber} <span style={{ color: 'var(--danger)' }}>*</span></label>
-            <input
-              type="tel"
-              id="cust-mobile"
-              className="form-control"
-              placeholder={t.placeholderMobile}
-              pattern="[0-9]{10}"
-              value={mobile}
-              onChange={(e) => setMobile(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="cust-address">{t.address}</label>
-            <textarea
-              id="cust-address"
-              className="form-control"
-              placeholder={t.placeholderAddress}
-              rows="3"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-            />
-          </div>
-
-
-
-          <div className="form-group" ref={nomineeDropdownRef} style={{ position: 'relative' }}>
-            <label className="form-label" htmlFor="cust-nominee">{t.nominee}</label>
-            <input
-              type="text"
-              id="cust-nominee"
-              className="form-control"
-              placeholder={lang === 'ta' ? 'வாரிசுதாரரைத் தேர்ந்தெடு...' : 'Search nominee customer...'}
-              value={nomineeSearch}
-              onChange={(e) => {
-                setNomineeSearch(e.target.value);
-                setNomineeId('');
-                setShowNomineeDropdown(true);
-              }}
-              onFocus={() => setShowNomineeDropdown(true)}
-            />
-            {showNomineeDropdown && nomineeSearch.trim() && (
-              <div style={{
-                position: 'absolute',
-                top: '100%',
-                left: 0,
-                right: 0,
-                backgroundColor: 'var(--bg-secondary)',
-                border: '1px solid var(--border-color)',
-                borderRadius: 'var(--border-radius-md)',
-                boxShadow: 'var(--modal-shadow)',
-                zIndex: 100,
-                maxHeight: '150px',
-                overflowY: 'auto',
-                marginTop: '4px'
-              }}>
-                {nomineeList
-                  .filter(c => {
-                    if (editingCustomer && c.id === editingCustomer.id) return false;
-                    const q = nomineeSearch.toLowerCase();
-                    return c.name.toLowerCase().includes(q) || c.mobile.includes(q);
-                  })
-                  .map(c => (
-                    <div
-                      key={c.id}
-                      onClick={() => {
-                        setNomineeId(c.id);
-                        setNomineeSearch(`${c.name} (${c.mobile})`);
-                        setShowNomineeDropdown(false);
-                      }}
-                      style={{
-                        padding: '0.5rem 0.75rem',
-                        cursor: 'pointer',
-                        borderBottom: '1px solid var(--bg-tertiary)'
-                      }}
-                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'}
-                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-                    >
-                      <strong>{c.name}</strong> ({c.mobile})
-                    </div>
-                  ))}
-              </div>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
-            {editingCustomer && (
-              <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={cancelEdit}>
-                {t.cancel}
-              </button>
-            )}
-            <button type="submit" className="btn btn-primary" style={{ flex: 2 }} disabled={loading}>
-              {loading ? t.loading : (editingCustomer ? t.updateBtn : t.registerBtn)}
-            </button>
-          </div>
-        </form>
-      </div>
-
-      {/* Customers List */}
-      <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> {t.customerDirectory}</h3>
-          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchCustomers(1, false); }} disabled={listLoading}>
-            {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
-          </button>
-        </div>
-
-        <div className="table-wrapper" onScroll={handleScroll} style={{ flex: 1, maxHeight: '550px', maxWidth: '100%', overflow: 'auto' }}>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{t.code}</th>
-                <th>{t.fullName}</th>
-                <th>{t.mobileNumber}</th>
-                <th style={{ textAlign: 'right' }}>{t.actions}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedCustomers.length === 0 ? (
-                <tr>
-                  <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                    {t.noCustomerRecords}
-                  </td>
-                </tr>
-              ) : (
-                paginatedCustomers.map(cust => (
-                  <tr key={cust.id}>
-                    <td><span className="badge badge-info">{cust.customer_code}</span></td>
-                    <td>
-                      <strong>{cust.name}</strong>
-
-                      {cust.nominee_name && (
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                          {t.nominee}: {cust.nominee_name}{cust.nominee_mobile ? ` (${cust.nominee_mobile})` : ''}
-                        </div>
-                      )}
-                    </td>
-                    <td>{cust.mobile}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        style={{ padding: '5px 8px', marginRight: '6px' }}
-                        onClick={() => startEdit(cust)}
-                        title={t.edit}
-                      >
-                        <Pencil size={14} />
-                      </button>
-                      <button
-                        className="btn btn-danger btn-sm"
-                        style={{ padding: '5px 8px' }}
-                        onClick={() => openDeleteConfirm(cust)}
-                        title={t.delete}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Scroll Info */}
-        <div style={{ padding: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'center', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'center', gap: '0.5rem', alignItems: 'center' }}>
-          {listLoading ? (
-            <span>{lang === 'ta' ? 'மேலும் ஏற்றப்படுகிறது...' : 'Loading more...'}</span>
-          ) : (
-            <span>
-              {lang === 'ta' ? `${totalItems} வாடிக்கையாளர்களில் ${customers.length} பேர் காட்டப்படுகிறார்கள்` : `Showing ${customers.length} of ${totalItems} customers`}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Delete Confirmation Modal */}
-      {showDeleteModal && deletingCustomer && (
-        <div className="modal-overlay" style={{ zIndex: 300 }}>
-          <div className="modal-content" style={{ maxWidth: '500px' }}>
-            <div className="modal-header">
-              <h3 className="modal-title" style={{ color: 'var(--danger)' }}>{t.confirmDeleteCustomer}</h3>
-              <button className="modal-close" onClick={() => setShowDeleteModal(false)}>×</button>
+          <form onSubmit={handleSubmit}>
+            <div className="form-group">
+              <label className="form-label" htmlFor="cust-name">{t.fullName} <span style={{ color: 'var(--danger)' }}>*</span></label>
+              <input
+                type="text"
+                id="cust-name"
+                className="form-control"
+                placeholder={t.placeholderName}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
             </div>
-            <div className="modal-body" style={{ padding: '1.25rem' }}>
-              <p>
-                {lang === 'ta' ? (
-                  <>வாடிக்கையாளர் <strong>{deletingCustomer.name} ({deletingCustomer.customer_code})</strong> {t.confirmDeleteText}</>
-                ) : (
-                  <>{t.confirmDeleteText} <strong>{deletingCustomer.name} ({deletingCustomer.customer_code})</strong>?</>
-                )}
-              </p>
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-                {t.confirmDeleteType}
-              </p>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1.5rem' }}>
-                <button 
-                  type="button" 
-                  className="btn btn-primary"
-                  style={{ background: 'var(--danger)', borderColor: 'var(--danger)', textAlign: 'left', padding: '0.75rem 1rem' }}
-                  onClick={() => handleDeleteSubmit(false)}
-                >
-                  <div style={{ fontWeight: 600 }}>{t.deleteOnlyCustomer}</div>
-                  <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>{t.deleteOnlyCustomerText}</div>
-                </button>
+            <div className="form-group">
+              <label className="form-label" htmlFor="cust-mobile">{t.mobileNumber} <span style={{ color: 'var(--danger)' }}>*</span></label>
+              <input
+                type="tel"
+                id="cust-mobile"
+                className="form-control"
+                placeholder={t.placeholderMobile}
+                pattern="[0-9]{10}"
+                value={mobile}
+                onChange={(e) => setMobile(e.target.value)}
+                required
+              />
+            </div>
 
-                <button 
-                  type="button" 
-                  className="btn btn-primary"
-                  style={{ background: 'linear-gradient(135deg, var(--danger), #be123c)', borderColor: 'var(--danger)', textAlign: 'left', padding: '0.75rem 1rem' }}
-                  onClick={() => handleDeleteSubmit(true)}
-                >
-                  <div style={{ fontWeight: 600 }}>{t.deleteWithLoans}</div>
-                  <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>{t.deleteWithLoansText}</div>
-                </button>
+            <div className="form-group">
+              <label className="form-label" htmlFor="cust-address">{t.address}</label>
+              <textarea
+                id="cust-address"
+                className="form-control"
+                placeholder={t.placeholderAddress}
+                rows="3"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+              />
+            </div>
 
-                <button 
-                  type="button" 
-                  className="btn btn-secondary" 
-                  style={{ marginTop: '0.5rem', height: '40px' }} 
-                  onClick={() => setShowDeleteModal(false)}
-                >
+
+
+            <div className="form-group" ref={nomineeDropdownRef} style={{ position: 'relative' }}>
+              <label className="form-label" htmlFor="cust-nominee">{t.nominee}</label>
+              <input
+                type="text"
+                id="cust-nominee"
+                className="form-control"
+                placeholder={lang === 'ta' ? 'வாரிசுதாரரைத் தேர்ந்தெடு...' : 'Search nominee customer...'}
+                value={nomineeSearch}
+                onChange={(e) => {
+                  setNomineeSearch(e.target.value);
+                  setNomineeId('');
+                  setShowNomineeDropdown(true);
+                }}
+                onFocus={() => setShowNomineeDropdown(true)}
+                onBlur={handleNomineeBlur}
+              />
+              {showNomineeDropdown && nomineeSearch.trim() && (
+                <div style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  backgroundColor: 'var(--bg-secondary)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--border-radius-md)',
+                  boxShadow: 'var(--modal-shadow)',
+                  zIndex: 100,
+                  maxHeight: '150px',
+                  overflowY: 'auto',
+                  marginTop: '4px'
+                }}>
+                  {nomineeList
+                    .filter(c => {
+                      if (editingCustomer && c.id === editingCustomer.id) return false;
+                      const q = nomineeSearch.toLowerCase();
+                      return c.name.toLowerCase().includes(q) || c.mobile.includes(q);
+                    })
+                    .map(c => (
+                      <div
+                        key={c.id}
+                        onClick={() => {
+                          setNomineeId(c.id);
+                          setNomineeSearch(`${c.name} (${c.mobile})`);
+                          setShowNomineeDropdown(false);
+                        }}
+                        style={{
+                          padding: '0.5rem 0.75rem',
+                          cursor: 'pointer',
+                          borderBottom: '1px solid var(--bg-tertiary)'
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'}
+                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                      >
+                        <strong>{c.name}</strong> ({c.mobile})
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
+              {editingCustomer && (
+                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={cancelEdit}>
                   {t.cancel}
                 </button>
+              )}
+              <button type="submit" className="btn btn-primary" style={{ flex: 2 }} disabled={loading}>
+                {loading ? t.loading : (editingCustomer ? t.updateBtn : t.registerBtn)}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* Customers List */}
+        <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+            <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> {t.customerDirectory}</h3>
+            <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchCustomers(1, false); }} disabled={listLoading}>
+              {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
+            </button>
+          </div>
+
+          <div className="table-wrapper" onScroll={handleScroll} style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{t.code}</th>
+                  <th>{t.fullName}</th>
+                  <th>{t.mobileNumber}</th>
+                  <th style={{ textAlign: 'right' }}>{t.actions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedCustomers.length === 0 ? (
+                  <tr>
+                    <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                      {t.noCustomerRecords}
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedCustomers.map(cust => (
+                    <tr key={cust.id}>
+                      <td><span className="badge badge-info">{cust.customer_code}</span></td>
+                      <td>
+                        <strong>{cust.name}</strong>
+
+                        {cust.nominee_name && (
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                            {t.nominee}: {cust.nominee_name}{cust.nominee_mobile ? ` (${cust.nominee_mobile})` : ''}
+                          </div>
+                        )}
+                      </td>
+                      <td>{cust.mobile}</td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '5px 8px', marginRight: '6px' }}
+                          onClick={() => startEdit(cust)}
+                          title={t.edit}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          className="btn btn-danger btn-sm"
+                          style={{ padding: '5px 8px' }}
+                          onClick={() => openDeleteConfirm(cust)}
+                          title={t.delete}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Scroll Info */}
+          <div style={{ padding: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'center', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'center', gap: '0.5rem', alignItems: 'center' }}>
+            {listLoading ? (
+              <span>{lang === 'ta' ? 'மேலும் ஏற்றப்படுகிறது...' : 'Loading more...'}</span>
+            ) : (
+              <span>
+                {lang === 'ta' ? `${totalItems} வாடிக்கையாளர்களில் ${customers.length} பேர் காட்டப்படுகிறார்கள்` : `Showing ${customers.length} of ${totalItems} customers`}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Delete Confirmation Modal */}
+        {showDeleteModal && deletingCustomer && (
+          <div className="modal-overlay" style={{ zIndex: 300 }}>
+            <div className="modal-content" style={{ maxWidth: '500px' }}>
+              <div className="modal-header">
+                <h3 className="modal-title" style={{ color: 'var(--danger)' }}>{t.confirmDeleteCustomer}</h3>
+                <button className="modal-close" onClick={() => setShowDeleteModal(false)}>×</button>
+              </div>
+              <div className="modal-body" style={{ padding: '1.25rem' }}>
+                <p>
+                  {lang === 'ta' ? (
+                    <>வாடிக்கையாளர் <strong>{deletingCustomer.name} ({deletingCustomer.customer_code})</strong> {t.confirmDeleteText}</>
+                  ) : (
+                    <>{t.confirmDeleteText} <strong>{deletingCustomer.name} ({deletingCustomer.customer_code})</strong>?</>
+                  )}
+                </p>
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
+                  {t.confirmDeleteType}
+                </p>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1.5rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ background: 'var(--danger)', borderColor: 'var(--danger)', textAlign: 'left', padding: '0.75rem 1rem' }}
+                    onClick={() => handleDeleteSubmit(false)}
+                  >
+                    <div style={{ fontWeight: 600 }}>{t.deleteOnlyCustomer}</div>
+                    <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>{t.deleteOnlyCustomerText}</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ background: 'linear-gradient(135deg, var(--danger), #be123c)', borderColor: 'var(--danger)', textAlign: 'left', padding: '0.75rem 1rem' }}
+                    onClick={() => handleDeleteSubmit(true)}
+                  >
+                    <div style={{ fontWeight: 600 }}>{t.deleteWithLoans}</div>
+                    <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>{t.deleteWithLoansText}</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ marginTop: '0.5rem', height: '40px' }}
+                    onClick={() => setShowDeleteModal(false)}
+                  >
+                    {t.cancel}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <style>{`
+        <style>{`
         @keyframes spin {
           0% { transform: rotate(0deg); }
           100% { transform: rotate(360deg); }
         }
       `}</style>
+      </div>
     </div>
-  </div>
   );
 }

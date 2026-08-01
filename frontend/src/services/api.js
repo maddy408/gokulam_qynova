@@ -145,6 +145,7 @@ export const api = {
     if (filters.page) params.append('page', filters.page);
     if (filters.limit) params.append('limit', filters.limit);
     if (filters.customer_type) params.append('customer_type', filters.customer_type);
+    if (filters.status) params.append('status', filters.status);
     const queryString = params.toString();
     const url = queryString ? `${API_URL}/loans?${queryString}` : `${API_URL}/loans`;
     const res = await fetch(url, {

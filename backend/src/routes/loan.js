@@ -86,13 +86,15 @@ function generateScheduleDates(loanType, startDateStr, count, settings) {
 
 // GET /api/loans
 router.get('/', auth, async (req, res) => {
-  const { page, limit, customer_type } = req.query;
+  const { page, limit, customer_type, status } = req.query;
   const filterType = customer_type; // 'default', 'special', or undefined/all
   
   try {
     let disbursedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
     let disbursedAmountQuery = 'SELECT IFNULL(SUM(l.disbursed_amount), 0) as amount FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
     let pendingCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
+    let completedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.status = \'completed\'';
+    let totalCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
     let countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
     let listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
     
@@ -101,14 +103,29 @@ router.get('/', auth, async (req, res) => {
       disbursedCountQuery += ' AND c.customer_type = ?';
       disbursedAmountQuery += ' AND c.customer_type = ?';
       pendingCountQuery += ' AND c.customer_type = ?';
+      completedCountQuery += ' AND c.customer_type = ?';
+      totalCountQuery += ' AND c.customer_type = ?';
       countQuery += ' AND c.customer_type = ?';
       listQuery += ' AND c.customer_type = ?';
       queryParams.push(filterType);
     }
-    
+
+    if (status === 'disbursed' || status === 'active') {
+      countQuery += ' AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
+      listQuery += ' AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
+    } else if (status === 'pending' || status === 'outstanding') {
+      countQuery += ' AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
+      listQuery += ' AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
+    } else if (status === 'completed') {
+      countQuery += ' AND l.status = \'completed\'';
+      listQuery += ' AND l.status = \'completed\'';
+    }
+
     const [[{ count: disbursedCount }]] = await db.query(disbursedCountQuery, queryParams);
     const [[{ amount: disbursedAmount }]] = await db.query(disbursedAmountQuery, queryParams);
     const [[{ count: pendingCount }]] = await db.query(pendingCountQuery, queryParams);
+    const [[{ count: completedCount }]] = await db.query(completedCountQuery, queryParams);
+    const [[{ count: totalCount }]] = await db.query(totalCountQuery, queryParams);
 
     let loans;
     let total = 0;
@@ -133,9 +150,11 @@ router.get('/', auth, async (req, res) => {
       loans,
       total,
       stats: {
+        totalCount,
         disbursedCount,
         disbursedAmount: parseFloat(disbursedAmount),
-        pendingCount
+        pendingCount,
+        completedCount
       }
     });
   } catch (err) {

@@ -68,20 +68,38 @@ export default function LoanPage() {
   }, []);
 
   // Fetch loans list and stats
-  const fetchLoans = async (page = 1, append = false) => {
+  const fetchLoans = async (page = 1, append = false, currentStatusFilter = statusFilter) => {
     setListLoading(true);
     try {
-      const res = await api.getLoans({ page, limit: pageSize });
+      const res = await api.getLoans({ 
+        page, 
+        limit: pageSize,
+        status: currentStatusFilter !== 'all' ? currentStatusFilter : undefined
+      });
       setLoansList(prev => append ? [...prev, ...(res.loans || [])] : (res.loans || []));
       setTotalItems(res.total || 0);
       if (res.stats) {
-        setStats(res.stats);
+        // Set stats defaults in case backend doesn't return totalCount/completedCount yet
+        setStats({
+          totalCount: res.stats.totalCount ?? 0,
+          disbursedCount: res.stats.disbursedCount ?? 0,
+          disbursedAmount: res.stats.disbursedAmount ?? 0,
+          pendingCount: res.stats.pendingCount ?? 0,
+          completedCount: res.stats.completedCount ?? 0,
+          ...res.stats
+        });
       }
     } catch (err) {
       console.error('Error fetching loans:', err);
     } finally {
       setListLoading(false);
     }
+  };
+
+  const handleStatusFilterChange = (status) => {
+    setStatusFilter(status);
+    setCurrentPage(1);
+    fetchLoans(1, false, status);
   };
 
   useEffect(() => {
@@ -94,7 +112,7 @@ export default function LoanPage() {
       if (!listLoading && loansList.length < totalItems) {
         const nextPage = currentPage + 1;
         setCurrentPage(nextPage);
-        fetchLoans(nextPage, true);
+        fetchLoans(nextPage, true, statusFilter);
       }
     }
   };
@@ -567,7 +585,7 @@ export default function LoanPage() {
           </div>
 
           <div 
-            onClick={() => setStatusFilter(statusFilter === 'pending' ? 'all' : 'pending')}
+            onClick={() => handleStatusFilterChange(statusFilter === 'pending' ? 'all' : 'pending')}
             style={{ 
               backgroundColor: statusFilter === 'pending' ? 'var(--warning-light)' : 'var(--bg-tertiary)', 
               padding: '0.5rem 0.65rem', 
@@ -587,15 +605,15 @@ export default function LoanPage() {
           <button 
             type="button"
             className={`btn btn-sm ${statusFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setStatusFilter('all')}
+            onClick={() => handleStatusFilterChange('all')}
             style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
           >
-            {t.all} ({loansList.length})
+            {t.all} ({stats.totalCount})
           </button>
           <button 
             type="button"
             className={`btn btn-sm ${statusFilter === 'disbursed' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setStatusFilter('disbursed')}
+            onClick={() => handleStatusFilterChange('disbursed')}
             style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
           >
             {t.active} ({stats.disbursedCount})
@@ -603,7 +621,7 @@ export default function LoanPage() {
           <button 
             type="button"
             className={`btn btn-sm ${statusFilter === 'pending' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setStatusFilter('pending')}
+            onClick={() => handleStatusFilterChange('pending')}
             style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
           >
             {t.outstandingBalance} ({stats.pendingCount})
@@ -611,15 +629,15 @@ export default function LoanPage() {
           <button 
             type="button"
             className={`btn btn-sm ${statusFilter === 'completed' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setStatusFilter('completed')}
+            onClick={() => handleStatusFilterChange('completed')}
             style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
           >
-            {t.completed} ({loansList.filter(l => l.status === 'completed').length})
+            {t.completed} ({stats.completedCount})
           </button>
         </div>
 
         {/* Agreements Table */}
-        <div className="table-wrapper" onScroll={handleScroll} style={{ flex: 1, maxHeight: '550px', maxWidth: '100%', overflow: 'auto' }}>
+        <div className="table-wrapper" onScroll={handleScroll} style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
           <table className="table" style={{ fontSize: '0.8rem' }}>
             <thead>
               <tr>
@@ -634,29 +652,15 @@ export default function LoanPage() {
               </tr>
             </thead>
             <tbody>
-              {loansList
-                .filter(loan => {
-                  if (statusFilter === 'disbursed') return loan.disbursed_amount && loan.disbursed_amount > 0;
-                  if (statusFilter === 'pending') return !loan.disbursed_amount || loan.disbursed_amount === 0;
-                  if (statusFilter === 'completed') return loan.status === 'completed';
-                  return true;
-                })
-                .length === 0 ? (
+              {loansList.length === 0 ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
                     {t.noLoansFound}
                   </td>
                 </tr>
               ) : (
-                loansList
-                  .filter(loan => {
-                    if (statusFilter === 'disbursed') return loan.disbursed_amount && loan.disbursed_amount > 0;
-                    if (statusFilter === 'pending') return !loan.disbursed_amount || loan.disbursed_amount === 0;
-                    if (statusFilter === 'completed') return loan.status === 'completed';
-                    return true;
-                  })
-                  .map(loan => {
-                    const isDisbursed = loan.disbursed_amount && parseFloat(loan.disbursed_amount) > 0;
+                loansList.map(loan => {
+                  const isDisbursed = loan.disbursed_amount && parseFloat(loan.disbursed_amount) > 0;
 
                     return (
                       <tr key={loan.id}>

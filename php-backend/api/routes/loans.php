@@ -80,11 +80,14 @@ function handleGetLoans() {
     $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
     $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
     $customer_type = isset($_GET['customer_type']) ? trim($_GET['customer_type']) : null;
+    $status = isset($_GET['status']) ? trim($_GET['status']) : null;
 
     try {
         $disbursedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
         $disbursedAmountQuery = 'SELECT IFNULL(SUM(l.disbursed_amount), 0) as amount FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
         $pendingCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
+        $completedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.status = \'completed\'';
+        $totalCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
         $countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
         $listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
         
@@ -93,10 +96,24 @@ function handleGetLoans() {
             $disbursedCountQuery .= ' AND c.customer_type = ?';
             $disbursedAmountQuery .= ' AND c.customer_type = ?';
             $pendingCountQuery .= ' AND c.customer_type = ?';
+            $completedCountQuery .= ' AND c.customer_type = ?';
+            $totalCountQuery .= ' AND c.customer_type = ?';
             $countQuery .= ' AND c.customer_type = ?';
             $listQuery .= ' AND c.customer_type = ?';
             $params[] = $customer_type;
         }
+
+        if ($status === 'disbursed' || $status === 'active') {
+            $countQuery .= ' AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
+            $listQuery .= ' AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
+        } else if ($status === 'pending' || $status === 'outstanding') {
+            $countQuery .= ' AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
+            $listQuery .= ' AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
+        } else if ($status === 'completed') {
+            $countQuery .= ' AND l.status = \'completed\'';
+            $listQuery .= ' AND l.status = \'completed\'';
+        }
+
 
         // Stats calculation
         $stmt = $pdo->prepare($disbursedCountQuery);
@@ -110,6 +127,14 @@ function handleGetLoans() {
         $stmt = $pdo->prepare($pendingCountQuery);
         $stmt->execute($params);
         $pendingCount = (int)$stmt->fetchColumn();
+
+        $stmt = $pdo->prepare($completedCountQuery);
+        $stmt->execute($params);
+        $completedCount = (int)$stmt->fetchColumn();
+
+        $stmt = $pdo->prepare($totalCountQuery);
+        $stmt->execute($params);
+        $totalCount = (int)$stmt->fetchColumn();
 
         $loans = [];
         $total = 0;
@@ -155,9 +180,11 @@ function handleGetLoans() {
             "loans" => $loans,
             "total" => $total,
             "stats" => [
+                "totalCount" => $totalCount,
                 "disbursedCount" => $disbursedCount,
                 "disbursedAmount" => $disbursedAmount,
-                "pendingCount" => $pendingCount
+                "pendingCount" => $pendingCount,
+                "completedCount" => $completedCount
             ]
         ]);
     } catch (PDOException $e) {
