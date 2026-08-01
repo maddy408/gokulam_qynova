@@ -572,6 +572,33 @@ export default function CollectionPage({ customerType = 'default' }) {
     }
   };
 
+  const handleCancelCollection = async (collection) => {
+    const confirmMsg = lang === 'ta' 
+      ? 'இந்த வசூல் பதிவை ரத்து செய்ய விரும்புகிறீர்களா? இது தவணை மற்றும் இருப்புத் தொகையை முந்தைய நிலைக்கு மாற்றும்.'
+      : 'Are you sure you want to cancel this payment? This will rollback the schedule status and excess balance.';
+      
+    if (!window.confirm(confirmMsg)) return;
+
+    setLoading(true);
+    try {
+      if (collection.isGroup) {
+        await api.deleteBulkCollection(collection.collection_group);
+      } else {
+        await api.deleteCollection(collection.id);
+      }
+      
+      setSuccessMsg(lang === 'ta' ? 'வசூல் பதிவு வெற்றிகரமாக ரத்து செய்யப்பட்டது!' : 'Payment cancelled and rolled back successfully!');
+      
+      // Reload details to sync view
+      const fullLoan = await api.getLoanById(selectedLoan.id);
+      setSelectedLoan(fullLoan);
+    } catch (err) {
+      setError(err.message || 'ரத்து செய்வதில் பிழை ஏற்பட்டது.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handlePrintReceipt = (collection) => {
     if (!selectedLoan) return;
 
@@ -1541,6 +1568,9 @@ export default function CollectionPage({ customerType = 'default' }) {
                           </button>
                           <button className="btn btn-secondary btn-sm" onClick={() => openEditCollectionModal(c)}>
                             {t.edit}
+                          </button>
+                          <button className="btn btn-danger btn-sm" onClick={() => handleCancelCollection(c)}>
+                            {lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
                           </button>
                         </div>
                       </td>

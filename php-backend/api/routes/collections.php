@@ -743,3 +743,102 @@ function handleUpdateBulkCollection($groupCode) {
         echo json_encode(["error" => "Database error: " . $e->getMessage()]);
     }
 }
+
+function handleDeleteCollection($id) {
+    $payload = getAuthPayload();
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        // 1. Fetch current collection record
+        $stmt = $pdo->prepare("SELECT * FROM collections WHERE id = ? AND is_deleted = 0 FOR UPDATE");
+        $stmt->execute([$id]);
+        $collection = $stmt->fetch();
+
+        if (!$collection) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Collection record not found"]);
+            return;
+        }
+
+        $loanId = (int)$collection['loan_id'];
+
+        // 2. Mark as deleted
+        $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?");
+        $stmt->execute([$payload['userId'], $id]);
+
+        // 3. Recalculate
+        try {
+            recalculateLoanSchedulesAndExcess($pdo, $loanId, $payload['userId']);
+        } catch (Exception $recErr) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(["error" => $recErr->getMessage()]);
+            return;
+        }
+
+        logActivity($pdo, $payload['userId'], 'Payment Cancelled', "Cancelled payment ID {$id} for loan ID {$loanId}: Amount ₹{$collection['amount_received']}");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Payment cancelled successfully"]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleDeleteBulkCollection($groupCode) {
+    $payload = getAuthPayload();
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        // 1. Fetch collections belonging to group
+        $stmt = $pdo->prepare("SELECT * FROM collections WHERE collection_group = ? AND is_deleted = 0 FOR UPDATE");
+        $stmt->execute([$groupCode]);
+        $existingCollections = $stmt->fetchAll();
+
+        if (empty($existingCollections)) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Bulk collection group not found"]);
+            return;
+        }
+
+        $affectedLoanIds = [];
+
+        // 2. Mark as deleted
+        foreach ($existingCollections as $ec) {
+            $coll_id = (int)$ec['id'];
+            $loanId = (int)$ec['loan_id'];
+            $affectedLoanIds[] = $loanId;
+
+            $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?");
+            $stmt->execute([$payload['userId'], $coll_id]);
+        }
+
+        // 3. Recalculate
+        $uniqueLoanIds = array_unique($affectedLoanIds);
+        foreach ($uniqueLoanIds as $lId) {
+            try {
+                recalculateLoanSchedulesAndExcess($pdo, $lId, $payload['userId']);
+            } catch (Exception $recErr) {
+                $pdo->rollBack();
+                http_response_code(400);
+                echo json_encode(["error" => "Error in Loan ID {$lId}: " . $recErr->getMessage()]);
+                return;
+            }
+        }
+
+        logActivity($pdo, $payload['userId'], 'Bulk Payment Cancelled', "Cancelled bulk collection group {$groupCode}");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Bulk payments cancelled successfully"]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}

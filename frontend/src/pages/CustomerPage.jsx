@@ -60,12 +60,13 @@ export default function CustomerPage() {
   const [listLoading, setListLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
   const pageSize = 20;
 
-  const fetchCustomers = async (page = 1, append = false) => {
+  const fetchCustomers = async (page = 1, append = false, search = searchQuery) => {
     setListLoading(true);
     try {
-      const res = await api.getCustomers({ page, limit: pageSize });
+      const res = await api.getCustomers({ page, limit: pageSize, search });
       setCustomers(prev => append ? [...prev, ...(res.data || [])] : (res.data || []));
       setTotalItems(res.total || 0);
     } catch (err) {
@@ -85,7 +86,7 @@ export default function CustomerPage() {
       if (!listLoading && customers.length < totalItems) {
         const nextPage = currentPage + 1;
         setCurrentPage(nextPage);
-        fetchCustomers(nextPage, true);
+        fetchCustomers(nextPage, true, searchQuery);
       }
     }
   };
@@ -351,11 +352,40 @@ export default function CustomerPage() {
 
         {/* Customers List */}
         <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> {t.customerDirectory}</h3>
-            <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchCustomers(1, false); }} disabled={listLoading}>
-              {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
-            </button>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> {t.customerDirectory}</h3>
+              <button className="btn btn-secondary btn-sm" onClick={() => { setSearchQuery(''); setCurrentPage(1); fetchCustomers(1, false, ''); }} disabled={listLoading}>
+                {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <input
+                type="text"
+                className="form-control"
+                placeholder={lang === 'ta' ? 'பெயர், மொபைல் அல்லது குறியீடு மூலம் தேடுக...' : 'Search by name, mobile or code...'}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    setCurrentPage(1);
+                    fetchCustomers(1, false, searchQuery);
+                  }
+                }}
+                style={{ fontSize: '0.85rem', height: '36px' }}
+              />
+              <button 
+                type="button" 
+                className="btn btn-primary btn-sm" 
+                onClick={() => {
+                  setCurrentPage(1);
+                  fetchCustomers(1, false, searchQuery);
+                }}
+                style={{ height: '36px', padding: '0 1rem' }}
+              >
+                {lang === 'ta' ? 'தேடு' : 'Search'}
+              </button>
+            </div>
           </div>
 
           <div className="table-wrapper" onScroll={handleScroll} style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>

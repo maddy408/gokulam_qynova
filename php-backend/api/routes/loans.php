@@ -81,6 +81,7 @@ function handleGetLoans() {
     $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
     $customer_type = isset($_GET['customer_type']) ? trim($_GET['customer_type']) : null;
     $status = isset($_GET['status']) ? trim($_GET['status']) : null;
+    $search = isset($_GET['search']) ? trim($_GET['search']) : '';
 
     try {
         $disbursedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
@@ -114,6 +115,15 @@ function handleGetLoans() {
             $listQuery .= ' AND l.status = \'completed\'';
         }
 
+        $listParams = $params;
+        if ($search !== '') {
+            $countQuery .= ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR l.loan_code LIKE ?)';
+            $listQuery .= ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR l.loan_code LIKE ?)';
+            $searchLike = "%$search%";
+            $listParams[] = $searchLike;
+            $listParams[] = $searchLike;
+            $listParams[] = $searchLike;
+        }
 
         // Stats calculation
         $stmt = $pdo->prepare($disbursedCountQuery);
@@ -143,14 +153,14 @@ function handleGetLoans() {
             $offset = ($page - 1) * $limit;
             
             $stmt = $pdo->prepare($countQuery);
-            $stmt->execute($params);
+            $stmt->execute($listParams);
             $total = (int)$stmt->fetchColumn();
 
             $paginatedQuery = $listQuery . " ORDER BY l.id DESC LIMIT ? OFFSET ?";
             $stmt = $pdo->prepare($paginatedQuery);
             // Bind value parameters for SQL limits
             $bindIdx = 1;
-            foreach ($params as $p) {
+            foreach ($listParams as $p) {
                 $stmt->bindValue($bindIdx++, $p);
             }
             $stmt->bindValue($bindIdx++, $limit, PDO::PARAM_INT);
@@ -160,7 +170,7 @@ function handleGetLoans() {
         } else {
             $fullQuery = $listQuery . " ORDER BY l.id DESC";
             $stmt = $pdo->prepare($fullQuery);
-            $stmt->execute($params);
+            $stmt->execute($listParams);
             $loans = $stmt->fetchAll();
             $total = count($loans);
         }

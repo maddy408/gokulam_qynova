@@ -67,6 +67,25 @@ export default function SpecialCollectionPage() {
     }
   };
 
+  const handleCancelBatch = async (groupCode) => {
+    const confirmMsg = lang === 'ta' 
+      ? 'இந்த முழு தொகுப்பு வசூல் பதிவையும் ரத்து செய்ய விரும்புகிறீர்களா? இது அனைத்து கணக்குகளின் தவணைகளையும் முந்தைய நிலைக்கு மாற்றும்.'
+      : 'Are you sure you want to cancel this entire batch repayment? This will rollback the status and excess balances for all affected accounts.';
+      
+    if (!window.confirm(confirmMsg)) return;
+
+    setRecentLoading(true);
+    try {
+      await api.deleteBulkCollection(groupCode);
+      alert(lang === 'ta' ? 'தொகுப்பு வசூல் வெற்றிகரமாக ரத்து செய்யப்பட்டது!' : 'Batch payment cancelled and rolled back successfully!');
+      fetchRecentSummaries();
+    } catch (err) {
+      alert(err.message || 'ரத்து செய்வதில் பிழை ஏற்பட்டது.');
+    } finally {
+      setRecentLoading(false);
+    }
+  };
+
   const startEditBatch = (summary) => {
     setIsEditingBatch(true);
     setEditBatchDate(summary.payment_date ? summary.payment_date.split(/[T ]/)[0] : '');
@@ -1007,6 +1026,15 @@ export default function SpecialCollectionPage() {
                           title={t.loadPreviousBatch}
                         >
                           <RotateCcw size={14} /> {t.addToBasket}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                          onClick={() => handleCancelBatch(summary.collection_group)}
+                          title={lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
+                        >
+                          {lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
                         </button>
                       </div>
                     </td>

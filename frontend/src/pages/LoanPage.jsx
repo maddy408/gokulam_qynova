@@ -38,6 +38,7 @@ export default function LoanPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const [stats, setStats] = useState({ disbursedCount: 0, disbursedAmount: 0, pendingCount: 0 });
+  const [searchQuery, setSearchQuery] = useState('');
   const pageSize = 10;
 
   // Deletion modal state
@@ -68,13 +69,14 @@ export default function LoanPage() {
   }, []);
 
   // Fetch loans list and stats
-  const fetchLoans = async (page = 1, append = false, currentStatusFilter = statusFilter) => {
+  const fetchLoans = async (page = 1, append = false, currentStatusFilter = statusFilter, search = searchQuery) => {
     setListLoading(true);
     try {
       const res = await api.getLoans({ 
         page, 
         limit: pageSize,
-        status: currentStatusFilter !== 'all' ? currentStatusFilter : undefined
+        status: currentStatusFilter !== 'all' ? currentStatusFilter : undefined,
+        search
       });
       setLoansList(prev => append ? [...prev, ...(res.loans || [])] : (res.loans || []));
       setTotalItems(res.total || 0);
@@ -99,7 +101,7 @@ export default function LoanPage() {
   const handleStatusFilterChange = (status) => {
     setStatusFilter(status);
     setCurrentPage(1);
-    fetchLoans(1, false, status);
+    fetchLoans(1, false, status, searchQuery);
   };
 
   useEffect(() => {
@@ -112,7 +114,7 @@ export default function LoanPage() {
       if (!listLoading && loansList.length < totalItems) {
         const nextPage = currentPage + 1;
         setCurrentPage(nextPage);
-        fetchLoans(nextPage, true, statusFilter);
+        fetchLoans(nextPage, true, statusFilter, searchQuery);
       }
     }
   };
@@ -598,6 +600,46 @@ export default function LoanPage() {
             <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>{t.totalOutstandingBalance}</div>
             <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--warning)', marginTop: '0.15rem' }}>{stats.pendingCount}</div>
           </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+          <input
+            type="text"
+            className="form-control"
+            placeholder={lang === 'ta' ? 'வாடிக்கையாளர் பெயர் அல்லது ஒப்பந்தக் குறியீடு மூலம் தேடுக...' : 'Search by customer name or loan code...'}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                setCurrentPage(1);
+                fetchLoans(1, false, statusFilter, searchQuery);
+              }
+            }}
+            style={{ fontSize: '0.85rem', height: '36px' }}
+          />
+          <button 
+            type="button" 
+            className="btn btn-primary btn-sm" 
+            onClick={() => {
+              setCurrentPage(1);
+              fetchLoans(1, false, statusFilter, searchQuery);
+            }}
+            style={{ height: '36px', padding: '0 1rem' }}
+          >
+            {lang === 'ta' ? 'தேடு' : 'Search'}
+          </button>
+          <button 
+            type="button" 
+            className="btn btn-secondary btn-sm" 
+            onClick={() => {
+              setSearchQuery('');
+              setCurrentPage(1);
+              fetchLoans(1, false, statusFilter, '');
+            }}
+            style={{ height: '36px', padding: '0 0.75rem' }}
+          >
+            {t.refresh}
+          </button>
         </div>
 
         {/* Status Filter Tab Buttons */}

@@ -105,6 +105,7 @@ export const api = {
     const params = new URLSearchParams();
     if (filters.page) params.append('page', filters.page);
     if (filters.limit) params.append('limit', filters.limit);
+    if (filters.search) params.append('search', filters.search);
     const queryString = params.toString();
     const url = queryString ? `${API_URL}/customers?${queryString}` : `${API_URL}/customers`;
     const res = await fetch(url, {
@@ -146,6 +147,7 @@ export const api = {
     if (filters.limit) params.append('limit', filters.limit);
     if (filters.customer_type) params.append('customer_type', filters.customer_type);
     if (filters.status) params.append('status', filters.status);
+    if (filters.search) params.append('search', filters.search);
     const queryString = params.toString();
     const url = queryString ? `${API_URL}/loans?${queryString}` : `${API_URL}/loans`;
     const res = await fetch(url, {
@@ -316,6 +318,22 @@ export const api = {
       method: 'PUT',
       headers: getHeaders(),
       body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
+  },
+
+  deleteCollection: async (id) => {
+    const res = await fetch(`${API_URL}/collections/${id}`, {
+      method: 'DELETE',
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
+  deleteBulkCollection: async (groupCode) => {
+    const res = await fetch(`${API_URL}/collections/bulk/${groupCode}`, {
+      method: 'DELETE',
+      headers: getHeaders()
     });
     return handleResponse(res);
   }

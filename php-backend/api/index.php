@@ -72,6 +72,8 @@ $routes = [
     ['POST', '#^/api/collections/bulk$#', 'routes/collections.php', 'handleBulkCreateCollection'],
     ['PUT', '#^/api/collections/(\d+)$#', 'routes/collections.php', 'handleUpdateCollection'],
     ['PUT', '#^/api/collections/bulk/([A-Za-z0-9\-]+)$#', 'routes/collections.php', 'handleUpdateBulkCollection'],
+    ['DELETE', '#^/api/collections/(\d+)$#', 'routes/collections.php', 'handleDeleteCollection'],
+    ['DELETE', '#^/api/collections/bulk/([A-Za-z0-9\-]+)$#', 'routes/collections.php', 'handleDeleteBulkCollection'],
     
     // Dashboard
     ['GET', '#^/api/dashboard/stats$#', 'routes/dashboard.php', 'handleGetDashboardStats'],

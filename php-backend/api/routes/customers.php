@@ -8,19 +8,36 @@ function handleGetCustomers() {
     
     $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
     $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
+    $search = isset($_GET['search']) ? trim($_GET['search']) : '';
 
     try {
         if ($page && $limit) {
             $offset = ($page - 1) * $limit;
 
-            $stmt = $pdo->query("SELECT COUNT(*) FROM customers WHERE is_deleted = 0");
-            $total = $stmt->fetchColumn();
+            if ($search !== '') {
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE is_deleted = 0 AND (name LIKE ? OR mobile LIKE ? OR customer_code LIKE ?)");
+                $searchLike = "%$search%";
+                $stmt->execute([$searchLike, $searchLike, $searchLike]);
+                $total = $stmt->fetchColumn();
 
-            $stmt = $pdo->prepare("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC LIMIT ? OFFSET ?");
-            $stmt->bindValue(1, $limit, PDO::PARAM_INT);
-            $stmt->bindValue(2, $offset, PDO::PARAM_INT);
-            $stmt->execute();
-            $rows = $stmt->fetchAll();
+                $stmt = $pdo->prepare("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ?) ORDER BY c.name ASC LIMIT ? OFFSET ?");
+                $stmt->bindValue(1, $searchLike, PDO::PARAM_STR);
+                $stmt->bindValue(2, $searchLike, PDO::PARAM_STR);
+                $stmt->bindValue(3, $searchLike, PDO::PARAM_STR);
+                $stmt->bindValue(4, $limit, PDO::PARAM_INT);
+                $stmt->bindValue(5, $offset, PDO::PARAM_INT);
+                $stmt->execute();
+                $rows = $stmt->fetchAll();
+            } else {
+                $stmt = $pdo->query("SELECT COUNT(*) FROM customers WHERE is_deleted = 0");
+                $total = $stmt->fetchColumn();
+
+                $stmt = $pdo->prepare("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC LIMIT ? OFFSET ?");
+                $stmt->bindValue(1, $limit, PDO::PARAM_INT);
+                $stmt->bindValue(2, $offset, PDO::PARAM_INT);
+                $stmt->execute();
+                $rows = $stmt->fetchAll();
+            }
 
             echo json_encode([
                 "data" => $rows,
@@ -29,8 +46,15 @@ function handleGetCustomers() {
             return;
         }
 
-        $stmt = $pdo->query("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC");
-        $rows = $stmt->fetchAll();
+        if ($search !== '') {
+            $stmt = $pdo->prepare("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ?) ORDER BY c.name ASC");
+            $searchLike = "%$search%";
+            $stmt->execute([$searchLike, $searchLike, $searchLike]);
+            $rows = $stmt->fetchAll();
+        } else {
+            $stmt = $pdo->query("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC");
+            $rows = $stmt->fetchAll();
+        }
         echo json_encode($rows);
     } catch (PDOException $e) {
         http_response_code(500);
