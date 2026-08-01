@@ -39,7 +39,7 @@ export default function LoanPage() {
   const [totalItems, setTotalItems] = useState(0);
   const [stats, setStats] = useState({ disbursedCount: 0, disbursedAmount: 0, pendingCount: 0 });
   const [searchQuery, setSearchQuery] = useState('');
-  const pageSize = 10;
+  const pageSize = 25;
 
   // Deletion modal state
   const [deletingLoan, setDeletingLoan] = useState(null);

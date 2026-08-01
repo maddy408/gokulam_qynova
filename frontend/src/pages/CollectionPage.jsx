@@ -67,7 +67,7 @@ export default function CollectionPage({ customerType = 'default' }) {
   const [listLoading, setListLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
-  const pageSize = 10;
+  const pageSize = 25;
 
   const fetchRecentLoans = async (page = 1) => {
     setListLoading(true);
