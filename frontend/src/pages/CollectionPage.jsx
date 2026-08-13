@@ -1475,7 +1475,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                       }
 
                       let spanCount = 1;
-                      while (
+                      while(
                         spanIdx + spanCount < visibleSchedules.length &&
                         getInstCollectionGroupKey(visibleSchedules[spanIdx + spanCount]) === groupKey
                       ) {
@@ -1500,9 +1500,14 @@ export default function CollectionPage({ customerType = 'default' }) {
                       cumulativePaid += instPaid;
                       const runningBalance = Math.max(0, totalLoanAmount - cumulativePaid);
 
+                      const currentGroupKey = getInstCollectionGroupKey(inst);
+                      const nextGroupKey = idx < visibleSchedules.length - 1 ? getInstCollectionGroupKey(visibleSchedules[idx + 1]) : null;
+                      const isGroupEnd = currentGroupKey !== null && currentGroupKey !== nextGroupKey;
+                      const rowBorderStyle = isGroupEnd ? { borderBottom: '3px solid var(--primary, #2563eb)' } : {};
+
                       return (
                         <tr key={inst.id}>
-                          <td className="no-print">
+                          <td className="no-print" style={rowBorderStyle}>
                             {inst.status !== 'paid' && selectedLoan.status === 'active' ? (
                               <input
                                 type="checkbox"
@@ -1518,21 +1523,21 @@ export default function CollectionPage({ customerType = 'default' }) {
                               />
                             ) : null}
                           </td>
-                          <td><strong>#{inst.installment_number}</strong></td>
-                          <td>{formatDate(inst.due_date)}</td>
-                          <td>₹{inst.amount_due}</td>
-                          <td>₹{docCharges.toLocaleString('en-IN')}</td>
-                          <td>
+                          <td style={rowBorderStyle}><strong>#{inst.installment_number}</strong></td>
+                          <td style={rowBorderStyle}>{formatDate(inst.due_date)}</td>
+                          <td style={rowBorderStyle}>₹{inst.amount_due}</td>
+                          <td style={rowBorderStyle}>₹{docCharges.toLocaleString('en-IN')}</td>
+                          <td style={rowBorderStyle}>
                             <span>
                               ₹{inst.amount_paid}
                             </span>
                           </td>
-                          <td>
+                          <td style={rowBorderStyle}>
                             <strong style={{ color: totalPaidIncCharges > 0 ? 'var(--success)' : 'inherit' }}>
                               ₹{totalPaidIncCharges.toLocaleString('en-IN')}
                             </strong>
                           </td>
-                          <td>
+                          <td style={rowBorderStyle}>
                             {(() => {
                               const pendingAmt = parseFloat(inst.amount_due || 0) - parseFloat(inst.amount_paid || 0);
                               const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
@@ -1560,7 +1565,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                               );
                             })()}
                           </td>
-                          <td>
+                          <td style={rowBorderStyle}>
                             <strong style={{ color: 'var(--primary)' }}>
                               ₹{runningBalance.toLocaleString('en-IN')}
                             </strong>
@@ -1572,7 +1577,8 @@ export default function CollectionPage({ customerType = 'default' }) {
                                 verticalAlign: 'middle', 
                                 backgroundColor: collectionRowSpans[idx].span > 1 ? 'var(--bg-tertiary)' : 'transparent',
                                 padding: '0.5rem 0.75rem',
-                                borderLeft: collectionRowSpans[idx].span > 1 ? '3px solid var(--primary)' : 'none'
+                                borderLeft: '4px solid var(--primary)',
+                                ...rowBorderStyle
                               }}
                             >
                               {inst.paid_date ? (
@@ -1615,7 +1621,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                               )}
                             </td>
                           )}
-                        <td>
+                        <td style={rowBorderStyle}>
                           {(() => {
                             const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
                             const isOverdue = instDate < todayStr && inst.status !== 'paid';
