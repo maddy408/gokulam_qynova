@@ -15,6 +15,10 @@
   
   --secondary: #6366f1;
   --secondary-hover: #4f46e5;
+
+  --success: #16a34a;
+  --success-hover: #15803d;
+  --success-light: rgba(22, 163, 74, 0.08);
   
   --danger: #ef4444;
   --danger-light: rgba(239, 68, 68, 0.08);

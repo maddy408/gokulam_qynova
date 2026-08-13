@@ -1561,7 +1561,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                             </span>
                           </td>
                           <td style={rowBorderStyle}>
-                            <strong style={{ color: isGreenTotalPaid ? 'var(--success)' : 'inherit' }}>
+                            <strong style={{ color: isGreenTotalPaid ? '#16a34a' : 'inherit' }}>
                               ₹{totalPaidIncCharges.toLocaleString('en-IN')}
                             </strong>
                           </td>
