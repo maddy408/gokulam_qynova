@@ -1036,10 +1036,14 @@ export default function CollectionPage({ customerType = 'default' }) {
   const todayStr = new Date().toISOString().split('T')[0];
   const visibleSchedules = selectedLoan?.schedules || [];
 
-  const unpaidCount = (selectedLoan?.schedules || []).filter(inst => {
+  const unpaidSchedules = (selectedLoan?.schedules || []).filter(inst => {
     const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
     return instDate <= todayStr && inst.status !== 'paid';
-  }).length;
+  });
+  const unpaidCount = unpaidSchedules.length;
+  const unpaidTotalAmount = unpaidSchedules.reduce((sum, inst) => {
+    return sum + Math.max(0, parseFloat(inst.amount_due || 0) - parseFloat(inst.amount_paid || 0));
+  }, 0);
   const showDangerWarning = unpaidCount >= 2;
 
   const getInstallmentDocumentCharges = (instId) => {
