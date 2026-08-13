@@ -1531,7 +1531,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                       const currentGroupKey = getInstCollectionGroupKey(inst);
                       const nextGroupKey = idx < visibleSchedules.length - 1 ? getInstCollectionGroupKey(visibleSchedules[idx + 1]) : null;
                       const isGroupEnd = currentGroupKey !== null && currentGroupKey !== nextGroupKey;
-                      const rowBorderStyle = isGroupEnd ? { borderBottom: '3px solid var(--primary, #2563eb)' } : {};
+                      const rowBorderStyle = isGroupEnd ? { borderBottom: '2.5px solid #000000' } : {};
 
                       return (
                         <tr key={inst.id}>
@@ -1598,7 +1598,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                                 verticalAlign: 'middle', 
                                 backgroundColor: collectionRowSpans[idx].span > 1 ? 'var(--bg-tertiary)' : 'transparent',
                                 padding: '0.5rem 0.75rem',
-                                borderLeft: '4px solid var(--primary)',
+                                borderLeft: '3px solid #000000',
                                 ...rowBorderStyle
                               }}
                             >
