@@ -26,21 +26,6 @@ function handleLogin() {
             return;
         }
 
-        // Check if user is already logged in on another active session
-        $isDev = isset($_ENV['NODE_ENV']) && $_ENV['NODE_ENV'] === 'development';
-        if ($isDev) {
-            // In development, clear the dev session by setting last_token to NULL, bypassing the block
-            $stmt = $pdo->prepare("UPDATE users SET last_token = NULL WHERE id = ?");
-            $stmt->execute([$user['id']]);
-        } else if (!empty($user['last_token'])) {
-            $existingPayload = JWT::verify($user['last_token']);
-            if ($existingPayload) {
-                http_response_code(400);
-                echo json_encode(["error" => "User is already logged in on another device. Please log out from that device first."]);
-                return;
-            }
-        }
-
         // Generate Token
         $payload = [
             "userId" => $user['id'],
