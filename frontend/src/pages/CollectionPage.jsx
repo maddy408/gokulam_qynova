@@ -1490,6 +1490,23 @@ export default function CollectionPage({ customerType = 'default' }) {
                       spanIdx += spanCount;
                     }
 
+                    const getStandardDateStr = (dateVal) => {
+                      if (!dateVal) return '';
+                      const str = String(dateVal).split(/[T ]/)[0].trim();
+                      if (str.includes('/')) {
+                        const parts = str.split('/');
+                        if (parts.length === 3) {
+                          if (parts[2].length === 4) {
+                            return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+                          }
+                          if (parts[0].length === 4) {
+                            return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+                          }
+                        }
+                      }
+                      return str;
+                    };
+
                     const totalLoanAmount = parseFloat(selectedLoan ? selectedLoan.loan_amount : 0) || 0;
                     let cumulativePaid = 0;
 
@@ -1500,9 +1517,11 @@ export default function CollectionPage({ customerType = 'default' }) {
                       cumulativePaid += instPaid;
                       const runningBalance = Math.max(0, totalLoanAmount - cumulativePaid);
 
-                      const dueDateStr = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
-                      const paidDateStr = inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '';
-                      const isPaidLate = inst.paid_date && paidDateStr > dueDateStr;
+                      const colRec = collectionRowSpans[idx]?.colRecord || getInstCollectionRecord(inst);
+                      const effectivePaidDate = inst.paid_date || (colRec ? colRec.payment_date : null);
+                      const dueDateStr = getStandardDateStr(inst.due_date);
+                      const paidDateStr = getStandardDateStr(effectivePaidDate);
+                      const isPaidLate = Boolean(effectivePaidDate && dueDateStr && paidDateStr > dueDateStr);
                       const isExtraPaid = totalPaidIncCharges > parseFloat(inst.amount_due || 0);
                       const isGreenTotalPaid = (isPaidLate || isExtraPaid) && totalPaidIncCharges > 0;
 
@@ -1546,7 +1565,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                           <td style={rowBorderStyle}>
                             {(() => {
                               const pendingAmt = Math.max(0, parseFloat(inst.amount_due || 0) - parseFloat(inst.amount_paid || 0));
-                              const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+                              const instDate = getStandardDateStr(inst.due_date);
                               const isOverdue = instDate < todayStr && pendingAmt > 0;
 
                               if (isOverdue) {
@@ -1580,9 +1599,9 @@ export default function CollectionPage({ customerType = 'default' }) {
                                 ...rowBorderStyle
                               }}
                             >
-                              {inst.paid_date ? (
+                              {(inst.paid_date || colRec?.payment_date) ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
-                                  <div style={{ fontWeight: 700 }}>{formatDate(inst.paid_date)}</div>
+                                  <div style={{ fontWeight: 700 }}>{formatDate(inst.paid_date || colRec?.payment_date)}</div>
                                   
                                   {collectionRowSpans[idx].colRecord && (
                                     <div style={{ fontSize: '0.75rem' }}>
@@ -1622,11 +1641,8 @@ export default function CollectionPage({ customerType = 'default' }) {
                           )}
                         <td style={rowBorderStyle}>
                           {(() => {
-                            const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+                            const instDate = getStandardDateStr(inst.due_date);
                             const isOverdue = instDate < todayStr && inst.status !== 'paid';
-                            const dueDateStr = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
-                            const paidDateStr = inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '';
-                            const isPaidLate = inst.paid_date && paidDateStr > dueDateStr;
 
                             if (inst.status === 'paid') {
                               return (
