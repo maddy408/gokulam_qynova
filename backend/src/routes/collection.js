@@ -342,4 +342,182 @@ router.post('/bulk', auth, async (req, res) => {
   }
 });
 
+// Helper for recalculation after collection updates
+async function recalculateLoanSchedulesAndExcess(conn, loanId, userId) {
+  await conn.query(
+    `UPDATE emi_schedules 
+     SET amount_paid = 0.00, status = 'pending', paid_date = NULL, updated_by = ?
+     WHERE loan_id = ? AND is_deleted = 0`,
+    [userId, loanId]
+  );
+
+  await conn.query(
+    `UPDATE loans 
+     SET excess_balance = 0.00, status = 'active', updated_by = ?
+     WHERE id = ?`,
+    [userId, loanId]
+  );
+
+  const [collections] = await conn.query(
+    `SELECT * FROM collections 
+     WHERE loan_id = ? AND is_deleted = 0 
+     ORDER BY payment_date ASC, id ASC`,
+    [loanId]
+  );
+
+  for (const c of collections) {
+    const amount_received = parseFloat(c.amount_received);
+    const document_charges = parseFloat(c.document_charges || 0.00);
+    const amount_excess = parseFloat(c.amount_excess || 0.00);
+    const payment_date = c.payment_date;
+    const emi_schedule_id = parseInt(c.emi_schedule_id, 10);
+
+    const [loanRows] = await conn.query('SELECT excess_balance FROM loans WHERE id = ? FOR UPDATE', [loanId]);
+    const currentExcess = parseFloat(loanRows[0].excess_balance || 0);
+
+    const [scheduleRows] = await conn.query('SELECT * FROM emi_schedules WHERE id = ? FOR UPDATE', [emi_schedule_id]);
+    if (scheduleRows.length === 0) {
+      throw new Error(`EMI schedule ID ${emi_schedule_id} not found during recalculation`);
+    }
+    const schedule = scheduleRows[0];
+
+    const emiPayment = Math.max(0.00, amount_received - document_charges);
+    const remDue = parseFloat(schedule.amount_due) - parseFloat(schedule.amount_paid);
+    const paidToSchedule = Math.min(emiPayment, remDue);
+    const surplusOverpaid = Math.max(0.00, emiPayment - remDue);
+
+    const newPaidAmount = parseFloat(schedule.amount_paid) + paidToSchedule;
+    let newStatus = 'partially_paid';
+    if (newPaidAmount >= parseFloat(schedule.amount_due) - 0.01) {
+      newStatus = 'paid';
+    }
+
+    await conn.query(
+      `UPDATE emi_schedules 
+       SET amount_paid = ?, status = ?, paid_date = ?, updated_by = ? 
+       WHERE id = ?`,
+      [newPaidAmount, newStatus, payment_date, userId, emi_schedule_id]
+    );
+
+    const updatedExcessBalance = currentExcess - amount_excess + surplusOverpaid;
+    if (updatedExcessBalance < -0.01) {
+      throw new Error(`Insufficient excess balance at payment on date ${payment_date}`);
+    }
+    await conn.query('UPDATE loans SET excess_balance = ?, updated_by = ? WHERE id = ?', [updatedExcessBalance, userId, loanId]);
+  }
+
+  const [allSchedules] = await conn.query('SELECT status FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0', [loanId]);
+  const allPaid = allSchedules.length > 0 && allSchedules.every(s => s.status === 'paid');
+
+  if (allPaid) {
+    await conn.query('UPDATE loans SET status = "completed", updated_by = ? WHERE id = ?', [userId, loanId]);
+  }
+}
+
+// PUT /api/collections/:id
+router.put('/:id', auth, async (req, res) => {
+  const { id } = req.params;
+  const {
+    amount_received,
+    amount_cash = 0.00,
+    amount_upi = 0.00,
+    amount_excess = 0.00,
+    document_charges = 0.00,
+    payment_mode,
+    payment_date,
+    remarks
+  } = req.body;
+
+  if (!amount_received || parseFloat(amount_received) <= 0 || !payment_mode || !payment_date) {
+    return res.status(400).json({ error: 'All fields (amount_received, payment_mode, payment_date) are required' });
+  }
+
+  if (parseFloat(amount_received) < parseFloat(document_charges)) {
+    return res.status(400).json({ error: 'Total Amount Received cannot be less than Document Charges' });
+  }
+
+  const totalSplit = parseFloat(amount_cash) + parseFloat(amount_upi) + parseFloat(amount_excess);
+  if (Math.abs(parseFloat(amount_received) - totalSplit) > 0.01) {
+    return res.status(400).json({ error: 'Sum of Cash, UPI, and Excess Balance amounts must equal Total Amount Received' });
+  }
+
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [existing] = await conn.query('SELECT * FROM collections WHERE id = ? AND is_deleted = 0 FOR UPDATE', [id]);
+    if (existing.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Collection record not found' });
+    }
+
+    const loanId = existing[0].loan_id;
+
+    await conn.query(
+      `UPDATE collections 
+       SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, document_charges = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
+       WHERE id = ?`,
+      [amount_received, amount_cash, amount_upi, amount_excess, document_charges, payment_mode, payment_date, remarks || null, req.userId, id]
+    );
+
+    await recalculateLoanSchedulesAndExcess(conn, loanId, req.userId);
+
+    const [loanRows] = await conn.query('SELECT excess_balance FROM loans WHERE id = ?', [loanId]);
+    const updatedExcess = parseFloat(loanRows[0].excess_balance || 0);
+
+    await logActivity(
+      conn,
+      req.userId,
+      'Payment Edited',
+      `Edited payment ID ${id} for loan ID ${loanId}: New amount ₹${amount_received}`
+    );
+
+    await conn.commit();
+    res.json({ message: 'Payment updated successfully', excess_balance: updatedExcess });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Update collection error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// DELETE /api/collections/:id
+router.delete('/:id', auth, async (req, res) => {
+  const { id } = req.params;
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [existing] = await conn.query('SELECT * FROM collections WHERE id = ? AND is_deleted = 0 FOR UPDATE', [id]);
+    if (existing.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Collection record not found' });
+    }
+
+    const loanId = existing[0].loan_id;
+
+    await conn.query('UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?', [req.userId, id]);
+
+    await recalculateLoanSchedulesAndExcess(conn, loanId, req.userId);
+
+    await logActivity(
+      conn,
+      req.userId,
+      'Payment Cancelled',
+      `Cancelled payment ID ${id} for loan ID ${loanId} (Amount: ₹${existing[0].amount_received})`
+    );
+
+    await conn.commit();
+    res.json({ message: 'Payment cancelled successfully' });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Delete collection error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  } finally {
+    conn.release();
+  }
+});
+
 module.exports = router;

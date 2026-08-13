@@ -6,7 +6,7 @@ const { logActivity } = require('../utils/audit');
 
 // POST /api/customers
 router.post('/', auth, async (req, res) => {
-  const { name, mobile, address, check_numbers, customer_type = 'default', nominee_id } = req.body;
+  const { name, mobile, address, check_numbers, customer_type = 'default', nominee_id, nominee_name, aadhaar_number } = req.body;
 
   if (!name || !mobile) {
     return res.status(400).json({ error: 'Name and mobile number are mandatory' });
@@ -19,9 +19,9 @@ router.post('/', auth, async (req, res) => {
     const customer_code = `GFCUST${String(nextId).padStart(4, '0')}`;
 
     const [result] = await db.query(
-      `INSERT INTO customers (customer_code, name, mobile, address, check_numbers, customer_type, nominee_id, created_by) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [customer_code, name, mobile, address || null, check_numbers || null, customer_type, nominee_id || null, req.userId]
+      `INSERT INTO customers (customer_code, name, mobile, address, check_numbers, customer_type, nominee_id, nominee_name, aadhaar_number, created_by) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [customer_code, name, mobile, address || null, check_numbers || null, customer_type, nominee_id || null, nominee_name || null, aadhaar_number || null, req.userId]
     );
 
     // Write to audit log
@@ -42,7 +42,9 @@ router.post('/', auth, async (req, res) => {
         address,
         check_numbers,
         customer_type,
-        nominee_id: nominee_id || null
+        nominee_id: nominee_id || null,
+        nominee_name: nominee_name || null,
+        aadhaar_number: aadhaar_number || null
       }
     });
   } catch (err) {
@@ -53,16 +55,31 @@ router.post('/', auth, async (req, res) => {
 
 // GET /api/customers
 router.get('/', auth, async (req, res) => {
-  const { page, limit } = req.query;
+  const { page, limit, search } = req.query;
 
   try {
+    let baseWhere = 'WHERE c.is_deleted = 0';
+    const params = [];
+
+    if (search) {
+      baseWhere += ' AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ? OR c.aadhaar_number LIKE ?)';
+      const s = `%${search}%`;
+      params.push(s, s, s, s);
+    }
+
     if (page && limit) {
       const p = parseInt(page) || 1;
       const l = parseInt(limit) || 10;
       const offset = (p - 1) * l;
 
-      const [[{ total }]] = await db.query('SELECT COUNT(*) as total FROM customers WHERE is_deleted = 0');
-      const [rows] = await db.query('SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC LIMIT ? OFFSET ?', [l, offset]);
+      const [[{ total }]] = await db.query(`SELECT COUNT(*) as total FROM customers c ${baseWhere}`, params);
+      
+      const querySql = `SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile 
+                        FROM customers c 
+                        LEFT JOIN customers n ON c.nominee_id = n.id 
+                        ${baseWhere} 
+                        ORDER BY c.name ASC LIMIT ? OFFSET ?`;
+      const [rows] = await db.query(querySql, [...params, l, offset]);
 
       return res.json({
         data: rows,
@@ -70,7 +87,12 @@ router.get('/', auth, async (req, res) => {
       });
     }
 
-    const [rows] = await db.query('SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC');
+    const querySql = `SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile 
+                      FROM customers c 
+                      LEFT JOIN customers n ON c.nominee_id = n.id 
+                      ${baseWhere} 
+                      ORDER BY c.name ASC`;
+    const [rows] = await db.query(querySql, params);
     res.json(rows);
   } catch (err) {
     console.error('Fetch customers error:', err);
@@ -81,7 +103,7 @@ router.get('/', auth, async (req, res) => {
 // PUT /api/customers/:id
 router.put('/:id', auth, async (req, res) => {
   const { id } = req.params;
-  const { name, mobile, address, check_numbers, customer_type, nominee_id } = req.body;
+  const { name, mobile, address, check_numbers, customer_type, nominee_id, nominee_name, aadhaar_number } = req.body;
 
   if (!name || !mobile) {
     return res.status(400).json({ error: 'Name and mobile number are mandatory' });
@@ -95,9 +117,9 @@ router.put('/:id', auth, async (req, res) => {
 
     await db.query(
       `UPDATE customers 
-       SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, nominee_id = ?, updated_by = ?
+       SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, nominee_id = ?, nominee_name = ?, aadhaar_number = ?, updated_by = ?
        WHERE id = ?`,
-      [name, mobile, address || null, check_numbers || null, customer_type || 'default', nominee_id || null, req.userId, id]
+      [name, mobile, address || null, check_numbers || null, customer_type || 'default', nominee_id || null, nominee_name || null, aadhaar_number || null, req.userId, id]
     );
 
     // Audit Log

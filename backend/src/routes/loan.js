@@ -96,7 +96,7 @@ router.get('/', auth, async (req, res) => {
     let completedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.status = \'completed\'';
     let totalCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
     let countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
-    let listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
+    let listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number, COALESCE(c.nominee_name, nom.name) as nominee_name FROM loans l JOIN customers c ON l.customer_id = c.id LEFT JOIN customers nom ON c.nominee_id = nom.id WHERE l.is_deleted = 0';
     
     const queryParams = [];
     if (filterType) {
@@ -279,10 +279,12 @@ router.get('/search', auth, async (req, res) => {
   try {
     const queryStr = `%${q}%`;
     let query = `
-      SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type,
+      SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number,
+             COALESCE(c.nominee_name, nom.name) as nominee_name,
              u.name as disbursed_by_name, u2.name as disburser_name
       FROM loans l 
       JOIN customers c ON l.customer_id = c.id
+      LEFT JOIN customers nom ON c.nominee_id = nom.id
       LEFT JOIN users u ON l.created_by = u.id
       LEFT JOIN users u2 ON l.updated_by = u2.id
       WHERE l.is_deleted = 0 AND (l.loan_code LIKE ? OR c.customer_code LIKE ? OR c.name LIKE ? OR c.mobile LIKE ?)
@@ -322,9 +324,11 @@ router.get('/by-nominee', auth, async (req, res) => {
 
   try {
     const [loans] = await db.query(
-      `SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type
+      `SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number,
+              COALESCE(c.nominee_name, nom.name) as nominee_name
        FROM loans l
        JOIN customers c ON l.customer_id = c.id
+       LEFT JOIN customers nom ON c.nominee_id = nom.id
        WHERE l.is_deleted = 0 AND c.is_deleted = 0 AND l.status = 'active' AND (c.nominee_id = ? OR c.id = ?)
        ORDER BY l.id DESC`,
       [nominee_id, nominee_id]
@@ -350,10 +354,12 @@ router.get('/:id', auth, async (req, res) => {
   const { id } = req.params;
   try {
     const [loans] = await db.query(
-      `SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type,
+      `SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number,
+              COALESCE(c.nominee_name, nom.name) as nominee_name,
               u.name as disbursed_by_name, u2.name as disburser_name
        FROM loans l 
        JOIN customers c ON l.customer_id = c.id
+       LEFT JOIN customers nom ON c.nominee_id = nom.id
        LEFT JOIN users u ON l.created_by = u.id
        LEFT JOIN users u2 ON l.updated_by = u2.id
        WHERE l.id = ? AND l.is_deleted = 0`,

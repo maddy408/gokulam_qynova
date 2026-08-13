@@ -90,7 +90,7 @@ function handleGetLoans() {
         $completedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.status = \'completed\'';
         $totalCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
         $countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
-        $listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
+        $listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number, COALESCE(c.nominee_name, nom.name) as nominee_name FROM loans l JOIN customers c ON l.customer_id = c.id LEFT JOIN customers nom ON c.nominee_id = nom.id WHERE l.is_deleted = 0';
         
         $params = [];
         if ($customer_type) {
@@ -783,9 +783,11 @@ function handleGetLoansByNominee() {
 
     try {
         $query = "
-            SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type
+            SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number,
+                   COALESCE(c.nominee_name, nom.name) as nominee_name
             FROM loans l 
             JOIN customers c ON l.customer_id = c.id
+            LEFT JOIN customers nom ON c.nominee_id = nom.id
             WHERE l.is_deleted = 0 AND c.is_deleted = 0 AND l.status = 'active' AND (c.nominee_id = ? OR c.id = ?)
             ORDER BY l.id DESC
         ";

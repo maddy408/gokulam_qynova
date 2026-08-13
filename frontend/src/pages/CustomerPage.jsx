@@ -9,6 +9,7 @@ export default function CustomerPage() {
   // Form fields
   const [name, setName] = useState('');
   const [mobile, setMobile] = useState('');
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
   const [address, setAddress] = useState('');
   const [customerType, setCustomerType] = useState('default');
 
@@ -96,13 +97,7 @@ export default function CustomerPage() {
   };
 
   const handleNomineeBlur = () => {
-    setTimeout(() => {
-      if (nomineeSearchRef.current.trim() && !nomineeIdRef.current) {
-        setNomineeSearch('');
-        setNomineeId('');
-        setError(lang === 'ta' ? 'வாரிசுதாரரைத் தேடி பட்டியலிலிருந்து மட்டுமே தேர்ந்தெடுக்க வேண்டும்!' : 'Nominee must be selected from the search dropdown list!');
-      }
-    }, 250);
+    // Custom nominee names (text or numbers) are accepted as-is without requiring dropdown selection
   };
 
   const handleSubmit = async (e) => {
@@ -117,19 +112,15 @@ export default function CustomerPage() {
       return;
     }
 
-    if (nomineeSearch.trim() && !nomineeId) {
-      setError(t.nomineeRequiredAlert);
-      setLoading(false);
-      return;
-    }
-
     try {
       const payload = {
-        name,
-        mobile,
+        name: name.trim(),
+        mobile: mobile.trim(),
+        aadhaar_number: aadhaarNumber.trim() || null,
         address: address.trim() || null,
         customer_type: 'default',
-        nominee_id: nomineeSearch.trim() ? nomineeId : null
+        nominee_id: nomineeId || null,
+        nominee_name: nomineeSearch.trim() || null
       };
 
       if (editingCustomer) {
@@ -144,6 +135,7 @@ export default function CustomerPage() {
       // Reset form
       setName('');
       setMobile('');
+      setAadhaarNumber('');
       setAddress('');
       setCustomerType('default');
       setNomineeId('');
@@ -165,10 +157,11 @@ export default function CustomerPage() {
     setEditingCustomer(cust);
     setName(cust.name);
     setMobile(cust.mobile);
+    setAadhaarNumber(cust.aadhaar_number || '');
     setAddress(cust.address || '');
     setCustomerType(cust.customer_type || 'default');
     setNomineeId(cust.nominee_id || '');
-    setNomineeSearch(cust.nominee_name ? `${cust.nominee_name} (${cust.nominee_mobile})` : '');
+    setNomineeSearch(cust.nominee_name || '');
     setShowFormMobile(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -177,6 +170,7 @@ export default function CustomerPage() {
     setEditingCustomer(null);
     setName('');
     setMobile('');
+    setAadhaarNumber('');
     setAddress('');
     setCustomerType('default');
     setNomineeId('');
@@ -260,10 +254,22 @@ export default function CustomerPage() {
                 id="cust-mobile"
                 className="form-control"
                 placeholder={t.placeholderMobile}
-                pattern="[0-9]{10}"
                 value={mobile}
                 onChange={(e) => setMobile(e.target.value)}
                 required
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="cust-aadhaar">{t.aadhaarNumber || 'ஆதார் எண்'}</label>
+              <input
+                type="text"
+                id="cust-aadhaar"
+                className="form-control"
+                placeholder={t.placeholderAadhaar || '12-digit Aadhaar number'}
+                maxLength="14"
+                value={aadhaarNumber}
+                onChange={(e) => setAadhaarNumber(e.target.value)}
               />
             </div>
 
@@ -279,15 +285,13 @@ export default function CustomerPage() {
               />
             </div>
 
-
-
             <div className="form-group" ref={nomineeDropdownRef} style={{ position: 'relative' }}>
               <label className="form-label" htmlFor="cust-nominee">{t.nominee}</label>
               <input
                 type="text"
                 id="cust-nominee"
                 className="form-control"
-                placeholder={lang === 'ta' ? 'வாரிசுதாரரைத் தேர்ந்தெடு...' : 'Search nominee customer...'}
+                placeholder={lang === 'ta' ? 'வாரிசுதாரரின் பெயர் அல்லது தேடவும்...' : 'Enter nominee name or search...'}
                 value={nomineeSearch}
                 onChange={(e) => {
                   setNomineeSearch(e.target.value);
@@ -324,7 +328,7 @@ export default function CustomerPage() {
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
                           setNomineeId(c.id);
-                          setNomineeSearch(`${c.name} (${c.mobile})`);
+                          setNomineeSearch(`${c.name}`);
                           setShowNomineeDropdown(false);
                         }}
                         style={{
@@ -368,7 +372,7 @@ export default function CustomerPage() {
               <input
                 type="text"
                 className="form-control"
-                placeholder={lang === 'ta' ? 'பெயர், மொபைல் அல்லது குறியீடு மூலம் தேடுக...' : 'Search by name, mobile or code...'}
+                placeholder={lang === 'ta' ? 'பெயர், மொபைல், ஆதார் அல்லது குறியீடு மூலம் தேடுக...' : 'Search by name, mobile, aadhaar or code...'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -400,13 +404,14 @@ export default function CustomerPage() {
                   <th>{t.code}</th>
                   <th>{t.fullName}</th>
                   <th>{t.mobileNumber}</th>
+                  <th>{t.aadhaarNumber || 'ஆதார் எண்'}</th>
                   <th style={{ textAlign: 'right' }}>{t.actions}</th>
                 </tr>
               </thead>
               <tbody>
                 {paginatedCustomers.length === 0 ? (
                   <tr>
-                    <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                       {t.noCustomerRecords}
                     </td>
                   </tr>
@@ -424,6 +429,7 @@ export default function CustomerPage() {
                         )}
                       </td>
                       <td>{cust.mobile}</td>
+                      <td>{cust.aadhaar_number || '-'}</td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <button
                           className="btn btn-secondary btn-sm"

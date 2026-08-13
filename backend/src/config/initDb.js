@@ -81,6 +81,22 @@ const initDatabase = async () => {
       await db.query('ALTER TABLE customers ADD CONSTRAINT fk_customers_nominee FOREIGN KEY (nominee_id) REFERENCES customers(id) ON DELETE SET NULL');
     }
 
+    // Dynamically alter customers table to add nominee_name if it doesn't exist
+    try {
+      await db.query('SELECT nominee_name FROM customers LIMIT 1');
+    } catch (e) {
+      console.log('Adding nominee_name column to customers table...');
+      await db.query('ALTER TABLE customers ADD COLUMN nominee_name VARCHAR(255) NULL');
+    }
+
+    // Dynamically alter customers table to add aadhaar_number if it doesn't exist
+    try {
+      await db.query('SELECT aadhaar_number FROM customers LIMIT 1');
+    } catch (e) {
+      console.log('Adding aadhaar_number column to customers table...');
+      await db.query('ALTER TABLE customers ADD COLUMN aadhaar_number VARCHAR(20) NULL');
+    }
+
     // Dynamically alter loans table to add excess_balance if it doesn't exist
     try {
       await db.query('SELECT excess_balance FROM loans LIMIT 1');

@@ -56,7 +56,7 @@ function handleGetCollectedReport() {
 
             // Paginated List
             $dataQuery = "
-                SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as collector_name
+                SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
                 FROM collections c
                 JOIN loans l ON c.loan_id = l.id
                 JOIN customers cust ON l.customer_id = cust.id
@@ -115,7 +115,7 @@ function handleGetCollectedReport() {
 
         // Full non-paginated list
         $dataQuery = "
-            SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as collector_name
+            SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
             FROM collections c
             JOIN loans l ON c.loan_id = l.id
             JOIN customers cust ON l.customer_id = cust.id
@@ -194,7 +194,7 @@ function handleGetPendingReport() {
 
             // Paginated List
             $dataQuery = "
-                SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as disbursed_by_name
+                SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
                 FROM emi_schedules es
                 JOIN loans l ON es.loan_id = l.id
                 JOIN customers cust ON l.customer_id = cust.id
@@ -251,7 +251,7 @@ function handleGetPendingReport() {
 
         // Full non-paginated list
         $dataQuery = "
-            SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as disbursed_by_name
+            SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
             FROM emi_schedules es
             JOIN loans l ON es.loan_id = l.id
             JOIN customers cust ON l.customer_id = cust.id

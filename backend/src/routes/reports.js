@@ -48,7 +48,7 @@ router.get('/collected', auth, async (req, res) => {
       const [[{ total }]] = await db.query(countQuery, params);
 
       const dataQuery = `
-        SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as collector_name
+        SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
         FROM collections c
         JOIN loans l ON c.loan_id = l.id
         JOIN customers cust ON l.customer_id = cust.id
@@ -80,7 +80,7 @@ router.get('/collected', auth, async (req, res) => {
     }
 
     const dataQuery = `
-      SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as collector_name
+      SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
       FROM collections c
       JOIN loans l ON c.loan_id = l.id
       JOIN customers cust ON l.customer_id = cust.id
@@ -142,7 +142,7 @@ router.get('/pending', auth, async (req, res) => {
       const [[{ total }]] = await db.query(countQuery, params);
 
       const dataQuery = `
-        SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as disbursed_by_name
+        SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
         FROM emi_schedules es
         JOIN loans l ON es.loan_id = l.id
         JOIN customers cust ON l.customer_id = cust.id
@@ -174,7 +174,7 @@ router.get('/pending', auth, async (req, res) => {
     }
 
     const dataQuery = `
-      SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, nom.name as nominee_name, u.name as disbursed_by_name
+      SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
       FROM emi_schedules es
       JOIN loans l ON es.loan_id = l.id
       JOIN customers cust ON l.customer_id = cust.id

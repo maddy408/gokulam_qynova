@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS customers (
     referer_name VARCHAR(255) NULL,
     referer_mobile VARCHAR(20) NULL,
     nominee_id INT NULL,
+    nominee_name VARCHAR(255) NULL,
+    aadhaar_number VARCHAR(20) NULL,
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

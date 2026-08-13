@@ -710,6 +710,11 @@ export default function LoanPage() {
                         <td>
                           <div><strong>{loan.customer_name}</strong></div>
                           <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>{loan.customer_code}</div>
+                          {loan.nominee_name && (
+                            <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                              {t.nominee || 'Nominee'}: <strong>{loan.nominee_name}</strong>
+                            </div>
+                          )}
                         </td>
                         <td><strong>₹{parseFloat(loan.loan_amount).toLocaleString('en-IN')}</strong></td>
                         <td style={{ textTransform: 'capitalize' }}>

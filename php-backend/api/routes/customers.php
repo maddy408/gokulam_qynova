@@ -15,24 +15,25 @@ function handleGetCustomers() {
             $offset = ($page - 1) * $limit;
 
             if ($search !== '') {
-                $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE is_deleted = 0 AND (name LIKE ? OR mobile LIKE ? OR customer_code LIKE ?)");
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE is_deleted = 0 AND (name LIKE ? OR mobile LIKE ? OR customer_code LIKE ? OR aadhaar_number LIKE ?)");
                 $searchLike = "%$search%";
-                $stmt->execute([$searchLike, $searchLike, $searchLike]);
+                $stmt->execute([$searchLike, $searchLike, $searchLike, $searchLike]);
                 $total = $stmt->fetchColumn();
 
-                $stmt = $pdo->prepare("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ?) ORDER BY c.name ASC LIMIT ? OFFSET ?");
+                $stmt = $pdo->prepare("SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ? OR c.aadhaar_number LIKE ?) ORDER BY c.name ASC LIMIT ? OFFSET ?");
                 $stmt->bindValue(1, $searchLike, PDO::PARAM_STR);
                 $stmt->bindValue(2, $searchLike, PDO::PARAM_STR);
                 $stmt->bindValue(3, $searchLike, PDO::PARAM_STR);
-                $stmt->bindValue(4, $limit, PDO::PARAM_INT);
-                $stmt->bindValue(5, $offset, PDO::PARAM_INT);
+                $stmt->bindValue(4, $searchLike, PDO::PARAM_STR);
+                $stmt->bindValue(5, $limit, PDO::PARAM_INT);
+                $stmt->bindValue(6, $offset, PDO::PARAM_INT);
                 $stmt->execute();
                 $rows = $stmt->fetchAll();
             } else {
                 $stmt = $pdo->query("SELECT COUNT(*) FROM customers WHERE is_deleted = 0");
                 $total = $stmt->fetchColumn();
 
-                $stmt = $pdo->prepare("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC LIMIT ? OFFSET ?");
+                $stmt = $pdo->prepare("SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC LIMIT ? OFFSET ?");
                 $stmt->bindValue(1, $limit, PDO::PARAM_INT);
                 $stmt->bindValue(2, $offset, PDO::PARAM_INT);
                 $stmt->execute();
@@ -47,12 +48,12 @@ function handleGetCustomers() {
         }
 
         if ($search !== '') {
-            $stmt = $pdo->prepare("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ?) ORDER BY c.name ASC");
+            $stmt = $pdo->prepare("SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ? OR c.aadhaar_number LIKE ?) ORDER BY c.name ASC");
             $searchLike = "%$search%";
-            $stmt->execute([$searchLike, $searchLike, $searchLike]);
+            $stmt->execute([$searchLike, $searchLike, $searchLike, $searchLike]);
             $rows = $stmt->fetchAll();
         } else {
-            $stmt = $pdo->query("SELECT c.*, n.name AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC");
+            $stmt = $pdo->query("SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC");
             $rows = $stmt->fetchAll();
         }
         echo json_encode($rows);
@@ -74,6 +75,8 @@ function handleCreateCustomer() {
     $referer_name = isset($body['referer_name']) ? trim($body['referer_name']) : null;
     $referer_mobile = isset($body['referer_mobile']) ? trim($body['referer_mobile']) : null;
     $nominee_id = isset($body['nominee_id']) && (int)$body['nominee_id'] > 0 ? (int)$body['nominee_id'] : null;
+    $nominee_name = isset($body['nominee_name']) ? trim($body['nominee_name']) : null;
+    $aadhaar_number = isset($body['aadhaar_number']) ? trim($body['aadhaar_number']) : null;
 
     if (empty($name) || empty($mobile)) {
         http_response_code(400);
@@ -83,15 +86,6 @@ function handleCreateCustomer() {
 
     $pdo = getDbConnection();
     try {
-        // Check if mobile number already exists
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE mobile = ? AND is_deleted = 0");
-        $stmt->execute([$mobile]);
-        if ($stmt->fetchColumn() > 0) {
-            http_response_code(400);
-            echo json_encode(["error" => "இந்த கைபேசி எண் ஏற்கனவே மற்றொரு வாடிக்கையாளருக்குப் பயன்படுத்தப்பட்டுள்ளது (Mobile number already exists)"]);
-            return;
-        }
-
         $pdo->beginTransaction();
 
         // Get last ID to generate customer code (hyphenless)
@@ -102,10 +96,10 @@ function handleCreateCustomer() {
 
         $stmt = $pdo->prepare("
             INSERT INTO customers 
-            (customer_code, name, mobile, address, check_numbers, customer_type, referer_name, referer_mobile, nominee_id, created_by) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (customer_code, name, mobile, address, check_numbers, customer_type, referer_name, referer_mobile, nominee_id, nominee_name, aadhaar_number, created_by) 
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$customer_code, $name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $nominee_id, $payload['userId']]);
+        $stmt->execute([$customer_code, $name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $nominee_id, $nominee_name, $aadhaar_number, $payload['userId']]);
         $customerId = $pdo->lastInsertId();
 
         // Audit Log
@@ -125,7 +119,9 @@ function handleCreateCustomer() {
                 "customer_type" => $customer_type,
                 "referer_name" => $referer_name,
                 "referer_mobile" => $referer_mobile,
-                "nominee_id" => $nominee_id
+                "nominee_id" => $nominee_id,
+                "nominee_name" => $nominee_name,
+                "aadhaar_number" => $aadhaar_number
             ]
         ]);
     } catch (PDOException $e) {
@@ -147,6 +143,8 @@ function handleUpdateCustomer($id) {
     $referer_name = isset($body['referer_name']) ? trim($body['referer_name']) : null;
     $referer_mobile = isset($body['referer_mobile']) ? trim($body['referer_mobile']) : null;
     $nominee_id = isset($body['nominee_id']) && (int)$body['nominee_id'] > 0 ? (int)$body['nominee_id'] : null;
+    $nominee_name = isset($body['nominee_name']) ? trim($body['nominee_name']) : null;
+    $aadhaar_number = isset($body['aadhaar_number']) ? trim($body['aadhaar_number']) : null;
 
     if (empty($name) || empty($mobile)) {
         http_response_code(400);
@@ -167,21 +165,12 @@ function handleUpdateCustomer($id) {
             return;
         }
 
-        // Check if mobile number already exists for another customer
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE mobile = ? AND id != ? AND is_deleted = 0");
-        $stmt->execute([$mobile, $id]);
-        if ($stmt->fetchColumn() > 0) {
-            http_response_code(400);
-            echo json_encode(["error" => "இந்த கைபேசி எண் ஏற்கனவே மற்றொரு வாடிக்கையாளருக்குப் பயன்படுத்தப்பட்டுள்ளது (Mobile number already exists)"]);
-            return;
-        }
-
         $stmt = $pdo->prepare("
             UPDATE customers 
-            SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, referer_name = ?, referer_mobile = ?, nominee_id = ?, updated_by = ?
+            SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, referer_name = ?, referer_mobile = ?, nominee_id = ?, nominee_name = ?, aadhaar_number = ?, updated_by = ?
             WHERE id = ?
         ");
-        $stmt->execute([$name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $nominee_id, $payload['userId'], $id]);
+        $stmt->execute([$name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $nominee_id, $nominee_name, $aadhaar_number, $payload['userId'], $id]);
 
         // Audit Log
         logActivity($pdo, $payload['userId'], 'Customer Updated', "Updated customer details for {$name} ({$existing['customer_code']}).");

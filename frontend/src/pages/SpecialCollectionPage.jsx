@@ -1223,6 +1223,11 @@ export default function SpecialCollectionPage() {
                             <td>
                               <strong>{item.customer_name}</strong>
                               <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.customer_code}</div>
+                              {item.nominee_name && (
+                                <div style={{ fontSize: '0.675rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                  {t.nominee || 'Nominee'}: <strong>{item.nominee_name}</strong>
+                                </div>
+                              )}
                             </td>
                             <td>#{item.installment_number}</td>
                             <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary)' }}>
