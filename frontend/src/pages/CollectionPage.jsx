@@ -1500,6 +1500,12 @@ export default function CollectionPage({ customerType = 'default' }) {
                       cumulativePaid += instPaid;
                       const runningBalance = Math.max(0, totalLoanAmount - cumulativePaid);
 
+                      const dueDateStr = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+                      const paidDateStr = inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '';
+                      const isPaidLate = inst.paid_date && paidDateStr > dueDateStr;
+                      const isExtraPaid = totalPaidIncCharges > parseFloat(inst.amount_due || 0);
+                      const isGreenTotalPaid = (isPaidLate || isExtraPaid) && totalPaidIncCharges > 0;
+
                       const currentGroupKey = getInstCollectionGroupKey(inst);
                       const nextGroupKey = idx < visibleSchedules.length - 1 ? getInstCollectionGroupKey(visibleSchedules[idx + 1]) : null;
                       const isGroupEnd = currentGroupKey !== null && currentGroupKey !== nextGroupKey;
@@ -1533,7 +1539,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                             </span>
                           </td>
                           <td style={rowBorderStyle}>
-                            <strong style={{ color: totalPaidIncCharges > parseFloat(inst.amount_due || 0) ? 'var(--success)' : 'inherit' }}>
+                            <strong style={{ color: isGreenTotalPaid ? 'var(--success)' : 'inherit' }}>
                               ₹{totalPaidIncCharges.toLocaleString('en-IN')}
                             </strong>
                           </td>
