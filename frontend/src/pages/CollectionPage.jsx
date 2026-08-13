@@ -1443,15 +1443,33 @@ export default function CollectionPage({ customerType = 'default' }) {
                 </thead>
                 <tbody>
                   {(() => {
-                    // Pre-compute rowSpan map for paid_date
-                    const paidDateRowSpans = [];
+                    const getInstCollectionGroupKey = (inst) => {
+                      if (!selectedLoan || !selectedLoan.collections) return null;
+                      const col = selectedLoan.collections.find(c => Number(c.emi_schedule_id) === Number(inst.id));
+                      if (!col) return null;
+                      return col.collection_group ? col.collection_group : `SINGLE-${col.id}`;
+                    };
+
+                    const getInstCollectionRecord = (inst) => {
+                      if (!selectedLoan || !selectedLoan.collections) return null;
+                      const groupedList = getGroupedCollections();
+                      const col = selectedLoan.collections.find(c => Number(c.emi_schedule_id) === Number(inst.id));
+                      if (!col) return null;
+                      if (col.collection_group) {
+                        return groupedList.find(g => g.collection_group === col.collection_group) || col;
+                      }
+                      return col;
+                    };
+
+                    // Pre-compute rowSpan map based on Collection Transaction Key
+                    const collectionRowSpans = [];
                     let spanIdx = 0;
                     while (spanIdx < visibleSchedules.length) {
                       const currentInst = visibleSchedules[spanIdx];
-                      const currentDateStr = currentInst.paid_date ? currentInst.paid_date.split(/[T ]/)[0] : null;
+                      const groupKey = getInstCollectionGroupKey(currentInst);
 
-                      if (!currentDateStr) {
-                        paidDateRowSpans[spanIdx] = { span: 1, skip: false };
+                      if (!groupKey) {
+                        collectionRowSpans[spanIdx] = { span: 1, skip: false, colRecord: null };
                         spanIdx++;
                         continue;
                       }
@@ -1459,15 +1477,15 @@ export default function CollectionPage({ customerType = 'default' }) {
                       let spanCount = 1;
                       while (
                         spanIdx + spanCount < visibleSchedules.length &&
-                        visibleSchedules[spanIdx + spanCount].paid_date &&
-                        visibleSchedules[spanIdx + spanCount].paid_date.split(/[T ]/)[0] === currentDateStr
+                        getInstCollectionGroupKey(visibleSchedules[spanIdx + spanCount]) === groupKey
                       ) {
                         spanCount++;
                       }
 
-                      paidDateRowSpans[spanIdx] = { span: spanCount, skip: false };
+                      const colRecord = getInstCollectionRecord(currentInst);
+                      collectionRowSpans[spanIdx] = { span: spanCount, skip: false, colRecord };
                       for (let k = 1; k < spanCount; k++) {
-                        paidDateRowSpans[spanIdx + k] = { span: 0, skip: true };
+                        collectionRowSpans[spanIdx + k] = { span: 0, skip: true, colRecord: null };
                       }
                       spanIdx += spanCount;
                     }
@@ -1547,23 +1565,49 @@ export default function CollectionPage({ customerType = 'default' }) {
                               ₹{runningBalance.toLocaleString('en-IN')}
                             </strong>
                           </td>
-                          {!paidDateRowSpans[idx].skip && (
+                          {!collectionRowSpans[idx].skip && (
                             <td 
-                              rowSpan={paidDateRowSpans[idx].span}
+                              rowSpan={collectionRowSpans[idx].span}
                               style={{ 
                                 verticalAlign: 'middle', 
-                                backgroundColor: paidDateRowSpans[idx].span > 1 ? 'var(--bg-tertiary)' : 'transparent'
+                                backgroundColor: collectionRowSpans[idx].span > 1 ? 'var(--bg-tertiary)' : 'transparent',
+                                padding: '0.5rem 0.75rem',
+                                borderLeft: collectionRowSpans[idx].span > 1 ? '3px solid var(--primary)' : 'none'
                               }}
                             >
                               {inst.paid_date ? (
-                                <div>
-                                  <strong>{formatDate(inst.paid_date)}</strong>
-                                  {paidDateRowSpans[idx].span > 1 && (
-                                    <div style={{ marginTop: '2px' }}>
-                                      <span className="badge badge-info" style={{ fontSize: '0.65rem', padding: '2px 5px' }}>
-                                        {lang === 'ta' ? `${paidDateRowSpans[idx].span} தவணைகள் சேர்த்து செலுத்தப்பட்டது` : `${paidDateRowSpans[idx].span} EMIs Paid Together`}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                                  <div style={{ fontWeight: 700 }}>{formatDate(inst.paid_date)}</div>
+                                  
+                                  {collectionRowSpans[idx].colRecord && (
+                                    <div style={{ fontSize: '0.75rem' }}>
+                                      <span style={{ color: 'var(--success)', fontWeight: 700 }}>
+                                        ₹{parseFloat(collectionRowSpans[idx].colRecord.amount_received || 0).toLocaleString('en-IN')}
                                       </span>
+                                      {parseFloat(collectionRowSpans[idx].colRecord.document_charges || 0) > 0 && (
+                                        <div style={{ fontSize: '0.675rem', color: 'var(--danger)' }}>
+                                          +₹{parseFloat(collectionRowSpans[idx].colRecord.document_charges).toLocaleString('en-IN')} {lang === 'ta' ? 'கட்டணம்' : 'charges'}
+                                        </div>
+                                      )}
                                     </div>
+                                  )}
+
+                                  {collectionRowSpans[idx].span > 1 && (
+                                    <span className="badge badge-info" style={{ fontSize: '0.65rem', padding: '2px 5px' }}>
+                                      {lang === 'ta' ? `${collectionRowSpans[idx].span} தவணைகள் வசூல்` : `${collectionRowSpans[idx].span} EMIs Group`}
+                                    </span>
+                                  )}
+
+                                  {collectionRowSpans[idx].colRecord && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      style={{ padding: '2px 6px', fontSize: '0.7rem', marginTop: '2px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                                      onClick={() => openEditCollectionModal(collectionRowSpans[idx].colRecord)}
+                                      title={t.edit}
+                                    >
+                                      <Pencil size={11} /> {t.edit}
+                                    </button>
                                   )}
                                 </div>
                               ) : (
