@@ -1521,7 +1521,10 @@ export default function CollectionPage({ customerType = 'default' }) {
                       const effectivePaidDate = inst.paid_date || (colRec ? colRec.payment_date : null);
                       const dueDateStr = getStandardDateStr(inst.due_date);
                       const paidDateStr = getStandardDateStr(effectivePaidDate);
-                      const isPaidLate = Boolean(effectivePaidDate && dueDateStr && paidDateStr > dueDateStr);
+                      const isPaidLate = Boolean(
+                        (effectivePaidDate && dueDateStr && paidDateStr > dueDateStr) ||
+                        (dueDateStr && dueDateStr < todayStr && (inst.status === 'paid' || instPaid > 0))
+                      );
                       const isExtraPaid = totalPaidIncCharges > parseFloat(inst.amount_due || 0);
                       const isGreenTotalPaid = (isPaidLate || isExtraPaid) && totalPaidIncCharges > 0;
 
