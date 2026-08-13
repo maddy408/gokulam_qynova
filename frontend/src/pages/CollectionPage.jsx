@@ -1254,156 +1254,106 @@ export default function CollectionPage({ customerType = 'default' }) {
         </>
       ) : (
         /* Selected Loan Details & Schedules */
-        <>
-          <div className="results-grid">
-          {/* Left panel: Info */}
-          <div className="customer-card-info">
-            <h3 style={{ marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem', fontWeight: 700 }}>
-              {t.loanSummary}
-            </h3>
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.fullName}</div>
-              <div className="detail-value" style={{ color: 'var(--primary)', fontSize: '1.05rem' }}>{selectedLoan.customer_name}</div>
-            </div>
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.customerCode}</div>
-              <div className="detail-value">{selectedLoan.customer_code}</div>
-            </div>
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.mobileNumber}</div>
-              <div className="detail-value">{selectedLoan.mobile}</div>
-            </div>
-            {selectedLoan.aadhaar_number && (
-              <div className="customer-detail-row">
-                <div className="detail-label">{t.aadhaarNumber || (lang === 'ta' ? 'ஆதார் எண்' : 'Aadhaar Number')}</div>
-                <div className="detail-value">{selectedLoan.aadhaar_number}</div>
-              </div>
-            )}
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.nominee || (lang === 'ta' ? 'வாரிசுதாரர்' : 'Nominee')}</div>
-              <div className="detail-value" style={{ fontWeight: 600 }}>{selectedLoan.nominee_name || '-'}</div>
-            </div>
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.loanCode}</div>
-              <div className="detail-value"><span className="badge badge-info" style={{ fontSize: '0.85rem' }}>{selectedLoan.loan_code}</span></div>
-            </div>
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.loanType}</div>
-              <div className="detail-value" style={{ textTransform: 'capitalize' }}>{selectedLoan.loan_type === 'weekly' ? t.weekly : t.monthly}</div>
-            </div>
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.totalLoanAmount}</div>
-              <div className="detail-value" style={{ fontWeight: 700 }}>₹{parseFloat(selectedLoan.loan_amount).toLocaleString('en-IN')}</div>
-            </div>
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.emiAmount}</div>
-              <div className="detail-value" style={{ fontWeight: 700 }}>₹{parseFloat(selectedLoan.emi_amount).toLocaleString('en-IN')}</div>
-            </div>
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.tenureCount}</div>
-              <div className="detail-value">{selectedLoan.no_of_count}</div>
-            </div>
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.startDate}</div>
-              <div className="detail-value">{formatDate(selectedLoan.start_date)}</div>
-            </div>
-            <div className="customer-detail-row">
-              <div className="detail-label">{t.status}</div>
-              <div className="detail-value">
-                <span className={`badge badge-${selectedLoan.status === 'active' ? 'success' : 'info'}`} style={{ textTransform: 'capitalize' }}>
-                  {selectedLoan.status === 'active' ? t.active : (selectedLoan.status === 'completed' ? t.completed : t.closed)}
-                </span>
-              </div>
-            </div>
-            {showDangerWarning && (
-              <div className="customer-detail-row" style={{ backgroundColor: '#fee2e2', borderRadius: '4px', padding: '6px 8px', marginTop: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div className="detail-label" style={{ color: '#b91c1c', fontWeight: 700, margin: 0 }}>
-                  {lang === 'ta' ? 'எச்சரிக்கை:' : 'Warning:'}
-                </div>
-                <div className="detail-value" style={{ color: '#b91c1c', fontWeight: 700, margin: 0 }}>
-                  {lang === 'ta' ? `${unpaidCount} தவணைகள் நிலுவை!` : `${unpaidCount} EMIs Unpaid!`}
-                </div>
-              </div>
-            )}
-            
-            <div className="customer-detail-row" style={{ borderTop: '1px solid var(--border-color)', marginTop: '0.75rem', paddingTop: '0.75rem' }}>
-              <div className="detail-label">{t.disbursementStatus}</div>
-              <div className="detail-value">
-                {selectedLoan.disbursed_amount ? (
-                  <span className="badge badge-success">{t.disbursed}</span>
-                ) : (
-                  <span className="badge badge-warning">{t.notDisbursed}</span>
-                )}
-              </div>
-            </div>
-
-            {selectedLoan.disbursed_amount && (
-              <>
-                <div className="customer-detail-row">
-                  <div className="detail-label">{t.disbursedAmountText}</div>
-                  <div className="detail-value" style={{ fontWeight: 700, color: 'var(--success)' }}>
-                    ₹{parseFloat(selectedLoan.disbursed_amount).toLocaleString('en-IN')}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', width: '100%' }}>
+          {/* Top Panel: Loan Summary Banner */}
+          <div className="card" style={{ margin: 0, padding: '1.25rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem', marginBottom: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.fullName}</div>
+                  <div style={{ color: 'var(--primary)', fontSize: '1.2rem', fontWeight: 700 }}>
+                    {selectedLoan.customer_name} <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>({selectedLoan.customer_code})</span>
                   </div>
                 </div>
-                 <div className="customer-detail-row">
-                  <div className="detail-label">{t.disbursedDateText}</div>
-                  <div className="detail-value">{formatDate(selectedLoan.disbursed_date)}</div>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.mobileNumber}</div>
+                  <div style={{ fontWeight: 600 }}>{selectedLoan.mobile}</div>
                 </div>
-                {(() => {
-                  const totalDocChargesPaid = selectedLoan.collections 
-                    ? selectedLoan.collections.reduce((sum, c) => sum + parseFloat(c.document_charges || 0), 0)
-                    : 0;
-                  return totalDocChargesPaid > 0 ? (
-                    <div className="customer-detail-row">
-                      <div className="detail-label">{t.documentCharges}</div>
-                      <div className="detail-value" style={{ fontWeight: 700, color: 'var(--danger)' }}>
-                        ₹{totalDocChargesPaid.toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                  ) : null;
-                })()}
-                {selectedLoan.disburser_name && (
-                  <div className="customer-detail-row">
-                    <div className="detail-label">{t.disbursedBy}</div>
-                    <div className="detail-value">{selectedLoan.disburser_name}</div>
+                {selectedLoan.aadhaar_number && (
+                  <div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.aadhaarNumber || (lang === 'ta' ? 'ஆதார் எண்' : 'Aadhaar Number')}</div>
+                    <div style={{ fontWeight: 600 }}>{selectedLoan.aadhaar_number}</div>
                   </div>
                 )}
-              </>
-            )}
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.nominee || (lang === 'ta' ? 'வாரிசுதாரர்' : 'Nominee')}</div>
+                  <div style={{ fontWeight: 600 }}>{selectedLoan.nominee_name || '-'}</div>
+                </div>
+              </div>
 
-            {(() => {
-              const isDisburseEditable = true;
-              return selectedLoan.status === 'active' && (
+              <div className="no-print" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                {selectedLoan.status === 'active' && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => openDisburseModal()}
+                  >
+                    {selectedLoan.disbursed_amount ? t.disbursementDetailsEdit : t.disburseChit}
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn btn-primary"
-                  style={{
-                    width: '100%',
-                    marginTop: '1.25rem',
-                    background: selectedLoan.disbursed_amount 
-                      ? 'var(--bg-tertiary)' 
-                      : 'linear-gradient(135deg, var(--primary), #0066cc)',
-                    color: selectedLoan.disbursed_amount ? 'var(--text-primary)' : '#ffffff',
-                    border: selectedLoan.disbursed_amount ? '1px solid var(--border-color)' : 'none',
-                    height: '40px',
-                    fontWeight: 600,
-                    boxShadow: selectedLoan.disbursed_amount ? 'none' : '0 4px 6px -1px rgba(37, 99, 235, 0.2)',
-                    opacity: 1,
-                    cursor: 'pointer'
-                  }}
-                  onClick={() => {
-                    openDisburseModal();
-                  }}
-                  title={selectedLoan.disbursed_amount ? t.disbursementDetailsEdit : t.disburseChit}
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setSelectedLoan(null)}
                 >
-                  {selectedLoan.disbursed_amount ? t.disbursementDetailsEdit : t.disburseChit}
+                  {lang === 'ta' ? 'மாற்று / தேடு' : 'Change / Search Loan'}
                 </button>
-              );
-            })()}
+              </div>
+            </div>
+
+            {/* Loan Metrics Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.75rem', fontSize: '0.85rem' }}>
+              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.loanCode}</div>
+                <div style={{ fontWeight: 700 }}>
+                  {selectedLoan.loan_code} <span style={{ textTransform: 'capitalize', color: 'var(--primary)', fontSize: '0.75rem' }}>({selectedLoan.loan_type === 'weekly' ? t.weekly : t.monthly})</span>
+                </div>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.totalLoanAmount}</div>
+                <div style={{ fontWeight: 700 }}>₹{parseFloat(selectedLoan.loan_amount).toLocaleString('en-IN')}</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.emiAmount}</div>
+                <div style={{ fontWeight: 700 }}>₹{parseFloat(selectedLoan.emi_amount).toLocaleString('en-IN')}</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.tenureCount}</div>
+                <div style={{ fontWeight: 700 }}>{selectedLoan.no_of_count}</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.startDate}</div>
+                <div style={{ fontWeight: 700 }}>{formatDate(selectedLoan.start_date)}</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.status}</div>
+                <div style={{ fontWeight: 700 }}>
+                  <span className={`badge badge-${selectedLoan.status === 'active' ? 'success' : 'info'}`} style={{ textTransform: 'capitalize' }}>
+                    {selectedLoan.status === 'active' ? t.active : (selectedLoan.status === 'completed' ? t.completed : t.closed)}
+                  </span>
+                </div>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.disbursementStatus}</div>
+                <div style={{ fontWeight: 700 }}>
+                  {selectedLoan.disbursed_amount ? (
+                    <span className="badge badge-success">{t.disbursed} (₹{parseFloat(selectedLoan.disbursed_amount).toLocaleString('en-IN')})</span>
+                  ) : (
+                    <span className="badge badge-warning">{t.notDisbursed}</span>
+                  )}
+                </div>
+              </div>
+              {showDangerWarning && (
+                <div style={{ backgroundColor: '#fee2e2', color: '#b91c1c', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
+                  <div style={{ fontSize: '0.7rem', fontWeight: 700 }}>{lang === 'ta' ? 'எச்சரிக்கை' : 'Warning'}</div>
+                  <div style={{ fontWeight: 700 }}>{unpaidCount} EMIs Unpaid!</div>
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Right panel: Installment Schedule */}
-          <div className="card" style={{ margin: 0 }}>
+          {/* Full Width Card: Installment Schedule */}
+          <div className="card" style={{ margin: 0, width: '100%' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
               <h3 className="card-title" style={{ margin: 0 }}>{t.installmentSchedule}</h3>
               <div className="no-print" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
@@ -1442,10 +1392,9 @@ export default function CollectionPage({ customerType = 'default' }) {
             </div>
 
             {showDangerWarning && (
-              <div className="alert alert-danger no-print" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '8px', padding: '0.75rem 1rem' }}>
-                <AlertCircle size={18} />
-                <span>
-                  <strong>{lang === 'ta' ? 'நிலுவை எச்சரிக்கை:' : 'Overdue Warning:'}</strong>{' '}
+              <div style={{ backgroundColor: '#fee2e2', borderRadius: 'var(--border-radius-md)', padding: '0.75rem 1rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <AlertCircle size={18} color="#b91c1c" />
+                <span style={{ color: '#b91c1c', fontWeight: 700, fontSize: '0.875rem' }}>
                   {lang === 'ta' 
                     ? `இந்தக் கணக்கில் ${unpaidCount} தவணைகள் செலுத்தப்படவில்லை!` 
                     : `There are ${unpaidCount} unpaid EMIs on this account!`}
@@ -1493,83 +1442,135 @@ export default function CollectionPage({ customerType = 'default' }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleSchedules.map((inst, idx) => {
-                    const totalLoanAmount = parseFloat(selectedLoan ? selectedLoan.loan_amount : 0) || 0;
-                    const docCharges = parseFloat(getInstallmentDocumentCharges(inst.id) || 0);
-                    const instPaid = parseFloat(inst.amount_paid || 0);
-                    const totalPaidIncCharges = instPaid + docCharges;
-                    let cumulativePaid = 0;
-                    for (let k = 0; k <= idx; k++) {
-                      cumulativePaid += parseFloat(visibleSchedules[k].amount_paid || 0);
+                  {(() => {
+                    // Pre-compute rowSpan map for paid_date
+                    const paidDateRowSpans = [];
+                    let spanIdx = 0;
+                    while (spanIdx < visibleSchedules.length) {
+                      const currentInst = visibleSchedules[spanIdx];
+                      const currentDateStr = currentInst.paid_date ? currentInst.paid_date.split(/[T ]/)[0] : null;
+
+                      if (!currentDateStr) {
+                        paidDateRowSpans[spanIdx] = { span: 1, skip: false };
+                        spanIdx++;
+                        continue;
+                      }
+
+                      let spanCount = 1;
+                      while (
+                        spanIdx + spanCount < visibleSchedules.length &&
+                        visibleSchedules[spanIdx + spanCount].paid_date &&
+                        visibleSchedules[spanIdx + spanCount].paid_date.split(/[T ]/)[0] === currentDateStr
+                      ) {
+                        spanCount++;
+                      }
+
+                      paidDateRowSpans[spanIdx] = { span: spanCount, skip: false };
+                      for (let k = 1; k < spanCount; k++) {
+                        paidDateRowSpans[spanIdx + k] = { span: 0, skip: true };
+                      }
+                      spanIdx += spanCount;
                     }
-                    const runningBalance = Math.max(0, totalLoanAmount - cumulativePaid);
 
-                    return (
-                      <tr key={inst.id}>
-                        <td className="no-print">
-                          {inst.status !== 'paid' && selectedLoan.status === 'active' ? (
-                            <input
-                              type="checkbox"
-                              style={{ transform: 'scale(1.2)', cursor: 'pointer' }}
-                              checked={selectedInstIds.includes(inst.id)}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setSelectedInstIds([...selectedInstIds, inst.id]);
-                                } else {
-                                  setSelectedInstIds(selectedInstIds.filter(id => id !== inst.id));
-                                }
-                              }}
-                            />
-                          ) : null}
-                        </td>
-                        <td><strong>#{inst.installment_number}</strong></td>
-                        <td>{formatDate(inst.due_date)}</td>
-                        <td>₹{inst.amount_due}</td>
-                        <td>₹{docCharges.toLocaleString('en-IN')}</td>
-                        <td>
-                          <span>
-                            ₹{inst.amount_paid}
-                          </span>
-                        </td>
-                        <td>
-                          <strong style={{ color: totalPaidIncCharges > 0 ? 'var(--success)' : 'inherit' }}>
-                            ₹{totalPaidIncCharges.toLocaleString('en-IN')}
-                          </strong>
-                        </td>
-                        <td>
-                          {(() => {
-                            const pendingAmt = parseFloat(inst.amount_due || 0) - parseFloat(inst.amount_paid || 0);
-                            const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
-                            const isOverdue = instDate < todayStr && pendingAmt > 0;
-                            
-                            const dueDateStr = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
-                            const paidDateStr = inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '';
-                            const isPaidLate = inst.paid_date && paidDateStr > dueDateStr;
+                    const totalLoanAmount = parseFloat(selectedLoan ? selectedLoan.loan_amount : 0) || 0;
+                    let cumulativePaid = 0;
 
-                            if (isPaidLate) {
+                    return visibleSchedules.map((inst, idx) => {
+                      const docCharges = parseFloat(getInstallmentDocumentCharges(inst.id) || 0);
+                      const instPaid = parseFloat(inst.amount_paid || 0);
+                      const totalPaidIncCharges = instPaid + docCharges;
+                      cumulativePaid += instPaid;
+                      const runningBalance = Math.max(0, totalLoanAmount - cumulativePaid);
+
+                      return (
+                        <tr key={inst.id}>
+                          <td className="no-print">
+                            {inst.status !== 'paid' && selectedLoan.status === 'active' ? (
+                              <input
+                                type="checkbox"
+                                style={{ transform: 'scale(1.2)', cursor: 'pointer' }}
+                                checked={selectedInstIds.includes(inst.id)}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedInstIds([...selectedInstIds, inst.id]);
+                                  } else {
+                                    setSelectedInstIds(selectedInstIds.filter(id => id !== inst.id));
+                                  }
+                                }}
+                              />
+                            ) : null}
+                          </td>
+                          <td><strong>#{inst.installment_number}</strong></td>
+                          <td>{formatDate(inst.due_date)}</td>
+                          <td>₹{inst.amount_due}</td>
+                          <td>₹{docCharges.toLocaleString('en-IN')}</td>
+                          <td>
+                            <span>
+                              ₹{inst.amount_paid}
+                            </span>
+                          </td>
+                          <td>
+                            <strong style={{ color: totalPaidIncCharges > 0 ? 'var(--success)' : 'inherit' }}>
+                              ₹{totalPaidIncCharges.toLocaleString('en-IN')}
+                            </strong>
+                          </td>
+                          <td>
+                            {(() => {
+                              const pendingAmt = parseFloat(inst.amount_due || 0) - parseFloat(inst.amount_paid || 0);
+                              const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+                              const isOverdue = instDate < todayStr && pendingAmt > 0;
+                              
+                              const dueDateStr = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
+                              const paidDateStr = inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '';
+                              const isPaidLate = inst.paid_date && paidDateStr > dueDateStr;
+
+                              if (isPaidLate) {
+                                return (
+                                  <span style={{ color: 'var(--success)', fontWeight: 700 }}>
+                                    ₹{inst.amount_paid}
+                                    <div style={{ fontSize: '0.675rem', color: 'var(--success)', fontWeight: 600 }}>
+                                      {lang === 'ta' ? 'நிலுவை வசூல்' : 'Overdue Paid'}
+                                    </div>
+                                  </span>
+                                );
+                              }
+
                               return (
-                                <span style={{ color: 'var(--success)', fontWeight: 700 }}>
-                                  ₹{inst.amount_paid}
-                                  <div style={{ fontSize: '0.675rem', color: 'var(--success)', fontWeight: 600 }}>
-                                    {lang === 'ta' ? 'நிலுவை வசூல்' : 'Overdue Paid'}
-                                  </div>
+                                <span style={isOverdue ? { color: 'var(--danger)', fontWeight: 700 } : {}}>
+                                  ₹{pendingAmt.toLocaleString('en-IN')}
                                 </span>
                               );
-                            }
-
-                            return (
-                              <span style={isOverdue ? { color: 'var(--danger)', fontWeight: 700 } : {}}>
-                                ₹{pendingAmt.toLocaleString('en-IN')}
-                              </span>
-                            );
-                          })()}
-                        </td>
-                        <td>
-                          <strong style={{ color: 'var(--primary)' }}>
-                            ₹{runningBalance.toLocaleString('en-IN')}
-                          </strong>
-                        </td>
-                        <td>{formatDate(inst.paid_date)}</td>
+                            })()}
+                          </td>
+                          <td>
+                            <strong style={{ color: 'var(--primary)' }}>
+                              ₹{runningBalance.toLocaleString('en-IN')}
+                            </strong>
+                          </td>
+                          {!paidDateRowSpans[idx].skip && (
+                            <td 
+                              rowSpan={paidDateRowSpans[idx].span}
+                              style={{ 
+                                verticalAlign: 'middle', 
+                                backgroundColor: paidDateRowSpans[idx].span > 1 ? 'var(--bg-tertiary)' : 'transparent'
+                              }}
+                            >
+                              {inst.paid_date ? (
+                                <div>
+                                  <strong>{formatDate(inst.paid_date)}</strong>
+                                  {paidDateRowSpans[idx].span > 1 && (
+                                    <div style={{ marginTop: '2px' }}>
+                                      <span className="badge badge-info" style={{ fontSize: '0.65rem', padding: '2px 5px' }}>
+                                        {lang === 'ta' ? `${paidDateRowSpans[idx].span} தவணைகள் சேர்த்து செலுத்தப்பட்டது` : `${paidDateRowSpans[idx].span} EMIs Paid Together`}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)' }}>-</span>
+                              )}
+                            </td>
+                          )}
                         <td>
                           {(() => {
                             const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
@@ -1623,12 +1624,12 @@ export default function CollectionPage({ customerType = 'default' }) {
                         </td>
                       </tr>
                     );
-                  })}
-                </tbody>
+                  });
+                })()}
+              </tbody>
               </table>
             </div>
           </div>
-        </div>
 
         {/* Full width card for Collection History */}
         {selectedLoan.collections && selectedLoan.collections.length > 0 && (
@@ -1690,7 +1691,7 @@ export default function CollectionPage({ customerType = 'default' }) {
             </div>
           </div>
         )}
-        </>
+        </div>
       )}
 
       {/* Collection Modal Dialog */}
