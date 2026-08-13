@@ -1533,33 +1533,26 @@ export default function CollectionPage({ customerType = 'default' }) {
                             </span>
                           </td>
                           <td style={rowBorderStyle}>
-                            <strong style={{ color: totalPaidIncCharges > 0 ? 'var(--success)' : 'inherit' }}>
+                            <strong style={{ color: totalPaidIncCharges > parseFloat(inst.amount_due || 0) ? 'var(--success)' : 'inherit' }}>
                               ₹{totalPaidIncCharges.toLocaleString('en-IN')}
                             </strong>
                           </td>
                           <td style={rowBorderStyle}>
                             {(() => {
-                              const pendingAmt = parseFloat(inst.amount_due || 0) - parseFloat(inst.amount_paid || 0);
+                              const pendingAmt = Math.max(0, parseFloat(inst.amount_due || 0) - parseFloat(inst.amount_paid || 0));
                               const instDate = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
                               const isOverdue = instDate < todayStr && pendingAmt > 0;
-                              
-                              const dueDateStr = inst.due_date ? inst.due_date.split(/[T ]/)[0] : '';
-                              const paidDateStr = inst.paid_date ? inst.paid_date.split(/[T ]/)[0] : '';
-                              const isPaidLate = inst.paid_date && paidDateStr > dueDateStr;
 
-                              if (isPaidLate) {
+                              if (isOverdue) {
                                 return (
-                                  <span style={{ color: 'var(--success)', fontWeight: 700 }}>
-                                    ₹{inst.amount_paid}
-                                    <div style={{ fontSize: '0.675rem', color: 'var(--success)', fontWeight: 600 }}>
-                                      {lang === 'ta' ? 'நிலுவை வசூல்' : 'Overdue Paid'}
-                                    </div>
+                                  <span style={{ color: 'var(--danger)', fontWeight: 700 }}>
+                                    ₹{pendingAmt.toLocaleString('en-IN')}
                                   </span>
                                 );
                               }
 
                               return (
-                                <span style={isOverdue ? { color: 'var(--danger)', fontWeight: 700 } : {}}>
+                                <span>
                                   ₹{pendingAmt.toLocaleString('en-IN')}
                                 </span>
                               );
