@@ -2242,7 +2242,7 @@ export default function CollectionPage({ customerType = 'default' }) {
 
         return (
           <div className="modal-overlay">
-            <div className="modal-content" style={{ maxWidth: '650px', maxHeight: '90vh', overflowY: 'auto' }}>
+            <div className="modal-content" style={{ maxWidth: '850px', width: '90vw', maxHeight: '90vh', overflowY: 'auto' }}>
               <div className="modal-header">
                 <h3 className="modal-title">{t.disburseChit} - {selectedLoan.loan_code}</h3>
                 <button className="modal-close" onClick={() => setShowDisburseModal(false)}>×</button>
@@ -2274,7 +2274,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                   <h4 style={{ fontSize: '0.85rem', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <span>📋</span> {t.disbursementHistory} ({disbursementsLog.length})
                   </h4>
-                  <div className="table-wrapper" style={{ maxHeight: '160px', overflowY: 'auto' }}>
+                  <div className="table-wrapper" style={{ maxHeight: '260px', overflowY: 'auto' }}>
                     <table className="table" style={{ fontSize: '0.8rem' }}>
                       <thead>
                         <tr>
