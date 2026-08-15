@@ -150,22 +150,16 @@ function handleGetLoans() {
         $total = 0;
 
         if ($page && $limit) {
-            $offset = ($page - 1) * $limit;
+            $offsetVal = max(0, ($page - 1) * $limit);
+            $limitVal = max(1, $limit);
             
             $stmt = $pdo->prepare($countQuery);
             $stmt->execute($listParams);
             $total = (int)$stmt->fetchColumn();
 
-            $paginatedQuery = $listQuery . " ORDER BY l.id DESC LIMIT ? OFFSET ?";
+            $paginatedQuery = $listQuery . " ORDER BY l.id DESC LIMIT {$limitVal} OFFSET {$offsetVal}";
             $stmt = $pdo->prepare($paginatedQuery);
-            // Bind value parameters for SQL limits
-            $bindIdx = 1;
-            foreach ($listParams as $p) {
-                $stmt->bindValue($bindIdx++, $p);
-            }
-            $stmt->bindValue($bindIdx++, $limit, PDO::PARAM_INT);
-            $stmt->bindValue($bindIdx++, $offset, PDO::PARAM_INT);
-            $stmt->execute();
+            $stmt->execute($listParams);
             $loans = $stmt->fetchAll();
         } else {
             $fullQuery = $listQuery . " ORDER BY l.id DESC";
@@ -197,9 +191,9 @@ function handleGetLoans() {
                 "completedCount" => $completedCount
             ]
         ]);
-    } catch (PDOException $e) {
+    } catch (Throwable $e) {
         http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        echo json_encode(["error" => "Error: " . $e->getMessage()]);
     }
 }
 

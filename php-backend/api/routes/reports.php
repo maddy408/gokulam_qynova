@@ -54,6 +54,9 @@ function handleGetCollectedReport() {
             $stmt->execute($params);
             $total = (int)$stmt->fetchColumn();
 
+            $offsetVal = max(0, ($page - 1) * $limit);
+            $limitVal = max(1, $limit);
+
             // Paginated List
             $dataQuery = "
                 SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
@@ -64,16 +67,10 @@ function handleGetCollectedReport() {
                 LEFT JOIN users u ON c.created_by = u.id
                 {$baseWhere}
                 ORDER BY c.payment_date DESC, c.id DESC
-                LIMIT ? OFFSET ?
+                LIMIT {$limitVal} OFFSET {$offsetVal}
             ";
             $stmt = $pdo->prepare($dataQuery);
-            $bindIdx = 1;
-            foreach ($params as $p) {
-                $stmt->bindValue($bindIdx++, $p);
-            }
-            $stmt->bindValue($bindIdx++, $limit, PDO::PARAM_INT);
-            $stmt->bindValue($bindIdx++, $offset, PDO::PARAM_INT);
-            $stmt->execute();
+            $stmt->execute($params);
             $rows = $stmt->fetchAll();
 
             // Aggregate sums
@@ -192,6 +189,9 @@ function handleGetPendingReport() {
             $stmt->execute($params);
             $total = (int)$stmt->fetchColumn();
 
+            $offsetVal = max(0, ($page - 1) * $limit);
+            $limitVal = max(1, $limit);
+
             // Paginated List
             $dataQuery = "
                 SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
@@ -202,17 +202,10 @@ function handleGetPendingReport() {
                 LEFT JOIN users u ON l.created_by = u.id
                 {$baseWhere}
                 ORDER BY es.due_date ASC, es.id ASC
-                LIMIT ? OFFSET ?
+                LIMIT {$limitVal} OFFSET {$offsetVal}
             ";
             $stmt = $pdo->prepare($dataQuery);
-            
-            $bindIdx = 1;
-            foreach ($params as $p) {
-                $stmt->bindValue($bindIdx++, $p);
-            }
-            $stmt->bindValue($bindIdx++, $limit, PDO::PARAM_INT);
-            $stmt->bindValue($bindIdx++, $offset, PDO::PARAM_INT);
-            $stmt->execute();
+            $stmt->execute($params);
             $rows = $stmt->fetchAll();
 
             // Aggregate sums
@@ -359,16 +352,14 @@ function handleGetAuditLogs() {
         ";
 
         if ($page && $limit) {
-            $offset = ($page - 1) * $limit;
+            $offsetVal = max(0, ($page - 1) * $limit);
+            $limitVal = max(1, $limit);
 
             $countQuery = "SELECT COUNT(*) as total FROM ({$unionQuery}) as combined";
             $total = (int)$pdo->query($countQuery)->fetchColumn();
 
-            $dataQuery = "{$unionQuery} ORDER BY action_date DESC LIMIT ? OFFSET ?";
-            $stmt = $pdo->prepare($dataQuery);
-            $stmt->bindValue(1, $limit, PDO::PARAM_INT);
-            $stmt->bindValue(2, $offset, PDO::PARAM_INT);
-            $stmt->execute();
+            $dataQuery = "{$unionQuery} ORDER BY action_date DESC LIMIT {$limitVal} OFFSET {$offsetVal}";
+            $stmt = $pdo->query($dataQuery);
             $rows = $stmt->fetchAll();
 
             echo json_encode([
@@ -381,8 +372,8 @@ function handleGetAuditLogs() {
         $dataQuery = "{$unionQuery} ORDER BY action_date DESC LIMIT 100";
         $rows = $pdo->query($dataQuery)->fetchAll();
         echo json_encode($rows);
-    } catch (PDOException $e) {
+    } catch (Throwable $e) {
         http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        echo json_encode(["error" => "Error: " . $e->getMessage()]);
     }
 }

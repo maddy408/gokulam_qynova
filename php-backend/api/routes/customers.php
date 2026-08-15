@@ -12,7 +12,8 @@ function handleGetCustomers() {
 
     try {
         if ($page && $limit) {
-            $offset = ($page - 1) * $limit;
+            $offsetVal = max(0, ($page - 1) * $limit);
+            $limitVal = max(1, $limit);
 
             if ($search !== '') {
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE is_deleted = 0 AND (name LIKE ? OR mobile LIKE ? OR customer_code LIKE ? OR aadhaar_number LIKE ?)");
@@ -20,22 +21,14 @@ function handleGetCustomers() {
                 $stmt->execute([$searchLike, $searchLike, $searchLike, $searchLike]);
                 $total = $stmt->fetchColumn();
 
-                $stmt = $pdo->prepare("SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ? OR c.aadhaar_number LIKE ?) ORDER BY c.name ASC LIMIT ? OFFSET ?");
-                $stmt->bindValue(1, $searchLike, PDO::PARAM_STR);
-                $stmt->bindValue(2, $searchLike, PDO::PARAM_STR);
-                $stmt->bindValue(3, $searchLike, PDO::PARAM_STR);
-                $stmt->bindValue(4, $searchLike, PDO::PARAM_STR);
-                $stmt->bindValue(5, $limit, PDO::PARAM_INT);
-                $stmt->bindValue(6, $offset, PDO::PARAM_INT);
-                $stmt->execute();
+                $stmt = $pdo->prepare("SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ? OR c.aadhaar_number LIKE ?) ORDER BY c.name ASC LIMIT {$limitVal} OFFSET {$offsetVal}");
+                $stmt->execute([$searchLike, $searchLike, $searchLike, $searchLike]);
                 $rows = $stmt->fetchAll();
             } else {
                 $stmt = $pdo->query("SELECT COUNT(*) FROM customers WHERE is_deleted = 0");
                 $total = $stmt->fetchColumn();
 
-                $stmt = $pdo->prepare("SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC LIMIT ? OFFSET ?");
-                $stmt->bindValue(1, $limit, PDO::PARAM_INT);
-                $stmt->bindValue(2, $offset, PDO::PARAM_INT);
+                $stmt = $pdo->prepare("SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile FROM customers c LEFT JOIN customers n ON c.nominee_id = n.id WHERE c.is_deleted = 0 ORDER BY c.name ASC LIMIT {$limitVal} OFFSET {$offsetVal}");
                 $stmt->execute();
                 $rows = $stmt->fetchAll();
             }
