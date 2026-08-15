@@ -294,13 +294,46 @@ export default function ReportsPage() {
 
   return (
     <div>
-      {/* Print Only Banner Header */}
+      {/* Print Only Banner Header - Official Banking Statement Style */}
       <div className="print-banner">
-        <h1 className="print-title">{t.brandName}</h1>
-        <div className="print-date">
-          {t.navReports}: {activeTab === 'collected' ? t.collectedReport : (activeTab === 'pending' ? t.pendingReport : (activeTab === 'pending_summary' ? (lang === 'ta' ? 'வசூல் செய்ய வேண்டியவை (வாடிக்கையாளர்)' : 'Pending Collections (By Customer)') : t.auditLogs))}<br />
-          {t.date}: {new Date().toLocaleString('en-IN')}<br />
-          {t.loanType}: {loanType.toUpperCase()} {activeTab !== 'pending_summary' ? `| ${startDate || 'All'} - ${endDate || 'All'}` : ''}
+        <div className="print-header-top">
+          <div>
+            <div className="print-company-name">GOKULAM FINANCE</div>
+            <div style={{ fontSize: '8pt', color: '#475569', marginTop: '2px', fontWeight: 600 }}>OFFICIAL FINANCIAL LEDGER & STATEMENT REPORT</div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div className="print-doc-title">
+              {activeTab === 'collected'
+                ? (lang === 'ta' ? 'வசூல் அறிக்கை' : 'COLLECTION REPORT STATEMENT')
+                : activeTab === 'pending'
+                ? (lang === 'ta' ? 'நிலுவை அறிக்கை' : 'PENDING SCHEDULE REPORT')
+                : activeTab === 'pending_summary'
+                ? (lang === 'ta' ? 'வசூல் செய்ய வேண்டிய நிலுவைகள் (வாடிக்கையாளர்)' : 'PENDING COLLECTIONS BY CUSTOMER')
+                : (lang === 'ta' ? 'தணிக்கை பதிவு' : 'AUDIT LOGS REPORT')}
+            </div>
+            <div style={{ fontSize: '8pt', color: '#475569', marginTop: '2px' }}>
+              <strong>Date:</strong> {new Date().toLocaleDateString('en-IN')} {new Date().toLocaleTimeString('en-IN')}
+            </div>
+          </div>
+        </div>
+
+        <div className="print-meta-grid">
+          <div className="print-meta-item">
+            <strong>{t.loanType}:</strong> {loanType.toUpperCase()}
+          </div>
+          {activeTab !== 'pending_summary' && (
+            <div className="print-meta-item">
+              <strong>Period:</strong> {startDate || 'All'} to {endDate || 'All'}
+            </div>
+          )}
+          {selectedCustomerText && (
+            <div className="print-meta-item">
+              <strong>{t.navCustomers}:</strong> {selectedCustomerText}
+            </div>
+          )}
+          <div className="print-meta-item">
+            <strong>Total Records:</strong> {totalItems} {t.entries}
+          </div>
         </div>
       </div>
 
@@ -1040,6 +1073,24 @@ export default function ReportsPage() {
                 )}
               </div>
             )}
+
+            {/* Print Only Official Verification Signatures & Legal Disclaimer */}
+            <div className="print-only">
+              <div className="print-footer-signatures">
+                <div className="print-sig-col">
+                  <div className="print-sig-line">{lang === 'ta' ? 'தயாரித்தவர் கையொப்பம்' : 'PREPARED BY'}</div>
+                </div>
+                <div className="print-sig-col">
+                  <div className="print-sig-line">{lang === 'ta' ? 'சரிபார்த்தவர் கையொப்பம்' : 'VERIFIED BY'}</div>
+                </div>
+                <div className="print-sig-col">
+                  <div className="print-sig-line">{lang === 'ta' ? 'அதிகாரப்பூர்வ கையொப்பம் & முத்திரை' : 'AUTHORIZED SIGNATORY & SEAL'}</div>
+                </div>
+              </div>
+              <div className="print-disclaimer">
+                This is an official computer-generated financial statement report from Gokulam Finance System. Generated on {new Date().toLocaleString('en-IN')}. Page 1 of 1.
+              </div>
+            </div>
           </>
         );
       })()}
