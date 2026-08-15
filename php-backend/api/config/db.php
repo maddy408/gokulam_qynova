@@ -32,6 +32,7 @@ function getDbConnection() {
                 PDO::ATTR_EMULATE_PREPARES   => false,
             ];
             $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
+            $pdo->exec("SET NAMES utf8mb4");
         } catch (PDOException $e) {
             http_response_code(500);
             echo json_encode(["error" => "Database connection failure: " . $e->getMessage()]);

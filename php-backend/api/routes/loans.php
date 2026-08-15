@@ -179,8 +179,9 @@ function handleGetLoans() {
                 $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
             }
         }
+        unset($loan);
 
-        echo json_encode([
+        $jsonOutput = json_encode([
             "loans" => $loans,
             "total" => $total,
             "stats" => [
@@ -190,7 +191,14 @@ function handleGetLoans() {
                 "pendingCount" => $pendingCount,
                 "completedCount" => $completedCount
             ]
-        ]);
+        ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        if ($jsonOutput === false) {
+            http_response_code(500);
+            echo json_encode(["error" => "JSON Encoding Error: " . json_last_error_msg()]);
+        } else {
+            echo $jsonOutput;
+        }
     } catch (Throwable $e) {
         http_response_code(500);
         echo json_encode(["error" => "Error: " . $e->getMessage()]);
