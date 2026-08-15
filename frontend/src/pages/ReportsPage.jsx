@@ -149,7 +149,7 @@ export default function ReportsPage() {
     return str;
   };
 
-  // Export CSV Handler
+  // Export CSV Handler (Exports ALL records across all pages)
   const handleExportCSV = async () => {
     let headers = [];
     let rows = [];
@@ -166,10 +166,10 @@ export default function ReportsPage() {
     try {
       if (activeTab === 'collected') {
         const fullRes = await api.getCollectedReport(filters);
-        const fullData = fullRes.data || fullRes;
+        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
         headers = [t.date, t.fullName, t.customerCode, t.mobileNumber, t.loanCode, t.loanType, t.collectionAmount, t.cashPortion, t.upiPortion, t.mode, t.batchCode, t.collectedBy, t.remarks];
         rows = fullData.map(c => [
-          c.payment_date.split(/[T ]/)[0],
+          c.payment_date ? c.payment_date.split(/[T ]/)[0] : '',
           c.customer_name,
           c.customer_code,
           c.mobile,
@@ -183,13 +183,13 @@ export default function ReportsPage() {
           (c.collector_name && c.collector_name !== 'Staff' && c.collector_name !== 'Employee') ? c.collector_name : t.member,
           c.remarks || ''
         ]);
-        filename = `Collected_List_${new Date().toISOString().split('T')[0]}.csv`;
+        filename = `Collected_List_All_${new Date().toISOString().split('T')[0]}.csv`;
       } else if (activeTab === 'pending') {
         const fullRes = await api.getPendingReport(filters);
-        const fullData = fullRes.data || fullRes;
+        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
         headers = [t.dueDate, t.fullName, t.customerCode, t.mobileNumber, t.loanCode, t.loanType, t.emiAmount, t.paidAmount, t.outstandingAmount, t.installmentNo, t.disbursedBy];
         rows = fullData.map(p => [
-          p.due_date.split(/[T ]/)[0],
+          p.due_date ? p.due_date.split(/[T ]/)[0] : '',
           p.customer_name,
           p.customer_code,
           p.mobile,
@@ -197,14 +197,14 @@ export default function ReportsPage() {
           p.loan_type,
           p.amount_due,
           p.amount_paid,
-          parseFloat(p.amount_due) - parseFloat(p.amount_paid),
+          parseFloat(p.amount_due || 0) - parseFloat(p.amount_paid || 0),
           `#${p.installment_number}`,
           (p.disbursed_by_name && p.disbursed_by_name !== 'Staff' && p.disbursed_by_name !== 'Employee') ? p.disbursed_by_name : t.member
         ]);
-        filename = `Pending_Due_List_${new Date().toISOString().split('T')[0]}.csv`;
+        filename = `Pending_Due_List_All_${new Date().toISOString().split('T')[0]}.csv`;
       } else if (activeTab === 'pending_summary') {
         const fullRes = await api.getPendingSummaryReport(filters);
-        const fullData = fullRes.data || fullRes;
+        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
         headers = [t.fullName, t.customerCode, t.mobileNumber, t.nominee, t.loanCode, t.loanType, t.totalLoanAmount, t.disbursedAmountText, t.paidAmount, t.remainingUndisbursedBalance, 'Pending EMIs'];
         rows = fullData.map(p => [
           p.customer_name,
@@ -219,10 +219,10 @@ export default function ReportsPage() {
           p.pending_amount,
           p.pending_emi_count
         ]);
-        filename = `Pending_Collections_By_Customer_${new Date().toISOString().split('T')[0]}.csv`;
+        filename = `Pending_Collections_By_Customer_All_${new Date().toISOString().split('T')[0]}.csv`;
       } else {
         const fullRes = await api.getAuditLogs();
-        const fullData = fullRes.data || fullRes;
+        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
         headers = [t.auditAction, t.auditDateTime, t.auditUser, t.auditDetails];
         rows = fullData.map(l => [
           l.action_type,
@@ -230,7 +230,7 @@ export default function ReportsPage() {
           l.staff_name,
           l.details
         ]);
-        filename = `Audit_Logs_${new Date().toISOString().split('T')[0]}.csv`;
+        filename = `Audit_Logs_All_${new Date().toISOString().split('T')[0]}.csv`;
       }
 
       const csvContent = "\uFEFF"
@@ -343,9 +343,11 @@ export default function ReportsPage() {
           <button className="btn btn-secondary" onClick={handleExportCSV} disabled={loading}>
             <FileDown size={18} /> {t.exportExcel}
           </button>
+          {/* Print PDF commented out for now - can be enabled in future
           <button className="btn btn-primary" onClick={handlePrint} disabled={loading}>
             <Printer size={18} /> {t.printPDF}
           </button>
+          */}
         </div>
       </div>
 
