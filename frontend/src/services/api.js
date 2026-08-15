@@ -311,6 +311,23 @@ export const api = {
     return handleResponse(res);
   },
 
+  updateLoanDisbursement: async (disbursementId, payload) => {
+    const res = await fetch(`${API_URL}/loans/disbursements/${disbursementId}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
+  },
+
+  deleteLoanDisbursement: async (disbursementId) => {
+    const res = await fetch(`${API_URL}/loans/disbursements/${disbursementId}`, {
+      method: 'DELETE',
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   updateCollection: async (id, payload) => {
     const res = await fetch(`${API_URL}/collections/${id}`, {
       method: 'PUT',

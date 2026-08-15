@@ -744,6 +744,158 @@ function handleDisburseLoan($id) {
         $pdo->rollBack();
         http_response_code(500);
         echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+}
+
+function handleUpdateLoanDisbursement($disbursementId) {
+    $payload = getAuthPayload();
+    $body = getJsonBody();
+
+    $disbursed_amount = isset($body['disbursed_amount']) ? (float)$body['disbursed_amount'] : null;
+    $disbursed_date = isset($body['disbursed_date']) ? trim($body['disbursed_date']) : '';
+    $remarks = isset($body['remarks']) ? trim($body['remarks']) : null;
+    $custom_remaining = isset($body['remaining_balance']) && $body['remaining_balance'] !== '' ? (float)$body['remaining_balance'] : null;
+    $new_emi_amount = isset($body['new_emi_amount']) ? (float)$body['new_emi_amount'] : null;
+
+    if ($disbursed_amount === null || $disbursed_amount <= 0 || empty($disbursed_date)) {
+        http_response_code(400);
+        echo json_encode(["error" => "Disbursed amount and disbursed date are required"]);
+        return;
+    }
+
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("SELECT * FROM loan_disbursements WHERE id = ? LIMIT 1");
+        $stmt->execute([$disbursementId]);
+        $existingLog = $stmt->fetch();
+
+        if (!$existingLog) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Disbursement record not found"]);
+            return;
+        }
+
+        $loanId = $existingLog['loan_id'];
+        $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 LIMIT 1");
+        $stmt->execute([$loanId]);
+        $loan = $stmt->fetch();
+
+        if (!$loan) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Loan not found"]);
+            return;
+        }
+
+        // Update the specific disbursement record
+        $updStmt = $pdo->prepare("
+            UPDATE loan_disbursements 
+            SET disbursed_date = ?, disbursed_amount = ?, remaining_balance = ?, remarks = ?
+            WHERE id = ?
+        ");
+        $updStmt->execute([$disbursed_date, $disbursed_amount, $custom_remaining !== null ? $custom_remaining : 0.00, $remarks, $disbursementId]);
+
+        // Recalculate total disbursed for this loan
+        $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(disbursed_amount), 0) FROM loan_disbursements WHERE loan_id = ?");
+        $sumStmt->execute([$loanId]);
+        $newTotalDisbursed = (float)$sumStmt->fetchColumn();
+
+        $eligibleAmount = (float)$loan['loan_amount'];
+        $calculatedRemaining = max(0.00, $eligibleAmount - $newTotalDisbursed);
+        $remainingBalance = ($custom_remaining !== null) ? max(0.00, $custom_remaining) : $calculatedRemaining;
+        $disbursementStatus = ($newTotalDisbursed <= 0) ? 'pending' : (($remainingBalance <= 0) ? 'fully_disbursed' : 'partially_disbursed');
+
+        $updLoanStmt = $pdo->prepare("
+            UPDATE loans 
+            SET disbursed_amount = ?, disbursed_date = ?, disbursement_status = ?, updated_by = ? 
+            WHERE id = ?
+        ");
+        $updLoanStmt->execute([$newTotalDisbursed, $disbursed_date, $disbursementStatus, $payload['userId'], $loanId]);
+
+        if ($new_emi_amount !== null && $new_emi_amount > 0) {
+            $stmt = $pdo->prepare("
+                UPDATE loans SET emi_amount = ? WHERE id = ?
+            ");
+            $stmt->execute([$new_emi_amount, $loanId]);
+
+            $stmt = $pdo->prepare("
+                UPDATE emi_schedules 
+                SET amount_due = ? 
+                WHERE loan_id = ? AND due_date >= ? AND status != 'paid' AND is_deleted = 0
+            ");
+            $stmt->execute([$new_emi_amount, $loanId, $disbursed_date]);
+        }
+
+        // Audit Log
+        logActivity($pdo, $payload['userId'], 'Disbursement Record Updated', "Updated disbursement log entry #{$disbursementId} for loan {$loan['loan_code']} (Amount: ₹{$disbursed_amount})");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Disbursement record updated successfully"]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
+function handleDeleteLoanDisbursement($disbursementId) {
+    $payload = getAuthPayload();
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("SELECT * FROM loan_disbursements WHERE id = ? LIMIT 1");
+        $stmt->execute([$disbursementId]);
+        $existingLog = $stmt->fetch();
+
+        if (!$existingLog) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Disbursement record not found"]);
+            return;
+        }
+
+        $loanId = $existingLog['loan_id'];
+
+        // Delete record
+        $delStmt = $pdo->prepare("DELETE FROM loan_disbursements WHERE id = ?");
+        $delStmt->execute([$disbursementId]);
+
+        // Recalculate loan total disbursed
+        $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(disbursed_amount), 0) FROM loan_disbursements WHERE loan_id = ?");
+        $sumStmt->execute([$loanId]);
+        $newTotalDisbursed = (float)$sumStmt->fetchColumn();
+
+        $stmt = $pdo->prepare("SELECT loan_amount, loan_code FROM loans WHERE id = ? LIMIT 1");
+        $stmt->execute([$loanId]);
+        $loan = $stmt->fetch();
+
+        $eligibleAmount = (float)($loan['loan_amount'] ?? 0);
+        $remainingBalance = max(0.00, $eligibleAmount - $newTotalDisbursed);
+        $disbursementStatus = ($newTotalDisbursed <= 0) ? 'pending' : (($remainingBalance <= 0) ? 'fully_disbursed' : 'partially_disbursed');
+
+        $latestDateStmt = $pdo->prepare("SELECT disbursed_date FROM loan_disbursements WHERE loan_id = ? ORDER BY disbursed_date DESC LIMIT 1");
+        $latestDateStmt->execute([$loanId]);
+        $latestDate = $latestDateStmt->fetchColumn() ?: null;
+
+        $updLoanStmt = $pdo->prepare("
+            UPDATE loans 
+            SET disbursed_amount = ?, disbursed_date = ?, disbursement_status = ?, updated_by = ? 
+            WHERE id = ?
+        ");
+        $updLoanStmt->execute([$newTotalDisbursed, $latestDate, $disbursementStatus, $payload['userId'], $loanId]);
+
+        // Audit Log
+        logActivity($pdo, $payload['userId'], 'Disbursement Record Deleted', "Deleted disbursement log entry #{$disbursementId} for loan {$loan['loan_code']}");
+
+        $pdo->commit();
+        echo json_encode(["message" => "Disbursement record deleted successfully"]);
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
     }
 }
 

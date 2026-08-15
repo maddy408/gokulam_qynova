@@ -52,9 +52,9 @@ export default function LoanPage() {
   const [disburseAmount, setDisburseAmount] = useState('');
   const [disburseDate, setDisburseDate] = useState(new Date().toISOString().split('T')[0]);
   const [newEmiAmount, setNewEmiAmount] = useState('');
-  const [documentCharges, setDocumentCharges] = useState('');
   const [disburseRemarks, setDisburseRemarks] = useState('');
   const [customBalance, setCustomBalance] = useState('');
+  const [editingDisbursementLog, setEditingDisbursementLog] = useState(null);
   const [disburseLoading, setDisburseLoading] = useState(false);
   const [disburseError, setDisburseError] = useState('');
 
@@ -270,8 +270,8 @@ export default function LoanPage() {
     setDisburseError('');
     setDisburseDate(new Date().toISOString().split('T')[0]);
     setDisburseRemarks('');
-    setDocumentCharges('');
     setCustomBalance('');
+    setEditingDisbursementLog(null);
 
     try {
       const fullLoan = await api.getLoanById(loan.id);
@@ -290,6 +290,41 @@ export default function LoanPage() {
     }
 
     setShowDisburseModal(true);
+  };
+
+  const handleEditDisbursementLog = (log) => {
+    setEditingDisbursementLog(log);
+    setDisburseDate(log.disbursed_date ? log.disbursed_date.split(/[T ]/)[0] : new Date().toISOString().split('T')[0]);
+    setDisburseAmount(log.disbursed_amount ? log.disbursed_amount.toString() : '');
+    setCustomBalance(log.remaining_balance !== null && log.remaining_balance !== undefined ? log.remaining_balance.toString() : '');
+    setDisburseRemarks(log.remarks || '');
+    setNewEmiAmount((editingDisburseLoan?.emi_amount || '').toString());
+    setDisburseError('');
+    setShowDisburseModal(true);
+  };
+
+  const handleDeleteDisbursementLog = async (disbursementId) => {
+    const confirmMsg = lang === 'ta'
+      ? 'இந்த தொகையளிப்புப் பதிவை நீக்க விரும்புகிறீர்களா? இது தொகையளிக்கப்பட்ட மொத்த தொகையை மறுகணக்கீடு செய்யும்.'
+      : 'Are you sure you want to delete this disbursement record? This will recalculate total disbursed amount.';
+
+    if (!window.confirm(confirmMsg)) return;
+
+    setLoading(true);
+    try {
+      await api.deleteLoanDisbursement(disbursementId);
+      setSuccess(lang === 'ta' ? 'தொகையளிப்புப் பதிவு நீக்கப்பட்டது!' : 'Disbursement record deleted successfully!');
+
+      if (editingDisburseLoan) {
+        const fullLoan = await api.getLoanById(editingDisburseLoan.id);
+        setEditingDisburseLoan(fullLoan);
+      }
+      fetchLoans(currentPage);
+    } catch (err) {
+      setError(err.message || 'நீக்குவதில் பிழை ஏற்பட்டது.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDisburseSubmit = async (e) => {
@@ -314,19 +349,25 @@ export default function LoanPage() {
     }
 
     try {
-      await api.disburseLoan(editingDisburseLoan.id, {
+      const payload = {
         disbursed_amount: amt,
         disbursed_date: disburseDate,
         new_emi_amount: newEmi,
-        document_charges: parseFloat(documentCharges || 0),
         remarks: disburseRemarks.trim() || null,
         remaining_balance: customBalance !== '' ? parseFloat(customBalance) : null
-      });
+      };
+
+      if (editingDisbursementLog) {
+        await api.updateLoanDisbursement(editingDisbursementLog.id, payload);
+      } else {
+        await api.disburseLoan(editingDisburseLoan.id, payload);
+      }
+
       setSuccess(`கடன் "${editingDisburseLoan.loan_code}" தொகையளிப்பு விவரங்கள் புதுப்பிக்கப்பட்டன.`);
       setShowDisburseModal(false);
+      setEditingDisbursementLog(null);
       setEditingDisburseLoan(null);
-      setCurrentPage(1);
-      fetchLoans(1);
+      fetchLoans(currentPage);
     } catch (err) {
       setDisburseError(err.message || 'தொகையளிப்பு விவரங்களைப் புதுப்பிப்பதில் பிழை.');
     } finally {
@@ -898,9 +939,9 @@ export default function LoanPage() {
                           <th>#</th>
                           <th>{t.disbursedDateText}</th>
                           <th>{t.disbursedAmountText}</th>
-                          <th>{t.documentCharges}</th>
                           <th>{t.remainingUndisbursedBalance}</th>
                           <th>{t.disbursementRemarks}</th>
+                          <th style={{ textAlign: 'center' }}>{lang === 'ta' ? 'செயல்கள்' : 'Actions'}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -909,9 +950,30 @@ export default function LoanPage() {
                             <td>{idx + 1}</td>
                             <td>{formatDate(log.disbursed_date)}</td>
                             <td style={{ fontWeight: 700, color: 'var(--success)' }}>₹{parseFloat(log.disbursed_amount).toLocaleString('en-IN')}</td>
-                            <td>₹{parseFloat(log.document_charges || 0).toLocaleString('en-IN')}</td>
                             <td>₹{parseFloat(log.remaining_balance || 0).toLocaleString('en-IN')}</td>
                             <td style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>{log.remarks || '-'}</td>
+                            <td style={{ textAlign: 'center' }}>
+                              <div style={{ display: 'flex', justifyContent: 'center', gap: '0.3rem' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  title={lang === 'ta' ? 'திருத்து' : 'Edit'}
+                                  style={{ padding: '0.15rem 0.35rem' }}
+                                  onClick={() => handleEditDisbursementLog(log)}
+                                >
+                                  <Pencil size={13} color="var(--primary)" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  title={lang === 'ta' ? 'நீக்கு' : 'Delete'}
+                                  style={{ padding: '0.15rem 0.35rem' }}
+                                  onClick={() => handleDeleteDisbursementLog(log.id)}
+                                >
+                                  <Trash2 size={13} color="var(--danger)" />
+                                </button>
+                              </div>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -920,10 +982,12 @@ export default function LoanPage() {
                 </div>
               )}
 
-              {/* Add New Disbursement Form */}
+              {/* Add New or Edit Disbursement Form */}
               <form onSubmit={handleDisburseSubmit}>
                 <h4 style={{ fontSize: '0.85rem', marginBottom: '0.75rem', color: 'var(--primary)' }}>
-                  ➕ {t.addDisbursement}
+                  {editingDisbursementLog
+                    ? (lang === 'ta' ? '✏️ தொகையளிப்புப் பதிவைத் திருத்து' : '✏️ Edit Disbursement Record')
+                    : `➕ ${t.addDisbursement}`}
                 </h4>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
@@ -953,7 +1017,7 @@ export default function LoanPage() {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '0.75rem' }}>
                   <div className="form-group">
                     <label className="form-label">{t.emiAmount} (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
                     <input
@@ -967,22 +1031,6 @@ export default function LoanPage() {
                     />
                     <div style={{ fontSize: '0.7rem', color: 'var(--info)', marginTop: '0.2rem' }}>
                       {lang === 'ta' ? '💡 இந்த புதிய தவணைத் தொகை தொகையளிப்பு தேதிக்கு பிறகு வரும் தவணைகளுக்கு மட்டுமே பொருந்தும்' : '💡 Applies to future EMIs after disbursement date'}
-                    </div>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">{t.documentCharges}</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      className="form-control"
-                      placeholder="0"
-                      value={documentCharges}
-                      onChange={(e) => setDocumentCharges(e.target.value)}
-                    />
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-                      {lang === 'ta' ? '💡 முழுமையான தொகையளிப்பு (Full Disbursement) முடிந்த பிறகே ஆவணக் கட்டணம் தவணைகளில் சேர்க்கப்படும்' : '💡 Document charges apply after full disbursement'}
                     </div>
                   </div>
                 </div>
