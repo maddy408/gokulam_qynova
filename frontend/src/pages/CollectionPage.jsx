@@ -1696,15 +1696,26 @@ export default function CollectionPage({ customerType = 'default' }) {
                                   )}
 
                                   {collectionRowSpans[idx].colRecord && (
-                                    <button
-                                      type="button"
-                                      className="btn btn-secondary btn-sm"
-                                      style={{ padding: '2px 6px', fontSize: '0.7rem', marginTop: '2px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-                                      onClick={() => openEditCollectionModal(collectionRowSpans[idx].colRecord)}
-                                      title={t.edit}
-                                    >
-                                      <Pencil size={11} /> {t.edit}
-                                    </button>
+                                    <div style={{ display: 'flex', gap: '4px', marginTop: '2px', flexWrap: 'wrap' }}>
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        style={{ padding: '2px 6px', fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                                        onClick={() => openEditCollectionModal(collectionRowSpans[idx].colRecord)}
+                                        title={t.edit}
+                                      >
+                                        <Pencil size={11} /> {t.edit}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-danger btn-sm"
+                                        style={{ padding: '2px 6px', fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                                        onClick={() => handleCancelCollection(collectionRowSpans[idx].colRecord)}
+                                        title={lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
+                                      >
+                                        <Trash2 size={11} /> {lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
+                                      </button>
+                                    </div>
                                   )}
                                 </div>
                               ) : (
@@ -1807,19 +1818,19 @@ export default function CollectionPage({ customerType = 'default' }) {
                             type="button"
                             className="btn btn-secondary btn-sm"
                             title={lang === 'ta' ? 'திருத்து' : 'Edit'}
-                            style={{ padding: '0.2rem 0.4rem' }}
+                            style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                             onClick={() => handleEditDisbursementLog(log)}
                           >
-                            <Pencil size={14} color="var(--primary)" />
+                            <Pencil size={13} color="var(--primary)" /> {lang === 'ta' ? 'திருத்து' : 'Edit'}
                           </button>
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm"
-                            title={lang === 'ta' ? 'நீக்கு' : 'Delete'}
-                            style={{ padding: '0.2rem 0.4rem' }}
+                            className="btn btn-danger btn-sm"
+                            title={lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
+                            style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                             onClick={() => handleDeleteDisbursementLog(log.id)}
                           >
-                            <Trash2 size={14} color="var(--danger)" />
+                            <Trash2 size={13} /> {lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
                           </button>
                         </div>
                       </td>
@@ -2300,19 +2311,19 @@ export default function CollectionPage({ customerType = 'default' }) {
                                   type="button"
                                   className="btn btn-secondary btn-sm"
                                   title={lang === 'ta' ? 'திருத்து' : 'Edit'}
-                                  style={{ padding: '0.15rem 0.35rem' }}
+                                  style={{ padding: '0.15rem 0.4rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                                   onClick={() => handleEditDisbursementLog(log)}
                                 >
-                                  <Pencil size={13} color="var(--primary)" />
+                                  <Pencil size={12} color="var(--primary)" /> {lang === 'ta' ? 'திருத்து' : 'Edit'}
                                 </button>
                                 <button
                                   type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  title={lang === 'ta' ? 'நீக்கு' : 'Delete'}
-                                  style={{ padding: '0.15rem 0.35rem' }}
+                                  className="btn btn-danger btn-sm"
+                                  title={lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
+                                  style={{ padding: '0.15rem 0.4rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                                   onClick={() => handleDeleteDisbursementLog(log.id)}
                                 >
-                                  <Trash2 size={13} color="var(--danger)" />
+                                  <Trash2 size={12} /> {lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
                                 </button>
                               </div>
                             </td>
