@@ -107,6 +107,8 @@ function initDatabase() {
         } catch (PDOException $e) {
             logProgress("Adding referer_name column to customers table...");
             $pdo->exec("ALTER TABLE customers ADD COLUMN referer_name VARCHAR(255) NULL");
+        }
+
         // Dynamically alter customers table to make mobile column optional
         try {
             $pdo->exec("ALTER TABLE customers MODIFY COLUMN mobile VARCHAR(20) NULL DEFAULT ''");
