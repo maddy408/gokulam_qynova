@@ -9,6 +9,19 @@ function logProgress($message) {
     }
 }
 
+function ensureColumnExists($pdo, $tableName, $columnName, $columnDef) {
+    try {
+        $pdo->query("SELECT {$columnName} FROM {$tableName} LIMIT 1");
+    } catch (PDOException $e) {
+        logProgress("Adding {$columnName} column to {$tableName} table...");
+        try {
+            $pdo->exec("ALTER TABLE {$tableName} ADD COLUMN {$columnName} {$columnDef}");
+        } catch (PDOException $ex) {
+            logProgress("Failed to add {$columnName} to {$tableName}: " . $ex->getMessage());
+        }
+    }
+}
+
 function ensureIndex($pdo, $tableName, $indexName, $columnName) {
     try {
         $stmt = $pdo->prepare("
@@ -34,169 +47,87 @@ function initDatabase() {
     try {
         logProgress("Initializing MySQL Database schema...");
 
-        // Read schema.sql from current directory
-        $schemaPath = dirname(__DIR__) . '/schema.sql';
+        // Read schema.sql from current directory or backend
+        $schemaPath = __DIR__ . '/../schema.sql';
         if (!file_exists($schemaPath)) {
             $schemaPath = dirname(dirname(dirname(__DIR__))) . '/backend/src/schema.sql';
         }
 
         if (file_exists($schemaPath)) {
             $rawSql = file_get_contents($schemaPath);
-            // Strip comments and execute SQL
             $sqlContent = preg_replace('/--.*$/m', '', $rawSql);
             $statements = array_filter(array_map('trim', explode(';', $sqlContent)));
             foreach ($statements as $stmt) {
                 if (!empty($stmt)) {
-                    $pdo->exec($stmt);
+                    try {
+                        $pdo->exec($stmt);
+                    } catch (PDOException $e) {
+                        // Ignore table/constraint existing errors
+                    }
                 }
             }
         }
 
-        // Dynamically alter users table to add last_token if it doesn't exist
-        try {
-            $pdo->query("SELECT last_token FROM users LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding last_token column to users table...");
-            $pdo->exec("ALTER TABLE users ADD COLUMN last_token VARCHAR(500) NULL");
-        }
+        // Dynamically ensure missing columns on users table
+        ensureColumnExists($pdo, 'users', 'last_token', 'VARCHAR(500) NULL');
 
-        // Dynamically alter loans table to add disbursed_amount and disbursed_date if they don't exist
-        try {
-            $pdo->query("SELECT disbursed_amount FROM loans LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding disbursed_amount and disbursed_date columns to loans table...");
-            $pdo->exec("ALTER TABLE loans ADD COLUMN disbursed_amount DECIMAL(15, 2) NULL, ADD COLUMN disbursed_date DATE NULL");
-        }
+        // Dynamically ensure missing columns on customers table
+        ensureColumnExists($pdo, 'customers', 'customer_type', "ENUM('default', 'special') DEFAULT 'default'");
+        ensureColumnExists($pdo, 'customers', 'referer_name', 'VARCHAR(255) NULL');
+        ensureColumnExists($pdo, 'customers', 'referer_mobile', 'VARCHAR(20) NULL');
+        ensureColumnExists($pdo, 'customers', 'nominee_id', 'INT NULL');
+        ensureColumnExists($pdo, 'customers', 'nominee_name', 'VARCHAR(255) NULL');
+        ensureColumnExists($pdo, 'customers', 'aadhaar_number', 'VARCHAR(20) NULL');
+        ensureColumnExists($pdo, 'customers', 'is_deleted', 'TINYINT(1) DEFAULT 0');
 
-        // Dynamically alter loans table to add document_charges if it doesn't exist
+        // Foreign key for nominee_id if not present
         try {
-            $pdo->query("SELECT document_charges FROM loans LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding document_charges column to loans table...");
-            $pdo->exec("ALTER TABLE loans ADD COLUMN document_charges DECIMAL(15, 2) DEFAULT 0.00");
-        }
+            $pdo->exec("ALTER TABLE customers ADD FOREIGN KEY (nominee_id) REFERENCES customers(id) ON DELETE SET NULL");
+        } catch (PDOException $e) {}
 
-        // Dynamically alter loans table to add agreement_emi if it doesn't exist
-        try {
-            $pdo->query("SELECT agreement_emi FROM loans LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding agreement_emi column to loans table...");
-            $pdo->exec("ALTER TABLE loans ADD COLUMN agreement_emi DECIMAL(15, 2) DEFAULT NULL AFTER emi_amount");
-            $pdo->exec("UPDATE loans SET agreement_emi = emi_amount WHERE agreement_emi IS NULL");
-        }
-
-        // Dynamically alter customers table to add customer_type if it doesn't exist
-        try {
-            $pdo->query("SELECT customer_type FROM customers LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding customer_type column to customers table...");
-            $pdo->exec("ALTER TABLE customers ADD COLUMN customer_type ENUM('default', 'special') DEFAULT 'default'");
-        }
-
-        // Dynamically alter collections table to add document_charges if it doesn't exist
-        try {
-            $pdo->query("SELECT document_charges FROM collections LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding document_charges column to collections table...");
-            $pdo->exec("ALTER TABLE collections ADD COLUMN document_charges DECIMAL(15, 2) DEFAULT 0.00");
-        }
-
-        // Dynamically alter customers table to add referer_name if it doesn't exist
-        try {
-            $pdo->query("SELECT referer_name FROM customers LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding referer_name column to customers table...");
-            $pdo->exec("ALTER TABLE customers ADD COLUMN referer_name VARCHAR(255) NULL");
-        }
-
-        // Dynamically alter customers table to make mobile column optional
+        // Make mobile optional on customers
         try {
             $pdo->exec("ALTER TABLE customers MODIFY COLUMN mobile VARCHAR(20) NULL DEFAULT ''");
-        } catch (PDOException $e) {
-            // Ignore if already optional or unsupported dialect
-        }
+        } catch (PDOException $e) {}
 
-        // Dynamically alter customers table to add referer_mobile if it doesn't exist
-        try {
-            $pdo->query("SELECT referer_mobile FROM customers LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding referer_mobile column to customers table...");
-            $pdo->exec("ALTER TABLE customers ADD COLUMN referer_mobile VARCHAR(20) NULL");
-        }
+        // Dynamically ensure missing columns on loans table
+        ensureColumnExists($pdo, 'loans', 'disbursed_amount', 'DECIMAL(15, 2) NULL');
+        ensureColumnExists($pdo, 'loans', 'disbursed_date', 'DATE NULL');
+        ensureColumnExists($pdo, 'loans', 'document_charges', 'DECIMAL(15, 2) DEFAULT 0.00');
+        ensureColumnExists($pdo, 'loans', 'agreement_emi', 'DECIMAL(15, 2) DEFAULT NULL AFTER emi_amount');
+        ensureColumnExists($pdo, 'loans', 'excess_balance', 'DECIMAL(15, 2) DEFAULT 0.00');
+        ensureColumnExists($pdo, 'loans', 'disbursement_status', "VARCHAR(50) DEFAULT 'pending'");
+        ensureColumnExists($pdo, 'loans', 'is_deleted', 'TINYINT(1) DEFAULT 0');
 
-        // Dynamically alter customers table to add nominee_id if it doesn't exist
-        try {
-            $pdo->query("SELECT nominee_id FROM customers LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding nominee_id column to customers table...");
-            $pdo->exec("ALTER TABLE customers ADD COLUMN nominee_id INT NULL");
-            $pdo->exec("ALTER TABLE customers ADD FOREIGN KEY (nominee_id) REFERENCES customers(id) ON DELETE SET NULL");
-        }
+        // Dynamically ensure missing columns on collections table
+        ensureColumnExists($pdo, 'collections', 'document_charges', 'DECIMAL(15, 2) DEFAULT 0.00');
+        ensureColumnExists($pdo, 'collections', 'amount_excess', 'DECIMAL(15, 2) DEFAULT 0.00');
+        ensureColumnExists($pdo, 'collections', 'collection_group', 'VARCHAR(50) NULL');
+        ensureColumnExists($pdo, 'collections', 'is_deleted', 'TINYINT(1) DEFAULT 0');
 
-        // Dynamically alter customers table to add nominee_name if it doesn't exist
-        try {
-            $pdo->query("SELECT nominee_name FROM customers LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding nominee_name column to customers table...");
-            $pdo->exec("ALTER TABLE customers ADD COLUMN nominee_name VARCHAR(255) NULL");
-        }
-
-        // Dynamically alter customers table to add aadhaar_number if it doesn't exist
-        try {
-            $pdo->query("SELECT aadhaar_number FROM customers LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding aadhaar_number column to customers table...");
-            $pdo->exec("ALTER TABLE customers ADD COLUMN aadhaar_number VARCHAR(20) NULL");
-        }
-
-        // Dynamically alter loans table to add excess_balance if it doesn't exist
-        try {
-            $pdo->query("SELECT excess_balance FROM loans LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding excess_balance column to loans table...");
-            $pdo->exec("ALTER TABLE loans ADD COLUMN excess_balance DECIMAL(15, 2) DEFAULT 0.00");
-        }
-
-        // Dynamically alter collections table to add amount_excess if it doesn't exist
-        try {
-            $pdo->query("SELECT amount_excess FROM collections LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding amount_excess column to collections table...");
-            $pdo->exec("ALTER TABLE collections ADD COLUMN amount_excess DECIMAL(15, 2) DEFAULT 0.00");
-        }
-
-        // Dynamically alter collections table to add collection_group if it doesn't exist
-        try {
-            $pdo->query("SELECT collection_group FROM collections LIMIT 1");
-        } catch (PDOException $e) {
-            logProgress("Adding collection_group column to collections table...");
-            $pdo->exec("ALTER TABLE collections ADD COLUMN collection_group VARCHAR(50) NULL");
-        }
+        // Dynamically ensure missing columns on emi_schedules table
+        ensureColumnExists($pdo, 'emi_schedules', 'is_deleted', 'TINYINT(1) DEFAULT 0');
 
         // Dynamically create loan_disbursements table if it doesn't exist
-        $pdo->exec("
-            CREATE TABLE IF NOT EXISTS loan_disbursements (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                loan_id INT NOT NULL,
-                disbursed_date DATE NOT NULL,
-                disbursed_amount DECIMAL(15, 2) NOT NULL,
-                document_charges DECIMAL(15, 2) DEFAULT 0.00,
-                new_emi_amount DECIMAL(15, 2) NULL,
-                remaining_balance DECIMAL(15, 2) DEFAULT 0.00,
-                remarks TEXT NULL,
-                created_by INT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE,
-                FOREIGN KEY (created_by) REFERENCES users(id)
-            )
-        ");
-
-        // Dynamically alter loans table to add disbursement_status column if it doesn't exist
         try {
-            $pdo->query("SELECT disbursement_status FROM loans LIMIT 1");
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS loan_disbursements (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    loan_id INT NOT NULL,
+                    disbursed_date DATE NOT NULL,
+                    disbursed_amount DECIMAL(15, 2) NOT NULL,
+                    document_charges DECIMAL(15, 2) DEFAULT 0.00,
+                    new_emi_amount DECIMAL(15, 2) NULL,
+                    remaining_balance DECIMAL(15, 2) DEFAULT 0.00,
+                    remarks TEXT NULL,
+                    created_by INT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE,
+                    FOREIGN KEY (created_by) REFERENCES users(id)
+                )
+            ");
         } catch (PDOException $e) {
-            logProgress("Adding disbursement_status column to loans table...");
-            $pdo->exec("ALTER TABLE loans ADD COLUMN disbursement_status VARCHAR(50) DEFAULT 'pending'");
+            logProgress("Error creating loan_disbursements table: " . $e->getMessage());
         }
 
         // Migration: Populate initial loan_disbursements entries for existing disbursed loans
@@ -234,90 +165,52 @@ function initDatabase() {
             logProgress("Migration error for loan_disbursements: " . $e->getMessage());
         }
 
-        // Dynamically alter tables to add is_deleted if they don't exist
-        $tablesToAlter = ['customers', 'loans', 'collections', 'emi_schedules'];
-        foreach ($tablesToAlter as $table) {
-            try {
-                $pdo->query("SELECT is_deleted FROM {$table} LIMIT 1");
-            } catch (PDOException $e) {
-                logProgress("Adding is_deleted column to {$table} table...");
-                $pdo->exec("ALTER TABLE {$table} ADD COLUMN is_deleted TINYINT(1) DEFAULT 0");
-            }
-        }
+        // Seed default users if empty
+        try {
+            $stmt = $pdo->query("SELECT COUNT(*) FROM users");
+            $userCount = $stmt->fetchColumn();
+            if ($userCount == 0) {
+                logProgress("Creating default users...");
+                $isDevDb = (isset($_ENV['DB_NAME']) && strpos($_ENV['DB_NAME'], 'dev') !== false);
+                
+                $adminUser = $isDevDb ? 'admin' : 'gokulfin';
+                $adminPass = $isDevDb ? 'admin@2026' : 'gokul@2026';
+                $adminName = $isDevDb ? 'Dev Admin' : 'Gokul Admin';
+                
+                $memberPrefix = $isDevDb ? 'member' : 'gokulmember';
+                $memberPass = $isDevDb ? 'member@2026' : 'gokulmember@2026';
+                $memberNamePrefix = $isDevDb ? 'Dev Member' : 'Gokul Member';
+                
+                $adminHash = password_hash($adminPass, PASSWORD_BCRYPT);
+                $memberHash = password_hash($memberPass, PASSWORD_BCRYPT);
 
-        // Seeding database
-        logProgress("Seeding database...");
+                $insUserStmt = $pdo->prepare("INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)");
+                $insUserStmt->execute([$adminUser, $adminHash, $adminName, 'admin']);
+                $insUserStmt->execute(["{$memberPrefix}1", $memberHash, "{$memberNamePrefix} 1", 'member']);
 
-        // Seed Users
-        $stmt = $pdo->query("SELECT COUNT(*) FROM users");
-        $userCount = $stmt->fetchColumn();
-        $adminUserId = null;
-        $employeeUserId = null;
-
-        if ($userCount == 0) {
-            logProgress("Creating default users...");
-            $isDevDb = (isset($_ENV['DB_NAME']) && strpos($_ENV['DB_NAME'], 'dev') !== false);
-            
-            $adminUser = $isDevDb ? 'admin' : 'gokulfin';
-            $adminPass = $isDevDb ? 'admin@2026' : 'gokul@2026';
-            $adminName = $isDevDb ? 'Dev Admin' : 'Gokul Admin';
-            
-            $memberPrefix = $isDevDb ? 'member' : 'gokulmember';
-            $memberPass = $isDevDb ? 'member@2026' : 'gokulmember@2026';
-            $memberNamePrefix = $isDevDb ? 'Dev Member' : 'Gokul Member';
-            
-            $adminHash = password_hash($adminPass, PASSWORD_BCRYPT);
-            $memberHash = password_hash($memberPass, PASSWORD_BCRYPT);
-
-            $stmt = $pdo->prepare("INSERT INTO users (username, password, name, role) VALUES (?, ?, ?, ?)");
-            
-            $stmt->execute([$adminUser, $adminHash, $adminName, 'admin']);
-            $adminUserId = $pdo->lastInsertId();
-
-            $stmt->execute(["{$memberPrefix}1", $memberHash, "{$memberNamePrefix} 1", 'member']);
-            $employeeUserId = $pdo->lastInsertId();
-
-            // Seed more member accounts for dev only (member2 to member4)
-            if ($isDevDb) {
-                for ($i = 2; $i <= 4; $i++) {
-                    $stmt->execute(["{$memberPrefix}{$i}", $memberHash, "{$memberNamePrefix} {$i}", 'member']);
+                if ($isDevDb) {
+                    for ($i = 2; $i <= 4; $i++) {
+                        $insUserStmt->execute(["{$memberPrefix}{$i}", $memberHash, "{$memberNamePrefix} {$i}", 'member']);
+                    }
                 }
             }
-            logProgress("Users created successfully.");
-        } else {
-            $isDevDb = (isset($_ENV['DB_NAME']) && strpos($_ENV['DB_NAME'], 'dev') !== false);
-            $adminUser = $isDevDb ? 'admin' : 'gokulfin';
-            $member1User = $isDevDb ? 'member1' : 'gokulmember1';
+        } catch (PDOException $e) {}
 
-            $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ?");
-            $stmt->execute([$adminUser]);
-            $adminUserId = $stmt->fetchColumn();
-            $stmt->execute([$member1User]);
-            $employeeUserId = $stmt->fetchColumn();
-            
-            if (!$adminUserId) {
+        // Seed Loan Settings if empty
+        try {
+            $stmt = $pdo->query("SELECT COUNT(*) FROM loan_settings");
+            if ($stmt->fetchColumn() == 0) {
                 $adminUserId = $pdo->query("SELECT id FROM users LIMIT 1")->fetchColumn();
+                $stmt = $pdo->prepare("
+                    INSERT INTO loan_settings 
+                    (weekly_collection_day, monthly_collection_type, monthly_collection_day_week_number, monthly_collection_day_of_week, monthly_collection_date_number, updated_by) 
+                    VALUES (?, ?, ?, ?, ?, ?)
+                ");
+                $stmt->execute([1, 'day_of_week', 4, 1, 4, $adminUserId]);
             }
-            if (!$employeeUserId) {
-                $employeeUserId = $pdo->query("SELECT id FROM users LIMIT 1")->fetchColumn();
-            }
-        }
+        } catch (PDOException $e) {}
 
-        // Seed Loan Settings
-        $stmt = $pdo->query("SELECT COUNT(*) FROM loan_settings");
-        if ($stmt->fetchColumn() == 0) {
-            logProgress("Creating default loan settings...");
-            $stmt = $pdo->prepare("
-                INSERT INTO loan_settings 
-                (weekly_collection_day, monthly_collection_type, monthly_collection_day_week_number, monthly_collection_day_of_week, monthly_collection_date_number, updated_by) 
-                VALUES (?, ?, ?, ?, ?, ?)
-            ");
-            $stmt->execute([1, 'day_of_week', 4, 1, 4, $adminUserId]);
-            logProgress("Loan settings created successfully.");
-        }
-
-        // Verify and generate Performance Indexes
-        logProgress("Verifying performance indexes...");
+        // Performance Indexes
         ensureIndex($pdo, 'customers', 'idx_cust_deleted', 'is_deleted');
         ensureIndex($pdo, 'customers', 'idx_cust_type', 'customer_type');
         ensureIndex($pdo, 'customers', 'idx_cust_name', 'name');
@@ -332,73 +225,8 @@ function initDatabase() {
 
         ensureIndex($pdo, 'collections', 'idx_coll_deleted', 'is_deleted');
 
-        // Perform Introducer to Nominee Migration
-        try {
-            $stmt = $pdo->query("SELECT id, customer_code, name, mobile, referer_name, referer_mobile, nominee_id 
-                                 FROM customers 
-                                 WHERE is_deleted = 0 AND (referer_name IS NOT NULL AND referer_name != '')");
-            $customersWithReferer = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-            if (count($customersWithReferer) > 0) {
-                logProgress("Found " . count($customersWithReferer) . " customers with introducer info. Running migration...");
-                
-                $checkMobileStmt = $pdo->prepare("SELECT id FROM customers WHERE mobile = ? AND is_deleted = 0 LIMIT 1");
-                $checkNameStmt = $pdo->prepare("SELECT id FROM customers WHERE name = ? AND is_deleted = 0 LIMIT 1");
-                $lastCustStmt = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
-                $insertCustStmt = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, address, check_numbers, customer_type, created_by) 
-                                                  VALUES (?, ?, ?, ?, ?, ?, ?)");
-                $updateCustStmt = $pdo->prepare("UPDATE customers SET nominee_id = ?, referer_name = NULL, referer_mobile = NULL WHERE id = ?");
-
-                foreach ($customersWithReferer as $cust) {
-                    $refName = trim($cust['referer_name'] ?? '');
-                    $refMobile = trim($cust['referer_mobile'] ?? '');
-
-                    if (empty($refName)) {
-                        continue;
-                    }
-
-                    $nomineeId = null;
-
-                    if (!empty($refMobile)) {
-                        $checkMobileStmt->execute([$refMobile]);
-                        $nomineeId = $checkMobileStmt->fetchColumn();
-                    }
-
-                    if (!$nomineeId) {
-                        $checkNameStmt->execute([$refName]);
-                        $nomineeId = $checkNameStmt->fetchColumn();
-                    }
-
-                    if (!$nomineeId) {
-                        $lastCustStmt->execute();
-                        $lastId = $lastCustStmt->fetchColumn();
-                        $nextId = $lastId ? $lastId + 1 : 1;
-                        $customer_code = "GFCUST" . str_pad($nextId, 4, "0", STR_PAD_LEFT);
-                        $placeholderMobile = !empty($refMobile) ? $refMobile : "0000000000";
-
-                        $insertCustStmt->execute([
-                            $customer_code, 
-                            $refName, 
-                            $placeholderMobile, 
-                            'Created automatically from Introducer details', 
-                            null, 
-                            'default', 
-                            null
-                        ]);
-                        $nomineeId = $pdo->lastInsertId();
-                    }
-
-                    $updateCustStmt->execute([$nomineeId, $cust['id']]);
-                }
-                logProgress("Introducer to Nominee migration completed successfully!");
-            }
-        } catch (PDOException $migErr) {
-            logProgress("Introducer migration failed: " . $migErr->getMessage());
-        }
-
         logProgress("Database tables verified/created successfully.");
     } catch (Exception $e) {
         logProgress("Critical database initialization error: " . $e->getMessage());
     }
 }
-
