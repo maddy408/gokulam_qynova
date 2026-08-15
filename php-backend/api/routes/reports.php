@@ -417,15 +417,15 @@ function handleGetPendingSummaryReport() {
                 cust.aadhaar_number,
                 COALESCE(cust.nominee_name, nom.name) as nominee_name,
                 COALESCE(SUM(es.amount_paid), 0) as total_paid,
-                COALESCE(SUM(CASE WHEN es.status != 'paid' THEN (es.amount_due - es.amount_paid) ELSE 0 END), 0) as pending_amount,
-                COUNT(CASE WHEN es.status != 'paid' THEN 1 END) as pending_emi_count
+                COALESCE(SUM(CASE WHEN es.status != 'paid' AND es.due_date <= CURDATE() THEN (es.amount_due - es.amount_paid) ELSE 0 END), 0) as pending_amount,
+                COUNT(CASE WHEN es.status != 'paid' AND es.due_date <= CURDATE() THEN 1 END) as pending_emi_count
             FROM loans l
             JOIN customers cust ON l.customer_id = cust.id
             LEFT JOIN customers nom ON cust.nominee_id = nom.id
             LEFT JOIN emi_schedules es ON l.id = es.loan_id AND es.is_deleted = 0
             {$where}
             GROUP BY l.id, cust.id
-            HAVING pending_amount > 0 OR pending_emi_count > 0 OR l.disbursed_amount IS NULL OR l.disbursed_amount = 0
+            HAVING pending_amount > 0 OR pending_emi_count > 0
             ORDER BY cust.name ASC, l.id DESC
         ";
 
