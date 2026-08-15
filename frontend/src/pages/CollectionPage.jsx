@@ -21,6 +21,7 @@ export default function CollectionPage({ customerType = 'default' }) {
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
   const [amountReceived, setAmountReceived] = useState('');
   const [emiPaidAmount, setEmiPaidAmount] = useState('');
+  const [documentCharges, setDocumentCharges] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [amountCash, setAmountCash] = useState('0');
   const [amountUpi, setAmountUpi] = useState('0');
