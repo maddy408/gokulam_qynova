@@ -106,7 +106,7 @@ export default function CustomerPage() {
     setSuccess('');
     setLoading(true);
 
-    if (!name.trim() || !mobile.trim()) {
+    if (!name.trim()) {
       setError(t.customerRequiredFields);
       setLoading(false);
       return;
@@ -248,7 +248,7 @@ export default function CustomerPage() {
             </div>
 
             <div className="form-group">
-              <label className="form-label" htmlFor="cust-mobile">{t.mobileNumber} <span style={{ color: 'var(--danger)' }}>*</span></label>
+              <label className="form-label" htmlFor="cust-mobile">{t.mobileNumber}</label>
               <input
                 type="tel"
                 id="cust-mobile"
@@ -256,7 +256,6 @@ export default function CustomerPage() {
                 placeholder={t.placeholderMobile}
                 value={mobile}
                 onChange={(e) => setMobile(e.target.value)}
-                required
               />
             </div>
 

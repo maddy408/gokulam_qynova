@@ -107,6 +107,11 @@ function initDatabase() {
         } catch (PDOException $e) {
             logProgress("Adding referer_name column to customers table...");
             $pdo->exec("ALTER TABLE customers ADD COLUMN referer_name VARCHAR(255) NULL");
+        // Dynamically alter customers table to make mobile column optional
+        try {
+            $pdo->exec("ALTER TABLE customers MODIFY COLUMN mobile VARCHAR(20) NULL DEFAULT ''");
+        } catch (PDOException $e) {
+            // Ignore if already optional or unsupported dialect
         }
 
         // Dynamically alter customers table to add referer_mobile if it doesn't exist
@@ -164,6 +169,67 @@ function initDatabase() {
         } catch (PDOException $e) {
             logProgress("Adding collection_group column to collections table...");
             $pdo->exec("ALTER TABLE collections ADD COLUMN collection_group VARCHAR(50) NULL");
+        }
+
+        // Dynamically create loan_disbursements table if it doesn't exist
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS loan_disbursements (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                loan_id INT NOT NULL,
+                disbursed_date DATE NOT NULL,
+                disbursed_amount DECIMAL(15, 2) NOT NULL,
+                document_charges DECIMAL(15, 2) DEFAULT 0.00,
+                new_emi_amount DECIMAL(15, 2) NULL,
+                remaining_balance DECIMAL(15, 2) DEFAULT 0.00,
+                remarks TEXT NULL,
+                created_by INT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE,
+                FOREIGN KEY (created_by) REFERENCES users(id)
+            )
+        ");
+
+        // Dynamically alter loans table to add disbursement_status column if it doesn't exist
+        try {
+            $pdo->query("SELECT disbursement_status FROM loans LIMIT 1");
+        } catch (PDOException $e) {
+            logProgress("Adding disbursement_status column to loans table...");
+            $pdo->exec("ALTER TABLE loans ADD COLUMN disbursement_status VARCHAR(50) DEFAULT 'pending'");
+        }
+
+        // Migration: Populate initial loan_disbursements entries for existing disbursed loans
+        try {
+            $existingLoansStmt = $pdo->query("
+                SELECT id, disbursed_amount, disbursed_date, document_charges, emi_amount, created_by 
+                FROM loans 
+                WHERE is_deleted = 0 
+                  AND disbursed_amount IS NOT NULL 
+                  AND disbursed_amount > 0 
+                  AND id NOT IN (SELECT DISTINCT loan_id FROM loan_disbursements)
+            ");
+            $loansToMigrate = $existingLoansStmt->fetchAll();
+            if (!empty($loansToMigrate)) {
+                logProgress("Migrating " . count($loansToMigrate) . " existing loan disbursements into loan_disbursements log table...");
+                $insLogStmt = $pdo->prepare("
+                    INSERT INTO loan_disbursements (loan_id, disbursed_date, disbursed_amount, document_charges, new_emi_amount, remaining_balance, remarks, created_by)
+                    VALUES (?, ?, ?, ?, ?, 0.00, 'Initial Disbursement', ?)
+                ");
+                $updStatusStmt = $pdo->prepare("UPDATE loans SET disbursement_status = 'fully_disbursed' WHERE id = ?");
+                foreach ($loansToMigrate as $lToMigrate) {
+                    $disbDate = !empty($lToMigrate['disbursed_date']) ? substr($lToMigrate['disbursed_date'], 0, 10) : date('Y-m-d');
+                    $insLogStmt->execute([
+                        $lToMigrate['id'],
+                        $disbDate,
+                        $lToMigrate['disbursed_amount'],
+                        $lToMigrate['document_charges'] ?? 0.00,
+                        $lToMigrate['emi_amount'] ?? 0.00,
+                        $lToMigrate['created_by']
+                    ]);
+                    $updStatusStmt->execute([$lToMigrate['id']]);
+                }
+            }
+        } catch (PDOException $e) {
+            logProgress("Migration error for loan_disbursements: " . $e->getMessage());
         }
 
         // Dynamically alter tables to add is_deleted if they don't exist

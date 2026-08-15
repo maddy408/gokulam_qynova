@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS customers (
     id INT AUTO_INCREMENT PRIMARY KEY,
     customer_code VARCHAR(50) UNIQUE NOT NULL,
     name VARCHAR(255) NOT NULL,
-    mobile VARCHAR(20) NOT NULL,
+    mobile VARCHAR(20) NULL DEFAULT '',
     address TEXT,
     check_numbers TEXT,
     customer_type ENUM('default', 'special') DEFAULT 'default',
@@ -125,12 +125,19 @@ CREATE TABLE IF NOT EXISTS disbursement_settings (
     UNIQUE KEY uq_type_count (loan_type, min_count)
 );
 
--- 8. Audit Logs Table
-CREATE TABLE IF NOT EXISTS audit_logs (
+-- 9. Loan Disbursements Table (Multiple / Partial Disbursement Log)
+CREATE TABLE IF NOT EXISTS loan_disbursements (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    action_type VARCHAR(100) NOT NULL,
-    action_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    user_id INT NULL,
-    details TEXT,
-    FOREIGN KEY (user_id) REFERENCES users(id)
+    loan_id INT NOT NULL,
+    disbursed_date DATE NOT NULL,
+    disbursed_amount DECIMAL(15, 2) NOT NULL,
+    document_charges DECIMAL(15, 2) DEFAULT 0.00,
+    new_emi_amount DECIMAL(15, 2) NULL,
+    remaining_balance DECIMAL(15, 2) DEFAULT 0.00,
+    remarks TEXT NULL,
+    created_by INT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE,
+    FOREIGN KEY (created_by) REFERENCES users(id)
 );
+

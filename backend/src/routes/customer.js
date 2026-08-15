@@ -8,8 +8,8 @@ const { logActivity } = require('../utils/audit');
 router.post('/', auth, async (req, res) => {
   const { name, mobile, address, check_numbers, customer_type = 'default', nominee_id, nominee_name, aadhaar_number } = req.body;
 
-  if (!name || !mobile) {
-    return res.status(400).json({ error: 'Name and mobile number are mandatory' });
+  if (!name) {
+    return res.status(400).json({ error: 'Name is mandatory' });
   }
 
   try {
@@ -21,7 +21,7 @@ router.post('/', auth, async (req, res) => {
     const [result] = await db.query(
       `INSERT INTO customers (customer_code, name, mobile, address, check_numbers, customer_type, nominee_id, nominee_name, aadhaar_number, created_by) 
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [customer_code, name, mobile, address || null, check_numbers || null, customer_type, nominee_id || null, nominee_name || null, aadhaar_number || null, req.userId]
+      [customer_code, name, mobile || '', address || null, check_numbers || null, customer_type, nominee_id || null, nominee_name || null, aadhaar_number || null, req.userId]
     );
 
     // Write to audit log
@@ -105,8 +105,8 @@ router.put('/:id', auth, async (req, res) => {
   const { id } = req.params;
   const { name, mobile, address, check_numbers, customer_type, nominee_id, nominee_name, aadhaar_number } = req.body;
 
-  if (!name || !mobile) {
-    return res.status(400).json({ error: 'Name and mobile number are mandatory' });
+  if (!name) {
+    return res.status(400).json({ error: 'Name is mandatory' });
   }
 
   try {
@@ -119,7 +119,7 @@ router.put('/:id', auth, async (req, res) => {
       `UPDATE customers 
        SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, nominee_id = ?, nominee_name = ?, aadhaar_number = ?, updated_by = ?
        WHERE id = ?`,
-      [name, mobile, address || null, check_numbers || null, customer_type || 'default', nominee_id || null, nominee_name || null, aadhaar_number || null, req.userId, id]
+      [name, mobile || '', address || null, check_numbers || null, customer_type || 'default', nominee_id || null, nominee_name || null, aadhaar_number || null, req.userId, id]
     );
 
     // Audit Log

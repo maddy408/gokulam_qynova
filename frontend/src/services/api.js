@@ -304,6 +304,13 @@ export const api = {
     return handleResponse(res);
   },
 
+  getLoanDisbursements: async (loanId) => {
+    const res = await fetch(`${API_URL}/loans/${loanId}/disbursements`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   updateCollection: async (id, payload) => {
     const res = await fetch(`${API_URL}/collections/${id}`, {
       method: 'PUT',

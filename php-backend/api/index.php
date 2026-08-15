@@ -64,6 +64,7 @@ $routes = [
     ['POST', '#^/api/loans$#', 'routes/loans.php', 'handleCreateLoan'],
     ['PUT', '#^/api/loans/(\d+)$#', 'routes/loans.php', 'handleUpdateLoan'],
     ['POST', '#^/api/loans/(\d+)/disburse$#', 'routes/loans.php', 'handleDisburseLoan'],
+    ['GET', '#^/api/loans/(\d+)/disbursements$#', 'routes/loans.php', 'handleGetLoanDisbursements'],
     ['DELETE', '#^/api/loans/(\d+)$#', 'routes/loans.php', 'handleDeleteLoan'],
     
     // Collections

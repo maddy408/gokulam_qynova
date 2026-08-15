@@ -78,9 +78,9 @@ function handleCreateCustomer() {
     $nominee_name = isset($body['nominee_name']) ? trim($body['nominee_name']) : null;
     $aadhaar_number = isset($body['aadhaar_number']) ? trim($body['aadhaar_number']) : null;
 
-    if (empty($name) || empty($mobile)) {
+    if (empty($name)) {
         http_response_code(400);
-        echo json_encode(["error" => "Name and mobile number are mandatory"]);
+        echo json_encode(["error" => "Name is mandatory"]);
         return;
     }
 
@@ -146,9 +146,9 @@ function handleUpdateCustomer($id) {
     $nominee_name = isset($body['nominee_name']) ? trim($body['nominee_name']) : null;
     $aadhaar_number = isset($body['aadhaar_number']) ? trim($body['aadhaar_number']) : null;
 
-    if (empty($name) || empty($mobile)) {
+    if (empty($name)) {
         http_response_code(400);
-        echo json_encode(["error" => "Name and mobile number are mandatory"]);
+        echo json_encode(["error" => "Name is mandatory"]);
         return;
     }
 

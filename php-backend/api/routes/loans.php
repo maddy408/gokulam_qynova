@@ -325,6 +325,24 @@ function handleGetLoanById($id) {
         }
         $loan['collections'] = $collections;
 
+        // Fetch disbursements history
+        $stmt = $pdo->prepare("
+            SELECT ld.*, u.name as created_by_name 
+            FROM loan_disbursements ld
+            LEFT JOIN users u ON ld.created_by = u.id
+            WHERE ld.loan_id = ?
+            ORDER BY ld.disbursed_date ASC, ld.id ASC
+        ");
+        $stmt->execute([$id]);
+        $disbursements = $stmt->fetchAll();
+        foreach ($disbursements as &$d) {
+            $d['disbursed_amount'] = (float)$d['disbursed_amount'];
+            $d['document_charges'] = (float)$d['document_charges'];
+            $d['new_emi_amount'] = $d['new_emi_amount'] !== null ? (float)$d['new_emi_amount'] : null;
+            $d['remaining_balance'] = (float)$d['remaining_balance'];
+        }
+        $loan['disbursements'] = $disbursements;
+
         echo json_encode($loan);
     } catch (PDOException $e) {
         http_response_code(500);
@@ -598,6 +616,32 @@ function handleUpdateLoan($id) {
     }
 }
 
+function handleGetLoanDisbursements($id) {
+    getAuthPayload();
+    $pdo = getDbConnection();
+    try {
+        $stmt = $pdo->prepare("
+            SELECT ld.*, u.name as created_by_name 
+            FROM loan_disbursements ld
+            LEFT JOIN users u ON ld.created_by = u.id
+            WHERE ld.loan_id = ?
+            ORDER BY ld.disbursed_date ASC, ld.id ASC
+        ");
+        $stmt->execute([$id]);
+        $rows = $stmt->fetchAll();
+        foreach ($rows as &$r) {
+            $r['disbursed_amount'] = (float)$r['disbursed_amount'];
+            $r['document_charges'] = (float)$r['document_charges'];
+            $r['new_emi_amount'] = $r['new_emi_amount'] !== null ? (float)$r['new_emi_amount'] : null;
+            $r['remaining_balance'] = (float)$r['remaining_balance'];
+        }
+        echo json_encode($rows);
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+    }
+}
+
 function handleDisburseLoan($id) {
     $payload = getAuthPayload();
     $body = getJsonBody();
@@ -606,10 +650,12 @@ function handleDisburseLoan($id) {
     $disbursed_date = isset($body['disbursed_date']) ? trim($body['disbursed_date']) : '';
     $new_emi_amount = isset($body['new_emi_amount']) ? (float)$body['new_emi_amount'] : null;
     $document_charges = isset($body['document_charges']) ? (float)$body['document_charges'] : 0.00;
+    $remarks = isset($body['remarks']) ? trim($body['remarks']) : null;
+    $custom_remaining = isset($body['remaining_balance']) && $body['remaining_balance'] !== '' ? (float)$body['remaining_balance'] : null;
 
-    if ($disbursed_amount === null || empty($disbursed_date) || $new_emi_amount === null) {
+    if ($disbursed_amount === null || $disbursed_amount <= 0 || empty($disbursed_date) || $new_emi_amount === null) {
         http_response_code(400);
-        echo json_encode(["error" => "All fields (disbursed_amount, disbursed_date, new_emi_amount) are required"]);
+        echo json_encode(["error" => "Disbursed amount, disbursed date, and new EMI amount are required"]);
         return;
     }
 
@@ -636,13 +682,32 @@ function handleDisburseLoan($id) {
             return;
         }
 
+        // Sum existing disbursements
+        $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(disbursed_amount), 0) FROM loan_disbursements WHERE loan_id = ?");
+        $sumStmt->execute([$id]);
+        $previousDisbursed = (float)$sumStmt->fetchColumn();
+
+        $eligibleAmount = (float)$loan['loan_amount'];
+        $newTotalDisbursed = $previousDisbursed + $disbursed_amount;
+        $calculatedRemaining = max(0.00, $eligibleAmount - $newTotalDisbursed);
+        $remainingBalance = ($custom_remaining !== null) ? max(0.00, $custom_remaining) : $calculatedRemaining;
+        $totalDocCharges = (float)($loan['document_charges'] ?? 0.00) + $document_charges;
+        $disbursementStatus = ($remainingBalance <= 0) ? 'fully_disbursed' : 'partially_disbursed';
+
+        // Insert into loan_disbursements
+        $insStmt = $pdo->prepare("
+            INSERT INTO loan_disbursements (loan_id, disbursed_date, disbursed_amount, document_charges, new_emi_amount, remaining_balance, remarks, created_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ");
+        $insStmt->execute([$id, $disbursed_date, $disbursed_amount, $document_charges, $new_emi_amount, $remainingBalance, $remarks, $payload['userId']]);
+
         // Update Loan
-        $stmt = $pdo->prepare("
+        $updLoanStmt = $pdo->prepare("
             UPDATE loans 
-            SET disbursed_amount = ?, disbursed_date = ?, emi_amount = ?, document_charges = ?, status = 'active', updated_by = ? 
+            SET disbursed_amount = ?, disbursed_date = ?, emi_amount = ?, document_charges = ?, status = 'active', disbursement_status = ?, updated_by = ? 
             WHERE id = ?
         ");
-        $stmt->execute([$disbursed_amount, $disbursed_date, $new_emi_amount, $document_charges, $payload['userId'], $id]);
+        $updLoanStmt->execute([$newTotalDisbursed, $disbursed_date, $new_emi_amount, $totalDocCharges, $disbursementStatus, $payload['userId'], $id]);
 
         // Update remaining unpaid schedules starting from disburse date
         $stmt = $pdo->prepare("
@@ -666,10 +731,15 @@ function handleDisburseLoan($id) {
         $stmt->execute([$loan['customer_id']]);
         $custName = $stmt->fetchColumn() ?: 'Unknown';
 
-        logActivity($pdo, $payload['userId'], 'Loan Disbursed', "Disbursed ₹{$disbursed_amount} for loan {$loan['loan_code']} ({$custName})");
+        logActivity($pdo, $payload['userId'], 'Loan Disbursed', "Disbursed ₹{$disbursed_amount} (Total: ₹{$newTotalDisbursed}, Remaining: ₹{$remainingBalance}) for loan {$loan['loan_code']} ({$custName})");
 
         $pdo->commit();
-        echo json_encode(["message" => "Loan disbursed successfully"]);
+        echo json_encode([
+            "message" => "Loan disbursed successfully",
+            "total_disbursed" => $newTotalDisbursed,
+            "remaining_balance" => $remainingBalance,
+            "disbursement_status" => $disbursementStatus
+        ]);
     } catch (PDOException $e) {
         $pdo->rollBack();
         http_response_code(500);

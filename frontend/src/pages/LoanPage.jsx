@@ -52,6 +52,9 @@ export default function LoanPage() {
   const [disburseAmount, setDisburseAmount] = useState('');
   const [disburseDate, setDisburseDate] = useState(new Date().toISOString().split('T')[0]);
   const [newEmiAmount, setNewEmiAmount] = useState('');
+  const [documentCharges, setDocumentCharges] = useState('');
+  const [disburseRemarks, setDisburseRemarks] = useState('');
+  const [customBalance, setCustomBalance] = useState('');
   const [disburseLoading, setDisburseLoading] = useState(false);
   const [disburseError, setDisburseError] = useState('');
 
@@ -263,17 +266,29 @@ export default function LoanPage() {
     }
   };
 
-  const openDisburseModal = (loan) => {
-    setEditingDisburseLoan(loan);
+  const openDisburseModal = async (loan) => {
     setDisburseError('');
-    if (loan.disbursed_amount) {
-      setDisburseAmount(loan.disbursed_amount.toString());
-      setDisburseDate(loan.disbursed_date ? loan.disbursed_date.split(/[T ]/)[0] : new Date().toISOString().split('T')[0]);
-    } else {
+    setDisburseDate(new Date().toISOString().split('T')[0]);
+    setDisburseRemarks('');
+    setDocumentCharges('');
+    setCustomBalance('');
+
+    try {
+      const fullLoan = await api.getLoanById(loan.id);
+      setEditingDisburseLoan(fullLoan);
+
+      const totalL = parseFloat(fullLoan.loan_amount || 0);
+      const prevD = parseFloat(fullLoan.disbursed_amount || 0);
+      const rem = Math.max(0, totalL - prevD);
+
+      setDisburseAmount(rem > 0 ? rem.toString() : '');
+      setNewEmiAmount((fullLoan.emi_amount || '').toString());
+    } catch (e) {
+      setEditingDisburseLoan(loan);
       setDisburseAmount('');
-      setDisburseDate(new Date().toISOString().split('T')[0]);
+      setNewEmiAmount((loan.emi_amount || '').toString());
     }
-    setNewEmiAmount((loan.emi_amount || '').toString());
+
     setShowDisburseModal(true);
   };
 
@@ -286,8 +301,8 @@ export default function LoanPage() {
     const amt = parseFloat(disburseAmount);
     const newEmi = parseFloat(newEmiAmount);
 
-    if (isNaN(amt) || amt < 0) {
-      setDisburseError('வழங்கப்பட்ட தொகை செல்லுபடியாகும் எண்ணாக இருக்க வேண்டும்');
+    if (isNaN(amt) || amt <= 0) {
+      setDisburseError('வழங்கப்பட்ட தொகை செல்லுபடியாகும் நேர்மறை எண்ணாக இருக்க வேண்டும்');
       setDisburseLoading(false);
       return;
     }
@@ -303,7 +318,9 @@ export default function LoanPage() {
         disbursed_amount: amt,
         disbursed_date: disburseDate,
         new_emi_amount: newEmi,
-        document_charges: 0
+        document_charges: parseFloat(documentCharges || 0),
+        remarks: disburseRemarks.trim() || null,
+        remaining_balance: customBalance !== '' ? parseFloat(customBalance) : null
       });
       setSuccess(`கடன் "${editingDisburseLoan.loan_code}" தொகையளிப்பு விவரங்கள் புதுப்பிக்கப்பட்டன.`);
       setShowDisburseModal(false);
@@ -830,75 +847,195 @@ export default function LoanPage() {
       )}
 
       {/* Disburse / Edit Disbursement Modal */}
-      {showDisburseModal && editingDisburseLoan && (
-        <div className="modal-overlay" style={{ zIndex: 300 }}>
-          <div className="modal-content" style={{ maxWidth: '500px' }}>
-            <div className="modal-header">
-              <h3 className="modal-title">
-                {editingDisburseLoan.disbursed_amount ? t.editDisburseDetails : t.disburseChit}
-              </h3>
-              <button className="modal-close" onClick={() => setShowDisburseModal(false)}>×</button>
-            </div>
-            
-            {disburseError && <div className="alert alert-danger" style={{ padding: '0.5rem 0.75rem' }}>{disburseError}</div>}
+      {showDisburseModal && editingDisburseLoan && (() => {
+        const totalLoanAmt = parseFloat(editingDisburseLoan.loan_amount || 0);
+        const totalDisbursed = parseFloat(editingDisburseLoan.disbursed_amount || 0);
+        const remainingBal = Math.max(0, totalLoanAmt - totalDisbursed);
+        const inputAmt = parseFloat(disburseAmount || 0);
+        const calcRemainingAfterInput = Math.max(0, remainingBal - inputAmt);
+        const disbursementsLog = editingDisburseLoan.disbursements || [];
 
-            <form onSubmit={handleDisburseSubmit} style={{ padding: '1rem 0 0 0' }}>
+        return (
+          <div className="modal-overlay" style={{ zIndex: 300 }}>
+            <div className="modal-content" style={{ maxWidth: '650px', maxHeight: '90vh', overflowY: 'auto' }}>
+              <div className="modal-header">
+                <h3 className="modal-title">
+                  {t.disburseChit} - {editingDisburseLoan.loan_code}
+                </h3>
+                <button className="modal-close" onClick={() => setShowDisburseModal(false)}>×</button>
+              </div>
+              
+              {disburseError && <div className="alert alert-danger" style={{ padding: '0.5rem 0.75rem' }}>{disburseError}</div>}
+
+              {/* Summary Header */}
               <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.75rem 1rem', borderRadius: 'var(--border-radius-sm)', marginBottom: '1rem', fontSize: '0.85rem' }}>
-                <div><strong>{t.loanCode}:</strong> {editingDisburseLoan.loan_code}</div>
-                <div><strong>{t.selectCustomer}:</strong> {editingDisburseLoan.customer_name} ({editingDisburseLoan.customer_code})</div>
-                <div><strong>{t.totalLoanAmount}:</strong> ₹{parseFloat(editingDisburseLoan.loan_amount).toLocaleString('en-IN')}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
+                  <div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.totalLoanAmount}</div>
+                    <div style={{ fontWeight: 800, color: 'var(--primary)' }}>₹{totalLoanAmt.toLocaleString('en-IN')}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.totalDisbursedSoFar}</div>
+                    <div style={{ fontWeight: 800, color: 'var(--success)' }}>₹{totalDisbursed.toLocaleString('en-IN')}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.remainingUndisbursedBalance}</div>
+                    <div style={{ fontWeight: 800, color: remainingBal > 0 ? 'var(--warning)' : 'var(--text-muted)' }}>₹{remainingBal.toLocaleString('en-IN')}</div>
+                  </div>
+                </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">{t.disbursedDate} <span style={{ color: 'var(--danger)' }}>*</span></label>
-                <FormattedDateInput
-                  className="form-control"
-                  value={disburseDate}
-                  onChange={(e) => setDisburseDate(e.target.value)}
-                  min={editingDisburseLoan ? editingDisburseLoan.start_date.split(/[T ]/)[0] : undefined}
-                  required
-                />
-              </div>
+              {/* Disbursement Log History Table */}
+              {disbursementsLog.length > 0 && (
+                <div style={{ marginBottom: '1.25rem' }}>
+                  <h4 style={{ fontSize: '0.85rem', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <span>📋</span> {t.disbursementHistory} ({disbursementsLog.length})
+                  </h4>
+                  <div className="table-wrapper" style={{ maxHeight: '150px', overflowY: 'auto' }}>
+                    <table className="table" style={{ fontSize: '0.8rem' }}>
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>{t.disbursedDateText}</th>
+                          <th>{t.disbursedAmountText}</th>
+                          <th>{t.documentCharges}</th>
+                          <th>{t.remainingUndisbursedBalance}</th>
+                          <th>{t.disbursementRemarks}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {disbursementsLog.map((log, idx) => (
+                          <tr key={log.id || idx}>
+                            <td>{idx + 1}</td>
+                            <td>{formatDate(log.disbursed_date)}</td>
+                            <td style={{ fontWeight: 700, color: 'var(--success)' }}>₹{parseFloat(log.disbursed_amount).toLocaleString('en-IN')}</td>
+                            <td>₹{parseFloat(log.document_charges || 0).toLocaleString('en-IN')}</td>
+                            <td>₹{parseFloat(log.remaining_balance || 0).toLocaleString('en-IN')}</td>
+                            <td style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>{log.remarks || '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
-              <div className="form-group">
-                <label className="form-label">{t.disbursedAmount} (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  className="form-control"
-                  placeholder="e.g. 50000"
-                  value={disburseAmount}
-                  onChange={(e) => setDisburseAmount(e.target.value)}
-                  required
-                />
-              </div>
+              {/* Add New Disbursement Form */}
+              <form onSubmit={handleDisburseSubmit}>
+                <h4 style={{ fontSize: '0.85rem', marginBottom: '0.75rem', color: 'var(--primary)' }}>
+                  ➕ {t.addDisbursement}
+                </h4>
 
-              <div className="form-group">
-                <label className="form-label">{t.emiAmount} (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.1"
-                  className="form-control"
-                  value={newEmiAmount}
-                  onChange={(e) => setNewEmiAmount(e.target.value)}
-                  required
-                />
-              </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div className="form-group">
+                    <label className="form-label">{t.disbursedDate} <span style={{ color: 'var(--danger)' }}>*</span></label>
+                    <FormattedDateInput
+                      className="form-control"
+                      value={disburseDate}
+                      onChange={(e) => setDisburseDate(e.target.value)}
+                      min={editingDisburseLoan ? editingDisburseLoan.start_date.split(/[T ]/)[0] : undefined}
+                      required
+                    />
+                  </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowDisburseModal(false)}>
-                  {t.cancel}
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={disburseLoading}>
-                  {disburseLoading ? t.loading : (editingDisburseLoan.disbursed_amount ? t.updateBtn : t.save)}
-                </button>
-              </div>
-            </form>
+                  <div className="form-group">
+                    <label className="form-label">{t.disbursedAmount} (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="1"
+                      className="form-control"
+                      placeholder="e.g. 50000"
+                      value={disburseAmount}
+                      onChange={(e) => setDisburseAmount(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div className="form-group">
+                    <label className="form-label">{t.emiAmount} (₹) <span style={{ color: 'var(--danger)' }}>*</span></label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.1"
+                      className="form-control"
+                      value={newEmiAmount}
+                      onChange={(e) => setNewEmiAmount(e.target.value)}
+                      required
+                    />
+                    <div style={{ fontSize: '0.7rem', color: 'var(--info)', marginTop: '0.2rem' }}>
+                      {lang === 'ta' ? '💡 இந்த புதிய தவணைத் தொகை தொகையளிப்பு தேதிக்கு பிறகு வரும் தவணைகளுக்கு மட்டுமே பொருந்தும்' : '💡 Applies to future EMIs after disbursement date'}
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">{t.documentCharges}</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className="form-control"
+                      placeholder="0"
+                      value={documentCharges}
+                      onChange={(e) => setDocumentCharges(e.target.value)}
+                    />
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                      {lang === 'ta' ? '💡 முழுமையான தொகையளிப்பு (Full Disbursement) முடிந்த பிறகே ஆவணக் கட்டணம் தவணைகளில் சேர்க்கப்படும்' : '💡 Document charges apply after full disbursement'}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div className="form-group">
+                    <label className="form-label">{t.remainingUndisbursedBalance} (₹)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className="form-control"
+                      placeholder={`Suggested: ₹${calcRemainingAfterInput}`}
+                      value={customBalance !== '' ? customBalance : (calcRemainingAfterInput >= 0 ? calcRemainingAfterInput.toString() : '0')}
+                      onChange={(e) => setCustomBalance(e.target.value)}
+                    />
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                      {lang === 'ta' ? `பரிந்துரைக்கப்பட்ட இருப்பு: ₹${calcRemainingAfterInput.toLocaleString('en-IN')}` : `Auto-suggested default: ₹${calcRemainingAfterInput.toLocaleString('en-IN')}`}
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">{t.disbursementRemarks}</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="e.g. 1st Tranche / Cheque payment..."
+                      value={disburseRemarks}
+                      onChange={(e) => setDisburseRemarks(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {inputAmt > 0 && (
+                  <div style={{ backgroundColor: 'var(--bg-secondary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-sm)', fontSize: '0.8rem', marginBottom: '1rem' }}>
+                    {t.remainingUndisbursedBalance} after this disbursement: <strong style={{ color: calcRemainingAfterInput === 0 ? 'var(--success)' : 'var(--warning)' }}>₹{calcRemainingAfterInput.toLocaleString('en-IN')}</strong>
+                    {calcRemainingAfterInput === 0 && <span className="badge badge-success" style={{ marginLeft: '0.5rem' }}>{t.fullyDisbursed}</span>}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowDisburseModal(false)}>
+                    {t.cancel}
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={disburseLoading}>
+                    {disburseLoading ? t.loading : t.confirmDisbursementBtn}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <style>{`
         @keyframes spin {
