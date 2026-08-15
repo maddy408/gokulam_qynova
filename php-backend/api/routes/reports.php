@@ -377,3 +377,112 @@ function handleGetAuditLogs() {
         echo json_encode(["error" => "Error: " . $e->getMessage()]);
     }
 }
+
+function handleGetPendingSummaryReport() {
+    getAuthPayload();
+    $pdo = getDbConnection();
+
+    $loanType = isset($_GET['loanType']) ? trim($_GET['loanType']) : null;
+    $customerId = isset($_GET['customerId']) ? (int)$_GET['customerId'] : null;
+    $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
+    $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
+
+    try {
+        $where = " WHERE l.is_deleted = 0 AND l.status = 'active'";
+        $params = [];
+
+        if ($loanType && $loanType !== 'all') {
+            $where .= ' AND l.loan_type = ?';
+            $params[] = $loanType;
+        }
+        if ($customerId) {
+            $where .= ' AND cust.id = ?';
+            $params[] = $customerId;
+        }
+
+        $query = "
+            SELECT 
+                l.id as loan_id,
+                l.loan_code,
+                l.loan_type,
+                l.loan_amount,
+                l.emi_amount,
+                l.no_of_count,
+                l.disbursed_amount,
+                l.status as loan_status,
+                cust.id as customer_id,
+                cust.name as customer_name,
+                cust.customer_code,
+                cust.mobile,
+                cust.aadhaar_number,
+                COALESCE(cust.nominee_name, nom.name) as nominee_name,
+                COALESCE(SUM(es.amount_paid), 0) as total_paid,
+                COALESCE(SUM(CASE WHEN es.status != 'paid' THEN (es.amount_due - es.amount_paid) ELSE 0 END), 0) as pending_amount,
+                COUNT(CASE WHEN es.status != 'paid' THEN 1 END) as pending_emi_count
+            FROM loans l
+            JOIN customers cust ON l.customer_id = cust.id
+            LEFT JOIN customers nom ON cust.nominee_id = nom.id
+            LEFT JOIN emi_schedules es ON l.id = es.loan_id AND es.is_deleted = 0
+            {$where}
+            GROUP BY l.id, cust.id
+            HAVING pending_amount > 0 OR pending_emi_count > 0 OR l.disbursed_amount IS NULL OR l.disbursed_amount = 0
+            ORDER BY cust.name ASC, l.id DESC
+        ";
+
+        $stmt = $pdo->prepare($query);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll();
+
+        $totalLoanAmount = 0;
+        $totalDisbursed = 0;
+        $totalPaid = 0;
+        $totalPending = 0;
+
+        foreach ($rows as &$r) {
+            $r['loan_amount'] = (float)$r['loan_amount'];
+            $r['emi_amount'] = (float)$r['emi_amount'];
+            $r['disbursed_amount'] = (float)($r['disbursed_amount'] ?? 0);
+            $r['total_paid'] = (float)$r['total_paid'];
+            $r['pending_amount'] = (float)$r['pending_amount'];
+            $r['pending_emi_count'] = (int)$r['pending_emi_count'];
+
+            $totalLoanAmount += $r['loan_amount'];
+            $totalDisbursed += $r['disbursed_amount'];
+            $totalPaid += $r['total_paid'];
+            $totalPending += $r['pending_amount'];
+        }
+        unset($r);
+
+        $summary = [
+            "totalLoans" => count($rows),
+            "totalLoanAmount" => $totalLoanAmount,
+            "totalDisbursed" => $totalDisbursed,
+            "totalPaid" => $totalPaid,
+            "totalPending" => $totalPending
+        ];
+
+        if ($page && $limit) {
+            $totalCount = count($rows);
+            $offsetVal = max(0, ($page - 1) * $limit);
+            $pagedRows = array_slice($rows, $offsetVal, $limit);
+
+            echo json_encode([
+                "data" => $pagedRows,
+                "total" => $totalCount,
+                "summary" => $summary
+            ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            return;
+        }
+
+        echo json_encode([
+            "data" => $rows,
+            "total" => count($rows),
+            "summary" => $summary
+        ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+    } catch (Throwable $e) {
+        http_response_code(500);
+        echo json_encode(["error" => "Error: " . $e->getMessage()]);
+    }
+}
+

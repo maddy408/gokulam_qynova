@@ -258,6 +258,14 @@ export const api = {
     return handleResponse(res);
   },
 
+  getPendingSummaryReport: async (filters = {}) => {
+    const params = new URLSearchParams(filters);
+    const res = await fetch(`${API_URL}/reports/pending-summary?${params.toString()}`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   getAuditLogs: async (filters = {}) => {
     const params = new URLSearchParams();
     if (filters.page) params.append('page', filters.page);

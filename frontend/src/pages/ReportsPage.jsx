@@ -7,7 +7,7 @@ import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
 
 export default function ReportsPage() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const getTodayDateString = () => {
     const today = new Date();
     const yyyy = today.getFullYear();
@@ -16,7 +16,7 @@ export default function ReportsPage() {
     return `${yyyy}-${mm}-${dd}`;
   };
 
-  const [activeTab, setActiveTab] = useState('collected'); // 'collected' or 'pending'
+  const [activeTab, setActiveTab] = useState('collected'); // 'collected', 'pending', 'pending_summary', or 'logs'
   
   // Filter states
   const [startDate, setStartDate] = useState(getTodayDateString());
@@ -37,6 +37,7 @@ export default function ReportsPage() {
   // Data states
   const [collectedData, setCollectedData] = useState([]);
   const [pendingData, setPendingData] = useState([]);
+  const [pendingSummaryData, setPendingSummaryData] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [reportSummary, setReportSummary] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -104,6 +105,11 @@ export default function ReportsPage() {
       } else if (activeTab === 'pending') {
         const res = await api.getPendingReport(filters);
         setPendingData(res.data || []);
+        setTotalItems(res.total || 0);
+        setReportSummary(res.summary || null);
+      } else if (activeTab === 'pending_summary') {
+        const res = await api.getPendingSummaryReport(filters);
+        setPendingSummaryData(res.data || []);
         setTotalItems(res.total || 0);
         setReportSummary(res.summary || null);
       } else {
@@ -196,6 +202,24 @@ export default function ReportsPage() {
           (p.disbursed_by_name && p.disbursed_by_name !== 'Staff' && p.disbursed_by_name !== 'Employee') ? p.disbursed_by_name : t.member
         ]);
         filename = `Pending_Due_List_${new Date().toISOString().split('T')[0]}.csv`;
+      } else if (activeTab === 'pending_summary') {
+        const fullRes = await api.getPendingSummaryReport(filters);
+        const fullData = fullRes.data || fullRes;
+        headers = [t.fullName, t.customerCode, t.mobileNumber, t.nominee, t.loanCode, t.loanType, t.totalLoanAmount, t.disbursedAmountText, t.paidAmount, t.remainingUndisbursedBalance, 'Pending EMIs'];
+        rows = fullData.map(p => [
+          p.customer_name,
+          p.customer_code,
+          p.mobile,
+          p.nominee_name || '',
+          p.loan_code,
+          p.loan_type,
+          p.loan_amount,
+          p.disbursed_amount,
+          p.total_paid,
+          p.pending_amount,
+          p.pending_emi_count
+        ]);
+        filename = `Pending_Collections_By_Customer_${new Date().toISOString().split('T')[0]}.csv`;
       } else {
         const fullRes = await api.getAuditLogs();
         const fullData = fullRes.data || fullRes;
@@ -245,6 +269,9 @@ export default function ReportsPage() {
       } else if (activeTab === 'pending') {
         const res = await api.getPendingReport(filters);
         data = res.data || res;
+      } else if (activeTab === 'pending_summary') {
+        const res = await api.getPendingSummaryReport(filters);
+        data = res.data || res;
       } else {
         const res = await api.getAuditLogs();
         data = res.data || res;
@@ -271,19 +298,19 @@ export default function ReportsPage() {
       <div className="print-banner">
         <h1 className="print-title">{t.brandName}</h1>
         <div className="print-date">
-          {t.navReports}: {activeTab === 'collected' ? t.collectedReport : t.pendingReport}<br />
+          {t.navReports}: {activeTab === 'collected' ? t.collectedReport : (activeTab === 'pending' ? t.pendingReport : (activeTab === 'pending_summary' ? (lang === 'ta' ? 'வசூல் செய்ய வேண்டியவை (வாடிக்கையாளர்)' : 'Pending Collections (By Customer)') : t.auditLogs))}<br />
           {t.date}: {new Date().toLocaleString('en-IN')}<br />
-          {t.loanType}: {loanType.toUpperCase()} | {startDate || 'All'} - {endDate || 'All'}
+          {t.loanType}: {loanType.toUpperCase()} {activeTab !== 'pending_summary' ? `| ${startDate || 'All'} - ${endDate || 'All'}` : ''}
         </div>
       </div>
 
       <div className="page-header no-print">
         <h1 className="page-title">{t.navReports}</h1>
         <div className="action-buttons">
-          <button className="btn btn-secondary" onClick={handleExportCSV} disabled={loading || (activeTab === 'collected' ? collectedData.length === 0 : pendingData.length === 0)}>
+          <button className="btn btn-secondary" onClick={handleExportCSV} disabled={loading}>
             <FileDown size={18} /> {t.exportExcel}
           </button>
-          <button className="btn btn-primary" onClick={handlePrint} disabled={loading || (activeTab === 'collected' ? collectedData.length === 0 : pendingData.length === 0)}>
+          <button className="btn btn-primary" onClick={handlePrint} disabled={loading}>
             <Printer size={18} /> {t.printPDF}
           </button>
         </div>
@@ -304,6 +331,12 @@ export default function ReportsPage() {
           {t.pendingReport}
         </button>
         <button
+          className={`tab ${activeTab === 'pending_summary' ? 'active' : ''}`}
+          onClick={() => setActiveTab('pending_summary')}
+        >
+          📋 {lang === 'ta' ? 'வசூல் செய்ய வேண்டியவை (வாடிக்கையாளர்)' : 'Pending Collections (By Customer)'}
+        </button>
+        <button
           className={`tab ${activeTab === 'logs' ? 'active' : ''}`}
           onClick={() => setActiveTab('logs')}
         >
@@ -315,24 +348,28 @@ export default function ReportsPage() {
       {activeTab !== 'logs' && (
         <div className="card no-print" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <div className="filter-group">
-              <span className="filter-label"><Calendar size={16} /> {t.fromDate}:</span>
-              <FormattedDateInput
-                className="form-control"
-                style={{ padding: '0.4rem 0.65rem' }}
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-              />
-            </div>
-            <div className="filter-group">
-              <span className="filter-label"><Calendar size={16} /> {t.endDate}:</span>
-              <FormattedDateInput
-                className="form-control"
-                style={{ padding: '0.4rem 0.65rem' }}
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-              />
-            </div>
+            {activeTab !== 'pending_summary' && (
+              <>
+                <div className="filter-group">
+                  <span className="filter-label"><Calendar size={16} /> {t.fromDate}:</span>
+                  <FormattedDateInput
+                    className="form-control"
+                    style={{ padding: '0.4rem 0.65rem' }}
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                  />
+                </div>
+                <div className="filter-group">
+                  <span className="filter-label"><Calendar size={16} /> {t.endDate}:</span>
+                  <FormattedDateInput
+                    className="form-control"
+                    style={{ padding: '0.4rem 0.65rem' }}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
             <div className="filter-group">
               <span className="filter-label"><Filter size={16} /> {t.loanType}:</span>
               <select
@@ -512,7 +549,7 @@ export default function ReportsPage() {
                 <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalUpi).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
-          ) : (
+          ) : activeTab === 'pending' ? (
             <>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--danger)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalOutstandingDue}</span>
@@ -527,6 +564,25 @@ export default function ReportsPage() {
                 <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalPaid).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
+          ) : (
+            <>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'மொத்தக் கடன்கள்' : 'Total Active Loans'}</span>
+                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{reportSummary.totalLoans || 0}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'மொத்தக் கடன் தொகை' : 'Total Loan Amount'}</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalLoanAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'மொத்த வசூலான தொகை' : 'Total Collected So Far'}</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalPaid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--danger)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'வசூல் செய்ய வேண்டிய நிலுவை' : 'Pending Amount To Collect'}</span>
+                <strong style={{ fontSize: '1.5rem', color: 'var(--danger)' }}>₹{parseFloat(reportSummary.totalPending || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -536,6 +592,7 @@ export default function ReportsPage() {
         const getActiveData = () => {
           if (activeTab === 'collected') return collectedData;
           if (activeTab === 'pending') return pendingData;
+          if (activeTab === 'pending_summary') return pendingSummaryData;
           return auditLogs;
         };
 
@@ -744,7 +801,167 @@ export default function ReportsPage() {
                   </div>
                 )}
               </div>
-            ) : (
+            ) : activeTab === 'pending_summary' ? (() => {
+              // Pre-compute rowSpan map for customer grouping
+              const customerRowSpans = [];
+              let spanIdx = 0;
+              while (spanIdx < paginatedData.length) {
+                const currentCustId = paginatedData[spanIdx].customer_id;
+                let spanCount = 1;
+                while (
+                  spanIdx + spanCount < paginatedData.length &&
+                  paginatedData[spanIdx + spanCount].customer_id === currentCustId
+                ) {
+                  spanCount++;
+                }
+                customerRowSpans[spanIdx] = { span: spanCount, skip: false };
+                for (let k = 1; k < spanCount; k++) {
+                  customerRowSpans[spanIdx + k] = { span: 0, skip: true };
+                }
+                spanIdx += spanCount;
+              }
+
+              return (
+                <div className="card" style={{ margin: 0, padding: '1rem' }}>
+                  <h3 className="card-title print-only">{lang === 'ta' ? 'வசூல் செய்ய வேண்டியவை (வாடிக்கையாளர் வாரியாக)' : 'Pending Collections List (By Customer)'}</h3>
+                  <div className="table-wrapper">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>{t.fullName}</th>
+                          <th>{t.customerCode}</th>
+                          <th>{t.mobileNumber}</th>
+                          <th>{t.nominee}</th>
+                          <th>{t.loanCode} & {t.loanType}</th>
+                          <th>{t.totalLoanAmount}</th>
+                          <th>{t.disbursedAmountText}</th>
+                          <th>{t.paidAmount}</th>
+                          <th>{lang === 'ta' ? 'வசூல் செய்ய வேண்டியவை' : 'Pending to Collect'}</th>
+                          <th>{lang === 'ta' ? 'நிலுவை தவணைகள்' : 'Pending EMIs'}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {paginatedData.length === 0 ? (
+                          <tr>
+                            <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                              {t.noPendingRecords}
+                            </td>
+                          </tr>
+                        ) : (
+                          paginatedData.map((row, index) => (
+                            <tr key={row.loan_id}>
+                              {!customerRowSpans[index].skip && (
+                                <>
+                                  <td
+                                    rowSpan={customerRowSpans[index].span}
+                                    style={{
+                                      verticalAlign: 'middle',
+                                      borderRight: '1.5px solid var(--border-color)',
+                                      fontWeight: 700,
+                                      backgroundColor: customerRowSpans[index].span > 1 ? 'var(--bg-tertiary)' : 'transparent'
+                                    }}
+                                  >
+                                    {row.customer_name}
+                                    {customerRowSpans[index].span > 1 && (
+                                      <div style={{ fontSize: '0.7rem', color: 'var(--primary)', fontWeight: 600, marginTop: '2px' }}>
+                                        ({customerRowSpans[index].span} {lang === 'ta' ? 'கடன்கள்' : 'Loans'})
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td
+                                    rowSpan={customerRowSpans[index].span}
+                                    style={{
+                                      verticalAlign: 'middle',
+                                      borderRight: '1.5px solid var(--border-color)',
+                                      backgroundColor: customerRowSpans[index].span > 1 ? 'var(--bg-tertiary)' : 'transparent'
+                                    }}
+                                  >
+                                    <span className="badge badge-info">{row.customer_code}</span>
+                                  </td>
+                                  <td
+                                    rowSpan={customerRowSpans[index].span}
+                                    style={{
+                                      verticalAlign: 'middle',
+                                      borderRight: '1.5px solid var(--border-color)',
+                                      backgroundColor: customerRowSpans[index].span > 1 ? 'var(--bg-tertiary)' : 'transparent'
+                                    }}
+                                  >
+                                    {row.mobile}
+                                  </td>
+                                  <td
+                                    rowSpan={customerRowSpans[index].span}
+                                    style={{
+                                      verticalAlign: 'middle',
+                                      borderRight: '1.5px solid var(--border-color)',
+                                      backgroundColor: customerRowSpans[index].span > 1 ? 'var(--bg-tertiary)' : 'transparent'
+                                    }}
+                                  >
+                                    {row.nominee_name || '-'}
+                                  </td>
+                                </>
+                              )}
+                              <td>
+                                <span className="badge badge-primary">{row.loan_code}</span>{' '}
+                                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                  ({row.loan_type === 'weekly' ? (lang === 'ta' ? 'வாராந்திரம்' : 'Weekly') : (lang === 'ta' ? 'மாதாந்திரம்' : 'Monthly')})
+                                </span>
+                              </td>
+                              <td>₹{row.loan_amount.toLocaleString('en-IN')}</td>
+                              <td>₹{row.disbursed_amount.toLocaleString('en-IN')}</td>
+                              <td style={{ color: 'var(--success)', fontWeight: 700 }}>₹{row.total_paid.toLocaleString('en-IN')}</td>
+                              <td style={{ color: 'var(--danger)', fontWeight: 700 }}>₹{row.pending_amount.toLocaleString('en-IN')}</td>
+                              <td>
+                                <span className="badge badge-warning">
+                                  {row.pending_emi_count} {lang === 'ta' ? 'தவணைகள்' : 'EMIs'}
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Pagination Controls */}
+                  {totalItems > pageSize && (
+                    <div className="pagination-container no-print">
+                      <div className="pagination-info">
+                        {t.showing} {startIndex + 1} - {endIndex} ({totalItems} {t.entries})
+                      </div>
+                      <div className="pagination-buttons">
+                        <button
+                          className="pagination-btn"
+                          onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                          disabled={currentPage === 1}
+                        >
+                          {t.prev}
+                        </button>
+                        {getPaginationRange(currentPage, totalPages).map((page, index) => (
+                          page === '...' ? (
+                            <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
+                          ) : (
+                            <button
+                              key={page}
+                              className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
+                              onClick={() => setCurrentPage(page)}
+                            >
+                              {page}
+                            </button>
+                          )
+                        ))}
+                        <button
+                          className="pagination-btn"
+                          onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                          disabled={currentPage === totalPages}
+                        >
+                          {t.next}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })() : (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
                 <h3 className="card-title print-only">{t.auditLogsLedger}</h3>
                 <div className="table-wrapper">
