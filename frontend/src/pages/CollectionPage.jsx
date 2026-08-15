@@ -1309,37 +1309,105 @@ export default function CollectionPage({ customerType = 'default' }) {
       ) : (
         /* Selected Loan Details & Schedules */
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', width: '100%' }}>
-          {/* Top Panel: Loan Summary Banner */}
-          <div className="card" style={{ margin: 0, padding: '1.25rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem', marginBottom: '0.75rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
-                <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.fullName}</div>
-                  <div style={{ color: 'var(--primary)', fontSize: '1.2rem', fontWeight: 700 }}>
-                    {selectedLoan.customer_name} <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>({selectedLoan.customer_code})</span>
-                  </div>
+          {/* Top Panel: 2-Column Grid (Left: Account Info, Right: Installment Schedule) */}
+          <div className="split-layout-form" style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 350px) 1fr', gap: '1.25rem', width: '100%', alignItems: 'start' }}>
+            
+            {/* LEFT COLUMN: Account Information Card */}
+            <div className="card" style={{ margin: 0, padding: '1.25rem' }}>
+              <div style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem', marginBottom: '0.75rem' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.fullName}</div>
+                <div style={{ color: 'var(--primary)', fontSize: '1.15rem', fontWeight: 700 }}>
+                  {selectedLoan.customer_name} <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 500 }}>({selectedLoan.customer_code})</span>
                 </div>
-                <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.mobileNumber}</div>
-                  <div style={{ fontWeight: 600 }}>{selectedLoan.mobile}</div>
-                </div>
-                {selectedLoan.aadhaar_number && (
+                
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginTop: '0.5rem', fontSize: '0.825rem' }}>
                   <div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.aadhaarNumber || (lang === 'ta' ? 'ஆதார் எண்' : 'Aadhaar Number')}</div>
-                    <div style={{ fontWeight: 600 }}>{selectedLoan.aadhaar_number}</div>
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{t.mobileNumber}</div>
+                    <div style={{ fontWeight: 600 }}>{selectedLoan.mobile || '-'}</div>
                   </div>
-                )}
-                <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.nominee || (lang === 'ta' ? 'வாரிசுதாரர்' : 'Nominee')}</div>
-                  <div style={{ fontWeight: 600 }}>{selectedLoan.nominee_name || '-'}</div>
+                  <div>
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{t.nominee || (lang === 'ta' ? 'வாரிசுதாரர்' : 'Nominee')}</div>
+                    <div style={{ fontWeight: 600 }}>{selectedLoan.nominee_name || '-'}</div>
+                  </div>
+                  {selectedLoan.aadhaar_number && (
+                    <div style={{ gridColumn: 'span 2' }}>
+                      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{t.aadhaarNumber || (lang === 'ta' ? 'ஆதார் எண்' : 'Aadhaar Number')}</div>
+                      <div style={{ fontWeight: 600 }}>{selectedLoan.aadhaar_number}</div>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="no-print" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+              {/* Loan Details Grid */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', fontSize: '0.825rem', marginBottom: '0.75rem' }}>
+                <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.45rem 0.6rem', borderRadius: 'var(--border-radius-md)' }}>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{t.loanCode}</div>
+                  <div style={{ fontWeight: 700 }}>
+                    {selectedLoan.loan_code} <span style={{ textTransform: 'capitalize', color: 'var(--primary)', fontSize: '0.7rem' }}>({selectedLoan.loan_type === 'weekly' ? t.weekly : t.monthly})</span>
+                  </div>
+                </div>
+                <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.45rem 0.6rem', borderRadius: 'var(--border-radius-md)' }}>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{t.totalLoanAmount}</div>
+                  <div style={{ fontWeight: 700 }}>₹{parseFloat(selectedLoan.loan_amount).toLocaleString('en-IN')}</div>
+                </div>
+                <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.45rem 0.6rem', borderRadius: 'var(--border-radius-md)' }}>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{t.emiAmount}</div>
+                  <div style={{ fontWeight: 700 }}>₹{parseFloat(selectedLoan.emi_amount).toLocaleString('en-IN')}</div>
+                </div>
+                <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.45rem 0.6rem', borderRadius: 'var(--border-radius-md)' }}>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{t.tenureCount}</div>
+                  <div style={{ fontWeight: 700 }}>{selectedLoan.no_of_count}</div>
+                </div>
+                <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.45rem 0.6rem', borderRadius: 'var(--border-radius-md)' }}>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{t.startDate}</div>
+                  <div style={{ fontWeight: 700 }}>{formatDate(selectedLoan.start_date)}</div>
+                </div>
+                <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.45rem 0.6rem', borderRadius: 'var(--border-radius-md)' }}>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{t.status}</div>
+                  <div style={{ fontWeight: 700 }}>
+                    <span className={`badge badge-${selectedLoan.status === 'active' ? 'success' : 'info'}`} style={{ textTransform: 'capitalize' }}>
+                      {selectedLoan.status === 'active' ? t.active : (selectedLoan.status === 'completed' ? t.completed : t.closed)}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.45rem 0.6rem', borderRadius: 'var(--border-radius-md)', gridColumn: 'span 2' }}>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{t.disbursementStatus}</div>
+                  <div style={{ fontWeight: 700, marginTop: '2px' }}>
+                    {(() => {
+                      const totalL = parseFloat(selectedLoan.loan_amount || 0);
+                      const totalD = parseFloat(selectedLoan.disbursed_amount || 0);
+                      const remB = Math.max(0, totalL - totalD);
+
+                      if (totalD > 0 && remB === 0) {
+                        return <span className="badge badge-success">{t.fullyDisbursed} (₹{totalD.toLocaleString('en-IN')})</span>;
+                      } else if (totalD > 0) {
+                        return <span className="badge badge-warning">{t.partiallyDisbursed} (₹{totalD.toLocaleString('en-IN')} / ₹{totalL.toLocaleString('en-IN')})</span>;
+                      } else {
+                        return <span className="badge badge-danger">{t.notDisbursed}</span>;
+                      }
+                    })()}
+                  </div>
+                </div>
+              </div>
+
+              {showDangerWarning && (
+                <div style={{ backgroundColor: '#fee2e2', color: '#b91c1c', padding: '0.5rem 0.65rem', borderRadius: 'var(--border-radius-md)', marginBottom: '0.75rem' }}>
+                  <div style={{ fontSize: '0.7rem', fontWeight: 700 }}>{lang === 'ta' ? 'எச்சரிக்கை' : 'Warning'}</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.78rem' }}>
+                    {lang === 'ta' 
+                      ? `இந்தக் கணக்கில் ${unpaidCount} தவணைகள் செலுத்தப்படவில்லை! (நிலுவை: ₹${unpaidTotalAmount.toLocaleString('en-IN')})` 
+                      : `There are ${unpaidCount} unpaid EMIs! (Pending: ₹${unpaidTotalAmount.toLocaleString('en-IN')})`}
+                  </div>
+                </div>
+              )}
+
+              {/* Action Buttons */}
+              <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.5rem' }}>
                 {selectedLoan.status === 'active' && (
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
+                    style={{ width: '100%', justifyContent: 'center' }}
                     onClick={() => openDisburseModal()}
                   >
                     {selectedLoan.disbursed_amount ? t.disbursementDetailsEdit : t.disburseChit}
@@ -1348,6 +1416,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
+                  style={{ width: '100%', justifyContent: 'center' }}
                   onClick={() => setSelectedLoan(null)}
                 >
                   {lang === 'ta' ? 'மாற்று / தேடு' : 'Change / Search Loan'}
@@ -1355,132 +1424,8 @@ export default function CollectionPage({ customerType = 'default' }) {
               </div>
             </div>
 
-            {/* Loan Metrics Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.75rem', fontSize: '0.85rem' }}>
-              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.loanCode}</div>
-                <div style={{ fontWeight: 700 }}>
-                  {selectedLoan.loan_code} <span style={{ textTransform: 'capitalize', color: 'var(--primary)', fontSize: '0.75rem' }}>({selectedLoan.loan_type === 'weekly' ? t.weekly : t.monthly})</span>
-                </div>
-              </div>
-              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.totalLoanAmount}</div>
-                <div style={{ fontWeight: 700 }}>₹{parseFloat(selectedLoan.loan_amount).toLocaleString('en-IN')}</div>
-              </div>
-              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.emiAmount}</div>
-                <div style={{ fontWeight: 700 }}>₹{parseFloat(selectedLoan.emi_amount).toLocaleString('en-IN')}</div>
-              </div>
-              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.tenureCount}</div>
-                <div style={{ fontWeight: 700 }}>{selectedLoan.no_of_count}</div>
-              </div>
-              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.startDate}</div>
-                <div style={{ fontWeight: 700 }}>{formatDate(selectedLoan.start_date)}</div>
-              </div>
-              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.status}</div>
-                <div style={{ fontWeight: 700 }}>
-                  <span className={`badge badge-${selectedLoan.status === 'active' ? 'success' : 'info'}`} style={{ textTransform: 'capitalize' }}>
-                    {selectedLoan.status === 'active' ? t.active : (selectedLoan.status === 'completed' ? t.completed : t.closed)}
-                  </span>
-                </div>
-              </div>
-              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{t.disbursementStatus}</div>
-                <div style={{ fontWeight: 700 }}>
-                  {(() => {
-                    const totalL = parseFloat(selectedLoan.loan_amount || 0);
-                    const totalD = parseFloat(selectedLoan.disbursed_amount || 0);
-                    const remB = Math.max(0, totalL - totalD);
-
-                    if (totalD > 0 && remB === 0) {
-                      return <span className="badge badge-success">{t.fullyDisbursed} (₹{totalD.toLocaleString('en-IN')})</span>;
-                    } else if (totalD > 0) {
-                      return <span className="badge badge-warning">{t.partiallyDisbursed} (₹{totalD.toLocaleString('en-IN')} / ₹{totalL.toLocaleString('en-IN')})</span>;
-                    } else {
-                      return <span className="badge badge-danger">{t.notDisbursed}</span>;
-                    }
-                  })()}
-                </div>
-              </div>
-              {showDangerWarning && (
-                <div style={{ backgroundColor: '#fee2e2', color: '#b91c1c', padding: '0.5rem 0.75rem', borderRadius: 'var(--border-radius-md)' }}>
-                  <div style={{ fontSize: '0.7rem', fontWeight: 700 }}>{lang === 'ta' ? 'எச்சரிக்கை' : 'Warning'}</div>
-                  <div style={{ fontWeight: 700 }}>
-                    {lang === 'ta' 
-                      ? `இந்தக் கணக்கில் ${unpaidCount} தவணைகள் செலுத்தப்படவில்லை! (மொத்த நிலுவைத் தொகை: ₹${unpaidTotalAmount.toLocaleString('en-IN')})` 
-                      : `There are ${unpaidCount} unpaid EMIs on this account! (Total Pending: ₹${unpaidTotalAmount.toLocaleString('en-IN')})`}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Disbursement History Card (if partial/multi disbursements exist) */}
-          {selectedLoan.disbursements && selectedLoan.disbursements.length > 0 && (
-            <div className="card" style={{ margin: '0 0 1.25rem 0', width: '100%' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                <h3 className="card-title" style={{ margin: 0 }}>📋 {t.disbursementHistory}</h3>
-                <span className="badge badge-info">{selectedLoan.disbursements.length} {lang === 'ta' ? 'பதிவுகள்' : 'entries'}</span>
-              </div>
-              <div className="table-wrapper">
-                <table className="table" style={{ fontSize: '0.85rem' }}>
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <th>{t.disbursedDateText}</th>
-                      <th>{t.disbursedAmountText}</th>
-                      <th>{t.remainingUndisbursedBalance}</th>
-                      <th>{t.disbursementRemarks}</th>
-                      <th>{t.collectedBy}</th>
-                      <th style={{ textAlign: 'center' }}>{lang === 'ta' ? 'செயல்கள்' : 'Actions'}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {selectedLoan.disbursements.map((log, idx) => (
-                      <tr key={log.id || idx}>
-                        <td>{idx + 1}</td>
-                        <td>{formatDate(log.disbursed_date)}</td>
-                        <td style={{ fontWeight: 700, color: 'var(--success)' }}>₹{parseFloat(log.disbursed_amount).toLocaleString('en-IN')}</td>
-                        <td style={{ fontWeight: 600, color: parseFloat(log.remaining_balance) > 0 ? 'var(--warning)' : 'var(--text-muted)' }}>
-                          ₹{parseFloat(log.remaining_balance || 0).toLocaleString('en-IN')}
-                        </td>
-                        <td style={{ color: 'var(--text-muted)' }}>{log.remarks || '-'}</td>
-                        <td>{log.created_by_name || '-'}</td>
-                        <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'flex', justifyContent: 'center', gap: '0.4rem' }}>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              title={lang === 'ta' ? 'திருத்து' : 'Edit'}
-                              style={{ padding: '0.2rem 0.4rem' }}
-                              onClick={() => handleEditDisbursementLog(log)}
-                            >
-                              <Pencil size={14} color="var(--primary)" />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              title={lang === 'ta' ? 'நீக்கு' : 'Delete'}
-                              style={{ padding: '0.2rem 0.4rem' }}
-                              onClick={() => handleDeleteDisbursementLog(log.id)}
-                            >
-                              <Trash2 size={14} color="var(--danger)" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* Full Width Card: Installment Schedule */}
-          <div className="card" style={{ margin: 0, width: '100%' }}>
+            {/* RIGHT COLUMN: Installment Schedule Card */}
+            <div className="card" style={{ margin: 0, width: '100%' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
               <h3 className="card-title" style={{ margin: 0 }}>{t.installmentSchedule}</h3>
               <div className="no-print" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
@@ -1823,10 +1768,72 @@ export default function CollectionPage({ customerType = 'default' }) {
               </table>
             </div>
           </div>
+        </div>
 
-          {/* Full width card for Collection History */}
-          {selectedLoan.collections && selectedLoan.collections.length > 0 && (
-            <div className="card" style={{ marginTop: '1.5rem', width: '100%' }}>
+        {/* Full Width Card: Disbursement History Log (placed right above Collection History) */}
+        {selectedLoan.disbursements && selectedLoan.disbursements.length > 0 && (
+          <div className="card" style={{ margin: 0, width: '100%' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <h3 className="card-title" style={{ margin: 0 }}>📋 {t.disbursementHistory}</h3>
+              <span className="badge badge-info">{selectedLoan.disbursements.length} {lang === 'ta' ? 'பதிவுகள்' : 'entries'}</span>
+            </div>
+            <div className="table-wrapper">
+              <table className="table" style={{ fontSize: '0.85rem' }}>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>{t.disbursedDateText}</th>
+                    <th>{t.disbursedAmountText}</th>
+                    <th>{t.remainingUndisbursedBalance}</th>
+                    <th>{t.disbursementRemarks}</th>
+                    <th>{t.collectedBy}</th>
+                    <th style={{ textAlign: 'center' }}>{lang === 'ta' ? 'செயல்கள்' : 'Actions'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedLoan.disbursements.map((log, idx) => (
+                    <tr key={log.id || idx}>
+                      <td>{idx + 1}</td>
+                      <td>{formatDate(log.disbursed_date)}</td>
+                      <td style={{ fontWeight: 700, color: 'var(--success)' }}>₹{parseFloat(log.disbursed_amount).toLocaleString('en-IN')}</td>
+                      <td style={{ fontWeight: 600, color: parseFloat(log.remaining_balance) > 0 ? 'var(--warning)' : 'var(--text-muted)' }}>
+                        ₹{parseFloat(log.remaining_balance || 0).toLocaleString('en-IN')}
+                      </td>
+                      <td style={{ color: 'var(--text-muted)' }}>{log.remarks || '-'}</td>
+                      <td>{log.created_by_name || '-'}</td>
+                      <td style={{ textAlign: 'center' }}>
+                        <div style={{ display: 'flex', justifyContent: 'center', gap: '0.4rem' }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            title={lang === 'ta' ? 'திருத்து' : 'Edit'}
+                            style={{ padding: '0.2rem 0.4rem' }}
+                            onClick={() => handleEditDisbursementLog(log)}
+                          >
+                            <Pencil size={14} color="var(--primary)" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            title={lang === 'ta' ? 'நீக்கு' : 'Delete'}
+                            style={{ padding: '0.2rem 0.4rem' }}
+                            onClick={() => handleDeleteDisbursementLog(log.id)}
+                          >
+                            <Trash2 size={14} color="var(--danger)" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Full width card for Collection History */}
+        {selectedLoan.collections && selectedLoan.collections.length > 0 && (
+          <div className="card" style={{ marginTop: '0.5rem', width: '100%' }}>
               <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '1rem', fontWeight: 700 }}>
                 <FileText size={20} className="brand-icon" /> {lang === 'ta' ? 'வசூல் வரலாறு (Collection History)' : 'Collection History'}
               </h3>
