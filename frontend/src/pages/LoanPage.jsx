@@ -46,6 +46,8 @@ export default function LoanPage() {
   const [sortOrder, setSortOrder] = useState('asc');
   const [typeFilter, setTypeFilter] = useState('all');
   const [showFormMobile, setShowFormMobile] = useState(false);
+  const [deletingLoan, setDeletingLoan] = useState(null);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
 
   const fetchLoans = async (overrideParams = {}) => {
     setListLoading(true);
@@ -894,9 +896,40 @@ export default function LoanPage() {
           }}
         />
       </div>
+    </div>
 
+      {/* Delete Loan Confirmation Modal */}
+      {showDeleteModal && deletingLoan && (
+        <div className="modal-overlay" style={{ zIndex: 300 }}>
+          <div className="modal-content" style={{ maxWidth: '450px' }}>
+            <div className="modal-header">
+              <h3 className="modal-title" style={{ color: 'var(--danger)' }}>{lang === 'ta' ? 'கடன் ஒப்பந்தத்தை நீக்கு' : 'Delete Loan Agreement'}</h3>
+              <button className="modal-close" onClick={() => { setShowDeleteModal(false); setDeletingLoan(null); }}>×</button>
+            </div>
+            <div className="modal-body" style={{ padding: '1.25rem' }}>
+              <p style={{ marginBottom: '1rem' }}>
+                {lang === 'ta'
+                  ? `கடன் ஒப்பந்தம் "${deletingLoan.loan_code}" (${deletingLoan.customer_name}) நீக்க விரும்புகிறீர்களா?`
+                  : `Are you sure you want to delete loan agreement "${deletingLoan.loan_code}" (${deletingLoan.customer_name})?`}
+              </p>
 
-
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.5rem', justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => { setShowDeleteModal(false); setDeletingLoan(null); }}>
+                  {t.cancel}
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-primary"
+                  style={{ background: 'var(--danger)', borderColor: 'var(--danger)' }}
+                  onClick={handleDeleteSubmit}
+                >
+                  {t.delete}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <style>{`
         @keyframes spin {
@@ -905,6 +938,5 @@ export default function LoanPage() {
         }
       `}</style>
     </div>
-  </div>
   );
 }
