@@ -895,36 +895,6 @@ export default function LoanPage() {
         />
       </div>
 
-      {/* Delete Loan Confirmation Modal */}
-      {showDeleteModal && deletingLoan && (
-        <div className="modal-overlay" style={{ zIndex: 300 }}>
-          <div className="modal-content" style={{ maxWidth: '450px' }}>
-            <div className="modal-header">
-              <h3 className="modal-title" style={{ color: 'var(--danger)' }}>{t.deleteCustomerNotice}</h3>
-              <button className="modal-close" onClick={() => setShowDeleteModal(false)}>×</button>
-            </div>
-            <div className="modal-body" style={{ padding: '1.25rem' }}>
-              <p>
-                {deletingLoan.loan_code} ({deletingLoan.customer_name})
-              </p>
-
-              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.5rem', justifyContent: 'flex-end' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowDeleteModal(false)}>
-                  {t.cancel}
-                </button>
-                <button 
-                  type="button" 
-                  className="btn btn-primary"
-                  style={{ background: 'var(--danger)', borderColor: 'var(--danger)' }}
-                  onClick={handleDeleteSubmit}
-                >
-                  {t.delete}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Disburse / Edit Disbursement Modal */}
       {showDisburseModal && editingDisburseLoan && (() => {
