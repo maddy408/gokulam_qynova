@@ -86,7 +86,7 @@ function generateScheduleDates(loanType, startDateStr, count, settings) {
 
 // GET /api/loans
 router.get('/', auth, async (req, res) => {
-  const { page, limit, customer_type, status } = req.query;
+  const { page, limit, customer_type, status, search, loan_type, nomineeFilter, sortBy, sortOrder } = req.query;
   const filterType = customer_type; // 'default', 'special', or undefined/all
   
   try {
@@ -98,21 +98,26 @@ router.get('/', auth, async (req, res) => {
     let countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
     let listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number, COALESCE(c.nominee_name, nom.name) as nominee_name FROM loans l JOIN customers c ON l.customer_id = c.id LEFT JOIN customers nom ON c.nominee_id = nom.id WHERE l.is_deleted = 0';
     
-    const queryParams = [];
+    const statsParams = [];
     if (filterType) {
       disbursedCountQuery += ' AND c.customer_type = ?';
       disbursedAmountQuery += ' AND c.customer_type = ?';
       pendingCountQuery += ' AND c.customer_type = ?';
       completedCountQuery += ' AND c.customer_type = ?';
       totalCountQuery += ' AND c.customer_type = ?';
+      statsParams.push(filterType);
+    }
+
+    const queryParams = [];
+    if (filterType) {
       countQuery += ' AND c.customer_type = ?';
       listQuery += ' AND c.customer_type = ?';
       queryParams.push(filterType);
     }
 
     if (status === 'disbursed' || status === 'active') {
-      countQuery += ' AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
-      listQuery += ' AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
+      countQuery += ' AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0 AND l.status != \'completed\'';
+      listQuery += ' AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0 AND l.status != \'completed\'';
     } else if (status === 'pending' || status === 'outstanding') {
       countQuery += ' AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
       listQuery += ' AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
@@ -121,34 +126,68 @@ router.get('/', auth, async (req, res) => {
       listQuery += ' AND l.status = \'completed\'';
     }
 
-    const [[{ count: disbursedCount }]] = await db.query(disbursedCountQuery, queryParams);
-    const [[{ amount: disbursedAmount }]] = await db.query(disbursedAmountQuery, queryParams);
-    const [[{ count: pendingCount }]] = await db.query(pendingCountQuery, queryParams);
-    const [[{ count: completedCount }]] = await db.query(completedCountQuery, queryParams);
-    const [[{ count: totalCount }]] = await db.query(totalCountQuery, queryParams);
+    if (search) {
+      const s = `%${search}%`;
+      countQuery += ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR c.mobile LIKE ? OR l.loan_code LIKE ? OR c.aadhaar_number LIKE ?)';
+      listQuery += ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR c.mobile LIKE ? OR l.loan_code LIKE ? OR c.aadhaar_number LIKE ?)';
+      queryParams.push(s, s, s, s, s);
+    }
+
+    if (loan_type && loan_type !== 'all') {
+      countQuery += ' AND l.loan_type = ?';
+      listQuery += ' AND l.loan_type = ?';
+      queryParams.push(loan_type);
+    }
+
+    if (nomineeFilter === 'with') {
+      countQuery += ' AND (c.nominee_id IS NOT NULL OR (c.nominee_name IS NOT NULL AND c.nominee_name != \'\'))';
+      listQuery += ' AND (c.nominee_id IS NOT NULL OR (c.nominee_name IS NOT NULL AND c.nominee_name != \'\'))';
+    } else if (nomineeFilter === 'without') {
+      countQuery += ' AND (c.nominee_id IS NULL AND (c.nominee_name IS NULL OR c.nominee_name = \'\'))';
+      listQuery += ' AND (c.nominee_id IS NULL AND (c.nominee_name IS NULL OR c.nominee_name = \'\'))';
+    }
+
+    const sortMap = {
+      loan_code: 'l.loan_code',
+      customer_name: 'c.name',
+      loan_amount: 'l.loan_amount',
+      disbursed_amount: 'l.disbursed_amount',
+      loan_type: 'l.loan_type',
+      status: 'l.status',
+      start_date: 'l.start_date',
+      created_at: 'l.created_at',
+      id: 'l.id'
+    };
+
+    const orderCol = sortMap[sortBy] || 'l.id';
+    const orderDir = String(sortOrder).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const orderClause = `ORDER BY ${orderCol} ${orderDir}`;
+
+    const [[{ count: disbursedCount }]] = await db.query(disbursedCountQuery, statsParams);
+    const [[{ amount: disbursedAmount }]] = await db.query(disbursedAmountQuery, statsParams);
+    const [[{ count: pendingCount }]] = await db.query(pendingCountQuery, statsParams);
+    const [[{ count: completedCount }]] = await db.query(completedCountQuery, statsParams);
+    const [[{ count: totalCount }]] = await db.query(totalCountQuery, statsParams);
 
     let loans;
-    let total = 0;
-    if (page && limit) {
+    const [[{ total: totalLoans }]] = await db.query(countQuery, queryParams);
+
+    if (page && limit && limit !== 'all' && limit !== 'All') {
       const p = parseInt(page) || 1;
-      const l = parseInt(limit) || 10;
+      const l = parseInt(limit) || 20;
       const offset = (p - 1) * l;
 
-      const [[{ total: totalLoans }]] = await db.query(countQuery, queryParams);
-      total = totalLoans;
-
-      const paginatedQuery = `${listQuery} ORDER BY l.id DESC LIMIT ? OFFSET ?`;
+      const paginatedQuery = `${listQuery} ${orderClause} LIMIT ? OFFSET ?`;
       const paginatedParams = [...queryParams, l, offset];
       [loans] = await db.query(paginatedQuery, paginatedParams);
     } else {
-      const fullQuery = `${listQuery} ORDER BY l.id DESC`;
+      const fullQuery = `${listQuery} ${orderClause}`;
       [loans] = await db.query(fullQuery, queryParams);
-      total = loans.length;
     }
 
     res.json({
       loans,
-      total,
+      total: totalLoans,
       stats: {
         totalCount,
         disbursedCount,

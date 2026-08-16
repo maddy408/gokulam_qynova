@@ -81,17 +81,30 @@ export default function CollectionPage({ customerType = 'default' }) {
   const handleSort = (field, order) => {
     setSortField(field);
     setSortOrder(order);
+    setCurrentPage(1);
+    fetchRecentLoans({ page: 1, sortBy: field, sortOrder: order });
   };
 
-  const fetchRecentLoans = async (page = 1) => {
+  const fetchRecentLoans = async (overrideParams = {}) => {
     setListLoading(true);
+    const p = overrideParams.page !== undefined ? overrideParams.page : currentPage;
+    const l = overrideParams.limit !== undefined ? overrideParams.limit : pageSize;
+    const sb = overrideParams.sortBy !== undefined ? overrideParams.sortBy : sortField;
+    const so = overrideParams.sortOrder !== undefined ? overrideParams.sortOrder : sortOrder;
+    const st = overrideParams.status !== undefined ? overrideParams.status : statusFilter;
+    const lt = overrideParams.loan_type !== undefined ? overrideParams.loan_type : typeFilter;
+
     try {
-      const res = await api.getLoans({ page, limit: pageSize, customer_type: customerType });
-      if (page === 1) {
-        setLoansList(res.loans || []);
-      } else {
-        setLoansList(prev => [...prev, ...(res.loans || [])]);
-      }
+      const res = await api.getLoans({ 
+        page: p, 
+        limit: l, 
+        customer_type: customerType,
+        sortBy: sb,
+        sortOrder: so,
+        status: st !== 'all' ? st : undefined,
+        loan_type: lt !== 'all' ? lt : undefined
+      });
+      setLoansList(res.loans || []);
       setTotalItems(res.total || 0);
     } catch (err) {
       console.error('Error fetching recent loans:', err);

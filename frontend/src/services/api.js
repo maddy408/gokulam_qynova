@@ -103,9 +103,11 @@ export const api = {
   // Customers
   getCustomers: async (filters = {}) => {
     const params = new URLSearchParams();
-    if (filters.page) params.append('page', filters.page);
-    if (filters.limit) params.append('limit', filters.limit);
-    if (filters.search) params.append('search', filters.search);
+    Object.keys(filters).forEach(key => {
+      if (filters[key] !== undefined && filters[key] !== null && filters[key] !== '') {
+        params.append(key, filters[key]);
+      }
+    });
     const queryString = params.toString();
     const url = queryString ? `${API_URL}/customers?${queryString}` : `${API_URL}/customers`;
     const res = await fetch(url, {
@@ -143,11 +145,11 @@ export const api = {
   // Loans
   getLoans: async (filters = {}) => {
     const params = new URLSearchParams();
-    if (filters.page) params.append('page', filters.page);
-    if (filters.limit) params.append('limit', filters.limit);
-    if (filters.customer_type) params.append('customer_type', filters.customer_type);
-    if (filters.status) params.append('status', filters.status);
-    if (filters.search) params.append('search', filters.search);
+    Object.keys(filters).forEach(key => {
+      if (filters[key] !== undefined && filters[key] !== null && filters[key] !== '') {
+        params.append(key, filters[key]);
+      }
+    });
     const queryString = params.toString();
     const url = queryString ? `${API_URL}/loans?${queryString}` : `${API_URL}/loans`;
     const res = await fetch(url, {
@@ -268,8 +270,11 @@ export const api = {
 
   getAuditLogs: async (filters = {}) => {
     const params = new URLSearchParams();
-    if (filters.page) params.append('page', filters.page);
-    if (filters.limit) params.append('limit', filters.limit);
+    Object.keys(filters).forEach(key => {
+      if (filters[key] !== undefined && filters[key] !== null && filters[key] !== '') {
+        params.append(key, filters[key]);
+      }
+    });
     const queryString = params.toString();
     const url = queryString ? `${API_URL}/reports/audit-logs?${queryString}` : `${API_URL}/reports/audit-logs`;
     const res = await fetch(url, {

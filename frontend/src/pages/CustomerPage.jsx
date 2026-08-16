@@ -3,7 +3,8 @@ import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { PlusCircle, Users, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2, Filter } from 'lucide-react';
 import { getPaginationRange } from '../utils/pagination';
-import { SortableHeader, sortTableData } from '../utils/tableUtils';
+import DataTablePagination from '../components/DataTablePagination';
+import { SortableHeader } from '../utils/tableUtils';
 
 export default function CustomerPage() {
   const { lang, t } = useLanguage();
@@ -66,15 +67,32 @@ export default function CustomerPage() {
   const [listLoading, setListLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
   const [searchQuery, setSearchQuery] = useState('');
-  const pageSize = 20;
+  const [sortField, setSortField] = useState('customer_code');
+  const [sortOrder, setSortOrder] = useState('asc');
+  const [nomineeFilter, setNomineeFilter] = useState('all');
 
-  const fetchCustomers = async (page = 1, append = false, search = searchQuery) => {
+  const fetchCustomers = async (overrideParams = {}) => {
     setListLoading(true);
+    const p = overrideParams.page !== undefined ? overrideParams.page : currentPage;
+    const l = overrideParams.limit !== undefined ? overrideParams.limit : pageSize;
+    const s = overrideParams.search !== undefined ? overrideParams.search : searchQuery;
+    const nf = overrideParams.nomineeFilter !== undefined ? overrideParams.nomineeFilter : nomineeFilter;
+    const sb = overrideParams.sortBy !== undefined ? overrideParams.sortBy : sortField;
+    const so = overrideParams.sortOrder !== undefined ? overrideParams.sortOrder : sortOrder;
+
     try {
-      const res = await api.getCustomers({ page, limit: pageSize, search });
-      setCustomers(prev => append ? [...prev, ...(res.data || [])] : (res.data || []));
-      setTotalItems(res.total || 0);
+      const res = await api.getCustomers({
+        page: p,
+        limit: l,
+        search: s,
+        nomineeFilter: nf,
+        sortBy: sb,
+        sortOrder: so
+      });
+      setCustomers(res.data || (Array.isArray(res) ? res : []));
+      setTotalItems(res.total || (Array.isArray(res) ? res.length : 0));
     } catch (err) {
       console.error(err);
     } finally {
@@ -83,19 +101,8 @@ export default function CustomerPage() {
   };
 
   useEffect(() => {
-    fetchCustomers(1, false);
+    fetchCustomers({ page: 1 });
   }, []);
-
-  const handleScroll = (e) => {
-    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
-    if (scrollHeight - scrollTop - clientHeight < 50) {
-      if (!listLoading && customers.length < totalItems) {
-        const nextPage = currentPage + 1;
-        setCurrentPage(nextPage);
-        fetchCustomers(nextPage, true, searchQuery);
-      }
-    }
-  };
 
   const handleNomineeBlur = () => {
     // Custom nominee names (text or numbers) are accepted as-is without requiring dropdown selection
@@ -207,24 +214,20 @@ export default function CustomerPage() {
     }
   };
 
-  // Sort and Filter state
-  const [sortField, setSortField] = useState('customer_code');
-  const [sortOrder, setSortOrder] = useState('asc');
-  const [nomineeFilter, setNomineeFilter] = useState('all');
-
   const handleSort = (field, order) => {
     setSortField(field);
     setSortOrder(order);
+    setCurrentPage(1);
+    fetchCustomers({ page: 1, sortBy: field, sortOrder: order });
   };
 
-  const filteredCustomers = customers.filter(cust => {
-    if (nomineeFilter === 'with') return !!cust.nominee_name;
-    if (nomineeFilter === 'without') return !cust.nominee_name;
-    return true;
-  });
+  const handleNomineeFilterChange = (val) => {
+    setNomineeFilter(val);
+    setCurrentPage(1);
+    fetchCustomers({ page: 1, nomineeFilter: val });
+  };
 
-  const sortedCustomers = sortTableData(filteredCustomers, sortField, sortOrder);
-  const paginatedCustomers = sortedCustomers;
+  const paginatedCustomers = customers;
 
   return (
     <div>
@@ -392,7 +395,7 @@ export default function CustomerPage() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     setCurrentPage(1);
-                    fetchCustomers(1, false, searchQuery);
+                    fetchCustomers({ page: 1, search: searchQuery });
                   }
                 }}
                 style={{ fontSize: '0.85rem', height: '36px', flex: 1, minWidth: '180px' }}
@@ -400,7 +403,7 @@ export default function CustomerPage() {
               <select
                 className="form-control"
                 value={nomineeFilter}
-                onChange={(e) => setNomineeFilter(e.target.value)}
+                onChange={(e) => handleNomineeFilterChange(e.target.value)}
                 style={{ fontSize: '0.85rem', height: '36px', width: 'auto', minWidth: '140px' }}
               >
                 <option value="all">{t.all || 'All'} (Nominee)</option>
@@ -412,7 +415,7 @@ export default function CustomerPage() {
                 className="btn btn-primary btn-sm" 
                 onClick={() => {
                   setCurrentPage(1);
-                  fetchCustomers(1, false, searchQuery);
+                  fetchCustomers({ page: 1, search: searchQuery });
                 }}
                 style={{ height: '36px', padding: '0 1rem' }}
               >
@@ -503,16 +506,21 @@ export default function CustomerPage() {
             </table>
           </div>
 
-          {/* Scroll Info */}
-          <div style={{ padding: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'center', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'center', gap: '0.5rem', alignItems: 'center' }}>
-            {listLoading ? (
-              <span>{lang === 'ta' ? 'மேலும் ஏற்றப்படுகிறது...' : 'Loading more...'}</span>
-            ) : (
-              <span>
-                {lang === 'ta' ? `${totalItems} வாடிக்கையாளர்களில் ${customers.length} பேர் காட்டப்படுகிறார்கள்` : `Showing ${customers.length} of ${totalItems} customers`}
-              </span>
-            )}
-          </div>
+          {/* Server-side Pagination & Rows Per Page */}
+          <DataTablePagination
+            currentPage={currentPage}
+            totalItems={totalItems}
+            pageSize={pageSize}
+            onPageChange={(page) => {
+              setCurrentPage(page);
+              fetchCustomers({ page });
+            }}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setCurrentPage(1);
+              fetchCustomers({ page: 1, limit: newSize });
+            }}
+          />
         </div>
 
         {/* Delete Confirmation Modal */}

@@ -5,7 +5,8 @@ import { Landmark, CheckCircle2, AlertCircle, RefreshCw, FileText, Trash2, Edit,
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
-import { SortableHeader, sortTableData } from '../utils/tableUtils';
+import DataTablePagination from '../components/DataTablePagination';
+import { SortableHeader } from '../utils/tableUtils';
 
 export default function LoanPage() {
   const { t, lang } = useLanguage();
@@ -38,54 +39,36 @@ export default function LoanPage() {
   const [listLoading, setListLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
   const [stats, setStats] = useState({ disbursedCount: 0, disbursedAmount: 0, pendingCount: 0 });
   const [searchQuery, setSearchQuery] = useState('');
-  const pageSize = 25;
+  const [sortField, setSortField] = useState('loan_code');
+  const [sortOrder, setSortOrder] = useState('asc');
+  const [typeFilter, setTypeFilter] = useState('all');
 
-  // Deletion modal state
-  const [deletingLoan, setDeletingLoan] = useState(null);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [showFormMobile, setShowFormMobile] = useState(false);
-
-  // Disburse edit modal state
-  const [editingDisburseLoan, setEditingDisburseLoan] = useState(null);
-  const [showDisburseModal, setShowDisburseModal] = useState(false);
-  const [disburseAmount, setDisburseAmount] = useState('');
-  const [disburseDate, setDisburseDate] = useState(new Date().toISOString().split('T')[0]);
-  const [newEmiAmount, setNewEmiAmount] = useState('');
-  const [disburseRemarks, setDisburseRemarks] = useState('');
-  const [customBalance, setCustomBalance] = useState('');
-  const [editingDisbursementLog, setEditingDisbursementLog] = useState(null);
-  const [disburseLoading, setDisburseLoading] = useState(false);
-  const [disburseError, setDisburseError] = useState('');
-
-  // Fetch customers on mount
-  useEffect(() => {
-    const fetchCustomersList = async () => {
-      try {
-        const data = await api.getCustomers();
-        setCustomers(data);
-      } catch (err) {
-        console.error('Error fetching customers:', err);
-      }
-    };
-    fetchCustomersList();
-  }, []);
-
-  // Fetch loans list and stats
-  const fetchLoans = async (page = 1, append = false, currentStatusFilter = statusFilter, search = searchQuery) => {
+  const fetchLoans = async (overrideParams = {}) => {
     setListLoading(true);
+    const p = overrideParams.page !== undefined ? overrideParams.page : currentPage;
+    const l = overrideParams.limit !== undefined ? overrideParams.limit : pageSize;
+    const st = overrideParams.status !== undefined ? overrideParams.status : statusFilter;
+    const lt = overrideParams.loan_type !== undefined ? overrideParams.loan_type : typeFilter;
+    const s = overrideParams.search !== undefined ? overrideParams.search : searchQuery;
+    const sb = overrideParams.sortBy !== undefined ? overrideParams.sortBy : sortField;
+    const so = overrideParams.sortOrder !== undefined ? overrideParams.sortOrder : sortOrder;
+
     try {
       const res = await api.getLoans({ 
-        page, 
-        limit: pageSize,
-        status: currentStatusFilter !== 'all' ? currentStatusFilter : undefined,
-        search
+        page: p, 
+        limit: l,
+        status: st !== 'all' ? st : undefined,
+        loan_type: lt !== 'all' ? lt : undefined,
+        search: s,
+        sortBy: sb,
+        sortOrder: so
       });
-      setLoansList(prev => append ? [...prev, ...(res.loans || [])] : (res.loans || []));
+      setLoansList(res.loans || []);
       setTotalItems(res.total || 0);
       if (res.stats) {
-        // Set stats defaults in case backend doesn't return totalCount/completedCount yet
         setStats({
           totalCount: res.stats.totalCount ?? 0,
           disbursedCount: res.stats.disbursedCount ?? 0,
@@ -102,35 +85,28 @@ export default function LoanPage() {
     }
   };
 
-  const [sortField, setSortField] = useState('loan_code');
-  const [sortOrder, setSortOrder] = useState('asc');
-  const [typeFilter, setTypeFilter] = useState('all');
-
   const handleSort = (field, order) => {
     setSortField(field);
     setSortOrder(order);
+    setCurrentPage(1);
+    fetchLoans({ page: 1, sortBy: field, sortOrder: order });
   };
 
   const handleStatusFilterChange = (status) => {
     setStatusFilter(status);
     setCurrentPage(1);
-    fetchLoans(1, false, status, searchQuery);
+    fetchLoans({ page: 1, status });
+  };
+
+  const handleTypeFilterChange = (typeVal) => {
+    setTypeFilter(typeVal);
+    setCurrentPage(1);
+    fetchLoans({ page: 1, loan_type: typeVal });
   };
 
   useEffect(() => {
-    fetchLoans(1, false);
+    fetchLoans({ page: 1 });
   }, []);
-
-  const handleScroll = (e) => {
-    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
-    if (scrollHeight - scrollTop - clientHeight < 50) {
-      if (!listLoading && loansList.length < totalItems) {
-        const nextPage = currentPage + 1;
-        setCurrentPage(nextPage);
-        fetchLoans(nextPage, true, statusFilter, searchQuery);
-      }
-    }
-  };
 
   // Sync selected customer text on selection change or load
   useEffect(() => {
@@ -617,7 +593,7 @@ export default function LoanPage() {
           <h3 className="card-title" style={{ margin: 0 }}>
             <FileText size={18} className="brand-icon" /> {t.loanMasterLedger}
           </h3>
-          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchLoans(1, false); }} disabled={listLoading}>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchLoans({ page: 1 }); }} disabled={listLoading}>
             {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
           </button>
         </div>
@@ -625,7 +601,7 @@ export default function LoanPage() {
         {/* Clickable Micro Stats Panel */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.5rem', marginBottom: '0.75rem' }}>
           <div 
-            onClick={() => setStatusFilter(statusFilter === 'disbursed' ? 'all' : 'disbursed')}
+            onClick={() => handleStatusFilterChange(statusFilter === 'disbursed' ? 'all' : 'disbursed')}
             style={{ 
               backgroundColor: statusFilter === 'disbursed' ? 'var(--info-light)' : 'var(--bg-tertiary)', 
               padding: '0.5rem 0.65rem', 
@@ -640,7 +616,7 @@ export default function LoanPage() {
           </div>
 
           <div 
-            onClick={() => setStatusFilter(statusFilter === 'disbursed' ? 'all' : 'disbursed')}
+            onClick={() => handleStatusFilterChange(statusFilter === 'disbursed' ? 'all' : 'disbursed')}
             style={{ 
               backgroundColor: statusFilter === 'disbursed' ? 'var(--primary-light)' : 'var(--bg-tertiary)', 
               padding: '0.5rem 0.65rem', 
@@ -680,7 +656,7 @@ export default function LoanPage() {
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 setCurrentPage(1);
-                fetchLoans(1, false, statusFilter, searchQuery);
+                fetchLoans({ page: 1, search: searchQuery });
               }
             }}
             style={{ fontSize: '0.85rem', height: '36px' }}
@@ -690,7 +666,7 @@ export default function LoanPage() {
             className="btn btn-primary btn-sm" 
             onClick={() => {
               setCurrentPage(1);
-              fetchLoans(1, false, statusFilter, searchQuery);
+              fetchLoans({ page: 1, search: searchQuery });
             }}
             style={{ height: '36px', padding: '0 1rem' }}
           >
@@ -702,7 +678,7 @@ export default function LoanPage() {
             onClick={() => {
               setSearchQuery('');
               setCurrentPage(1);
-              fetchLoans(1, false, statusFilter, '');
+              fetchLoans({ page: 1, search: '' });
             }}
             style={{ height: '36px', padding: '0 0.75rem' }}
           >
@@ -751,7 +727,7 @@ export default function LoanPage() {
             <select
               className="form-control"
               value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
+              onChange={(e) => handleTypeFilterChange(e.target.value)}
               style={{ fontSize: '0.75rem', height: '30px', padding: '0 0.5rem' }}
             >
               <option value="all">{t.allTypes || 'All Types'}</option>
@@ -813,118 +789,109 @@ export default function LoanPage() {
               </tr>
             </thead>
             <tbody>
-              {(() => {
-                const filtered = loansList.filter(loan => {
-                  if (typeFilter !== 'all' && loan.loan_type !== typeFilter) return false;
-                  return true;
-                });
-                const sorted = sortTableData(filtered, sortField, sortOrder);
+              {loansList.length === 0 ? (
+                <tr>
+                  <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
+                    {t.noLoansFound}
+                  </td>
+                </tr>
+              ) : (
+                loansList.map(loan => (
+                  <tr key={loan.id}>
+                    <td><span className="badge badge-info">{loan.loan_code}</span></td>
+                    <td>
+                      <div><strong>{loan.customer_name}</strong></div>
+                      <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>{loan.customer_code}</div>
+                      {loan.nominee_name && (
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                          {t.nominee || 'Nominee'}: <strong>{loan.nominee_name}</strong>
+                        </div>
+                      )}
+                    </td>
+                    <td><strong>₹{parseFloat(loan.loan_amount).toLocaleString('en-IN')}</strong></td>
+                    <td style={{ textTransform: 'capitalize' }}>
+                      <span className={`badge badge-${loan.loan_type === 'weekly' ? 'success' : 'info'}`}>
+                        {loan.loan_type === 'weekly' ? t.weekly : t.monthly}
+                      </span>
+                    </td>
+                    <td>₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}</td>
+                    <td>
+                      {loan.disbursed_amount ? (
+                        <div>
+                          <strong style={{ color: 'var(--info)' }}>₹{parseFloat(loan.disbursed_amount).toLocaleString('en-IN')}</strong>
+                          <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>{formatDate(loan.disbursed_date)}</div>
+                        </div>
+                      ) : (
+                        <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t.outstandingBalance}</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className={`badge badge-${loan.status === 'active' ? 'success' : (loan.status === 'completed' ? 'info' : 'warning')}`}>
+                        {loan.status === 'active' ? t.active : (loan.status === 'completed' ? t.completed : t.closed)}
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <div style={{ display: 'flex', gap: '0.3rem', justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '3px 7px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '3px' }}
+                          onClick={() => startEditAgreement(loan)}
+                          title={t.edit}
+                        >
+                          <Pencil size={12} /> {t.edit}
+                        </button>
 
-                if (sorted.length === 0) {
-                  return (
-                    <tr>
-                      <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
-                        {t.noLoansFound}
-                      </td>
-                    </tr>
-                  );
-                }
+                        <button
+                          className="btn btn-primary btn-sm"
+                          style={{ 
+                            padding: '3px 7px', 
+                            fontSize: '0.75rem', 
+                            display: 'flex', 
+                            alignItems: 'center', 
+                            gap: '3px',
+                            opacity: 1,
+                            cursor: 'pointer'
+                          }}
+                          onClick={() => {
+                            openDisburseModal(loan);
+                          }}
+                          title={loan.disbursed_amount ? t.editDisburseDetails : t.disburseChit}
+                        >
+                          <Edit size={12} /> {loan.disbursed_amount ? t.edit : t.disburseChit}
+                        </button>
 
-                return sorted.map(loan => {
-                  const isDisbursed = loan.disbursed_amount && parseFloat(loan.disbursed_amount) > 0;
-
-                    return (
-                      <tr key={loan.id}>
-                        <td><span className="badge badge-info">{loan.loan_code}</span></td>
-                        <td>
-                          <div><strong>{loan.customer_name}</strong></div>
-                          <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>{loan.customer_code}</div>
-                          {loan.nominee_name && (
-                            <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                              {t.nominee || 'Nominee'}: <strong>{loan.nominee_name}</strong>
-                            </div>
-                          )}
-                        </td>
-                        <td><strong>₹{parseFloat(loan.loan_amount).toLocaleString('en-IN')}</strong></td>
-                        <td style={{ textTransform: 'capitalize' }}>
-                          <span className={`badge badge-${loan.loan_type === 'weekly' ? 'success' : 'info'}`}>
-                            {loan.loan_type === 'weekly' ? t.weekly : t.monthly}
-                          </span>
-                        </td>
-                        <td>₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')}</td>
-                        <td>
-                          {loan.disbursed_amount ? (
-                            <div>
-                              <strong style={{ color: 'var(--info)' }}>₹{parseFloat(loan.disbursed_amount).toLocaleString('en-IN')}</strong>
-                              <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>{formatDate(loan.disbursed_date)}</div>
-                            </div>
-                          ) : (
-                            <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t.outstandingBalance}</span>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`badge badge-${loan.status === 'active' ? 'success' : (loan.status === 'completed' ? 'info' : 'warning')}`}>
-                            {loan.status === 'active' ? t.active : (loan.status === 'completed' ? t.completed : t.closed)}
-                          </span>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <div style={{ display: 'flex', gap: '0.3rem', justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ padding: '3px 7px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '3px' }}
-                                onClick={() => startEditAgreement(loan)}
-                                title={t.edit}
-                              >
-                                <Pencil size={12} /> {t.edit}
-                              </button>
-
-                            <button
-                              className="btn btn-primary btn-sm"
-                              style={{ 
-                                padding: '3px 7px', 
-                                fontSize: '0.75rem', 
-                                display: 'flex', 
-                                alignItems: 'center', 
-                                gap: '3px',
-                                opacity: 1,
-                                cursor: 'pointer'
-                              }}
-                              onClick={() => {
-                                openDisburseModal(loan);
-                              }}
-                              title={loan.disbursed_amount ? t.editDisburseDetails : t.disburseChit}
-                            >
-                              <Edit size={12} /> {loan.disbursed_amount ? t.edit : t.disburseChit}
-                            </button>
-
-                            <button
-                              className="btn btn-danger btn-sm"
-                              style={{ padding: '3px 6px' }}
-                              onClick={() => openDeleteConfirm(loan)}
-                              title={t.delete}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  });
-              })()}
+                        <button
+                          className="btn btn-danger btn-sm"
+                          style={{ padding: '3px 6px' }}
+                          onClick={() => openDeleteConfirm(loan)}
+                          title={t.delete}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
 
-        {/* Scroll Info */}
-        <div style={{ padding: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'center', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'center', gap: '0.5rem', alignItems: 'center' }}>
-          {listLoading ? (
-            <span>{t.loading}...</span>
-          ) : (
-            <span>
-              {t.showing} {loansList.length} / {totalItems} {t.entries}
-            </span>
-          )}
-        </div>
+        {/* Server-side Pagination & Rows Per Page */}
+        <DataTablePagination
+          currentPage={currentPage}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPageChange={(page) => {
+            setCurrentPage(page);
+            fetchLoans({ page });
+          }}
+          onPageSizeChange={(newSize) => {
+            setPageSize(newSize);
+            setCurrentPage(1);
+            fetchLoans({ page: 1, limit: newSize });
+          }}
+        />
       </div>
 
       {/* Delete Loan Confirmation Modal */}

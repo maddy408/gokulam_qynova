@@ -55,7 +55,7 @@ router.post('/', auth, async (req, res) => {
 
 // GET /api/customers
 router.get('/', auth, async (req, res) => {
-  const { page, limit, search } = req.query;
+  const { page, limit, search, nomineeFilter, sortBy, sortOrder } = req.query;
 
   try {
     let baseWhere = 'WHERE c.is_deleted = 0';
@@ -67,32 +67,52 @@ router.get('/', auth, async (req, res) => {
       params.push(s, s, s, s);
     }
 
-    if (page && limit) {
+    if (nomineeFilter === 'with') {
+      baseWhere += ' AND (c.nominee_id IS NOT NULL OR (c.nominee_name IS NOT NULL AND c.nominee_name != \'\'))';
+    } else if (nomineeFilter === 'without') {
+      baseWhere += ' AND (c.nominee_id IS NULL AND (c.nominee_name IS NULL OR c.nominee_name = \'\'))';
+    }
+
+    const sortMap = {
+      customer_code: 'c.customer_code',
+      name: 'c.name',
+      mobile: 'c.mobile',
+      address: 'c.address',
+      nominee_name: 'COALESCE(c.nominee_name, n.name)',
+      created_at: 'c.created_at'
+    };
+
+    const orderCol = sortMap[sortBy] || 'c.name';
+    const orderDir = String(sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+    const orderClause = `ORDER BY ${orderCol} ${orderDir}`;
+
+    const [[{ total }]] = await db.query(`SELECT COUNT(*) as total FROM customers c ${baseWhere}`, params);
+
+    let querySql = `SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile 
+                    FROM customers c 
+                    LEFT JOIN customers n ON c.nominee_id = n.id 
+                    ${baseWhere} 
+                    ${orderClause}`;
+
+    if (page && limit && limit !== 'all' && limit !== 'All') {
       const p = parseInt(page) || 1;
-      const l = parseInt(limit) || 10;
+      const l = parseInt(limit) || 20;
       const offset = (p - 1) * l;
-
-      const [[{ total }]] = await db.query(`SELECT COUNT(*) as total FROM customers c ${baseWhere}`, params);
-      
-      const querySql = `SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile 
-                        FROM customers c 
-                        LEFT JOIN customers n ON c.nominee_id = n.id 
-                        ${baseWhere} 
-                        ORDER BY c.name ASC LIMIT ? OFFSET ?`;
+      querySql += ' LIMIT ? OFFSET ?';
       const [rows] = await db.query(querySql, [...params, l, offset]);
-
       return res.json({
         data: rows,
         total: total
       });
     }
 
-    const querySql = `SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile 
-                      FROM customers c 
-                      LEFT JOIN customers n ON c.nominee_id = n.id 
-                      ${baseWhere} 
-                      ORDER BY c.name ASC`;
     const [rows] = await db.query(querySql, params);
+    if (page || limit) {
+      return res.json({
+        data: rows,
+        total: total
+      });
+    }
     res.json(rows);
   } catch (err) {
     console.error('Fetch customers error:', err);

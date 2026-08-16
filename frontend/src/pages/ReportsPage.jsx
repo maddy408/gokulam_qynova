@@ -6,6 +6,7 @@ import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
 import DataTablePagination from '../components/DataTablePagination';
+import { SortableHeader, sortTableData } from '../utils/tableUtils';
 
 export default function ReportsPage() {
   const { t, lang } = useLanguage();
@@ -51,6 +52,17 @@ export default function ReportsPage() {
   const [totalItems, setTotalItems] = useState(0);
   const [pageSize, setPageSize] = useState(20);
 
+  // Sort state
+  const [sortField, setSortField] = useState('');
+  const [sortOrder, setSortOrder] = useState('asc');
+
+  const handleSort = (field, order) => {
+    setSortField(field);
+    setSortOrder(order);
+    setCurrentPage(1);
+    fetchReportData(1, { sortBy: field, sortOrder: order });
+  };
+
   const handlePageSizeChange = (newSize) => {
     setPageSize(newSize);
     setCurrentPage(1);
@@ -88,10 +100,13 @@ export default function ReportsPage() {
   });
 
   // Fetch report data based on active tab and filters
-  const fetchReportData = async (pageNumber = currentPage) => {
+  const fetchReportData = async (pageNumber = currentPage, overrideParams = {}) => {
     setLoading(true);
     setError('');
     const page = typeof pageNumber === 'number' ? pageNumber : 1;
+    const sb = overrideParams.sortBy !== undefined ? overrideParams.sortBy : sortField;
+    const so = overrideParams.sortOrder !== undefined ? overrideParams.sortOrder : sortOrder;
+
     const filters = {
       ...(startDate ? { startDate } : {}),
       ...(endDate ? { endDate } : {}),
@@ -99,7 +114,8 @@ export default function ReportsPage() {
       page: page,
       limit: pageSize,
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
-      ...(selectedStaffId ? { staffId: selectedStaffId } : {})
+      ...(selectedStaffId ? { staffId: selectedStaffId } : {}),
+      ...(sb ? { sortBy: sb, sortOrder: so } : {})
     };
 
     try {
@@ -119,7 +135,7 @@ export default function ReportsPage() {
         setTotalItems(res.total || 0);
         setReportSummary(res.summary || null);
       } else {
-        const res = await api.getAuditLogs({ page: page, limit: pageSize });
+        const res = await api.getAuditLogs({ page: page, limit: pageSize, sortBy: sb, sortOrder: so });
         setAuditLogs(res.data || []);
         setTotalItems(res.total || 0);
         setReportSummary(null);
@@ -638,9 +654,6 @@ export default function ReportsPage() {
         };
 
         const activeData = getActiveData();
-        const totalPages = Math.ceil(totalItems / pageSize) || 1;
-        const startIndex = (currentPage - 1) * pageSize;
-        const endIndex = Math.min(startIndex + pageSize, totalItems);
         const paginatedData = isPrinting ? fullPrintData : activeData;
 
         return (
@@ -657,16 +670,16 @@ export default function ReportsPage() {
                   <table className="table">
                     <thead>
                       <tr>
-                        <th>{t.date}</th>
-                        <th>{t.fullName}</th>
-                        <th>{t.nominee}</th>
-                        <th>{t.customerCode}</th>
-                        <th>{t.loanCode}</th>
-                        <th>{t.loanType}</th>
-                        <th>{t.collectionAmount}</th>
+                        <SortableHeader label={t.date} field="payment_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.loanCode} field="loan_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.loanType} field="loan_type" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.collectionAmount} field="amount_received" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <th>{t.cashPortion}</th>
                         <th>{t.upiPortion}</th>
-                        <th>{t.mode}</th>
+                        <SortableHeader label={t.mode} field="payment_mode" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <th className="no-print">{t.collectedBy}</th>
                         <th className="no-print">{t.remarks}</th>
                       </tr>
@@ -730,16 +743,16 @@ export default function ReportsPage() {
                   <table className="table">
                     <thead>
                       <tr>
-                        <th>{t.dueDate}</th>
-                        <th>{t.fullName}</th>
-                        <th>{t.nominee}</th>
-                        <th>{t.customerCode}</th>
-                        <th>{t.loanCode}</th>
-                        <th>{t.loanType}</th>
-                        <th>{t.emiAmount}</th>
-                        <th>{t.paidAmount}</th>
-                        <th>{t.outstandingAmount}</th>
-                        <th>{t.installmentNo}</th>
+                        <SortableHeader label={t.dueDate} field="due_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.loanCode} field="loan_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.loanType} field="loan_type" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.emiAmount} field="amount_due" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.paidAmount} field="amount_paid" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.outstandingAmount} field="amount_due" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.installmentNo} field="installment_number" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <th className="no-print">{t.disbursedBy}</th>
                       </tr>
                     </thead>
@@ -809,16 +822,16 @@ export default function ReportsPage() {
                     <table className="table">
                       <thead>
                         <tr>
-                          <th>{t.fullName}</th>
-                          <th>{t.customerCode}</th>
-                          <th>{t.mobileNumber}</th>
-                          <th>{t.nominee}</th>
-                          <th>{t.loanCode} & {t.loanType}</th>
-                          <th>{t.totalLoanAmount}</th>
-                          <th>{t.disbursedAmountText}</th>
-                          <th>{t.paidAmount}</th>
-                          <th>{lang === 'ta' ? 'வசூல் செய்ய வேண்டியவை' : 'Pending to Collect'}</th>
-                          <th>{lang === 'ta' ? 'நிலுவை தவணைகள்' : 'Pending EMIs'}</th>
+                          <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.mobileNumber} field="mobile" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={`${t.loanCode} & ${t.loanType}`} field="loan_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.totalLoanAmount} field="loan_amount" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.disbursedAmountText} field="disbursed_amount" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.paidAmount} field="total_paid" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={lang === 'ta' ? 'வசூல் செய்ய வேண்டியவை' : 'Pending to Collect'} field="pending_amount" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={lang === 'ta' ? 'நிலுவை தவணைகள்' : 'Pending EMIs'} field="pending_emi_count" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         </tr>
                       </thead>
                       <tbody>
@@ -919,9 +932,9 @@ export default function ReportsPage() {
                   <table className="table">
                     <thead>
                       <tr>
-                        <th>{t.auditDateTime}</th>
-                        <th>{t.auditAction}</th>
-                        <th>{t.auditUser}</th>
+                        <SortableHeader label={t.auditDateTime} field="action_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.auditAction} field="action_type" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.auditUser} field="staff_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <th>{t.auditDetails}</th>
                       </tr>
                     </thead>

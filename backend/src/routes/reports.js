@@ -4,9 +4,9 @@ const db = require('../config/db');
 const auth = require('../middleware/auth');
 
 // GET /api/reports/collected
-// Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all')
+// Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all'), search, customerId, staffId, nomineeFilter, sortBy, sortOrder
 router.get('/collected', auth, async (req, res) => {
-  const { startDate, endDate, loanType, page, limit, customerId, staffId } = req.query;
+  const { startDate, endDate, loanType, page, limit, customerId, staffId, search, nomineeFilter, sortBy, sortOrder } = req.query;
 
   try {
     let baseWhere = ' WHERE 1=1';
@@ -32,45 +32,70 @@ router.get('/collected', auth, async (req, res) => {
       baseWhere += ' AND c.created_by = ?';
       params.push(staffId);
     }
+    if (search) {
+      baseWhere += ' AND (cust.name LIKE ? OR cust.customer_code LIKE ? OR cust.mobile LIKE ? OR l.loan_code LIKE ?)';
+      const s = `%${search}%`;
+      params.push(s, s, s, s);
+    }
+    if (nomineeFilter === 'with') {
+      baseWhere += ' AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND cust.nominee_name != \'\'))';
+    } else if (nomineeFilter === 'without') {
+      baseWhere += ' AND (cust.nominee_id IS NULL AND (cust.nominee_name IS NULL OR cust.nominee_name = \'\'))';
+    }
 
-    if (page && limit) {
+    const sortMap = {
+      payment_date: 'c.payment_date',
+      customer_name: 'cust.name',
+      customer_code: 'cust.customer_code',
+      loan_code: 'l.loan_code',
+      loan_type: 'l.loan_type',
+      amount_received: 'c.amount_received',
+      payment_mode: 'c.payment_mode',
+      collector_name: 'u.name'
+    };
+
+    const orderCol = sortMap[sortBy] || 'c.payment_date';
+    const orderDir = String(sortOrder).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const orderClause = `ORDER BY ${orderCol} ${orderDir}, c.id DESC`;
+
+    const countQuery = `
+      SELECT COUNT(*) as total
+      FROM collections c
+      JOIN loans l ON c.loan_id = l.id
+      JOIN customers cust ON l.customer_id = cust.id
+      ${baseWhere}
+    `;
+    const [[{ total }]] = await db.query(countQuery, params);
+
+    const sumQuery = `
+      SELECT 
+        COALESCE(SUM(c.amount_received), 0) as totalCollected,
+        COALESCE(SUM(c.amount_cash), 0) as totalCash,
+        COALESCE(SUM(c.amount_upi), 0) as totalUpi
+      FROM collections c
+      JOIN loans l ON c.loan_id = l.id
+      JOIN customers cust ON l.customer_id = cust.id
+      ${baseWhere}
+    `;
+    const [[summary]] = await db.query(sumQuery, params);
+
+    let dataQuery = `
+      SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
+      FROM collections c
+      JOIN loans l ON c.loan_id = l.id
+      JOIN customers cust ON l.customer_id = cust.id
+      LEFT JOIN customers nom ON cust.nominee_id = nom.id
+      LEFT JOIN users u ON c.created_by = u.id
+      ${baseWhere}
+      ${orderClause}
+    `;
+
+    if (page && limit && limit !== 'all' && limit !== 'All') {
       const p = parseInt(page) || 1;
-      const l = parseInt(limit) || 10;
+      const l = parseInt(limit) || 20;
       const offset = (p - 1) * l;
-
-      const countQuery = `
-        SELECT COUNT(*) as total
-        FROM collections c
-        JOIN loans l ON c.loan_id = l.id
-        JOIN customers cust ON l.customer_id = cust.id
-        ${baseWhere}
-      `;
-      const [[{ total }]] = await db.query(countQuery, params);
-
-      const dataQuery = `
-        SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
-        FROM collections c
-        JOIN loans l ON c.loan_id = l.id
-        JOIN customers cust ON l.customer_id = cust.id
-        LEFT JOIN customers nom ON cust.nominee_id = nom.id
-        LEFT JOIN users u ON c.created_by = u.id
-        ${baseWhere}
-        ORDER BY c.payment_date DESC, c.id DESC
-        LIMIT ? OFFSET ?
-      `;
+      dataQuery += ' LIMIT ? OFFSET ?';
       const [rows] = await db.query(dataQuery, [...params, l, offset]);
-
-      const sumQuery = `
-        SELECT 
-          COALESCE(SUM(c.amount_received), 0) as totalCollected,
-          COALESCE(SUM(c.amount_cash), 0) as totalCash,
-          COALESCE(SUM(c.amount_upi), 0) as totalUpi
-        FROM collections c
-        JOIN loans l ON c.loan_id = l.id
-        JOIN customers cust ON l.customer_id = cust.id
-        ${baseWhere}
-      `;
-      const [[summary]] = await db.query(sumQuery, params);
 
       return res.json({
         data: rows,
@@ -79,17 +104,14 @@ router.get('/collected', auth, async (req, res) => {
       });
     }
 
-    const dataQuery = `
-      SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
-      FROM collections c
-      JOIN loans l ON c.loan_id = l.id
-      JOIN customers cust ON l.customer_id = cust.id
-      LEFT JOIN customers nom ON cust.nominee_id = nom.id
-      LEFT JOIN users u ON c.created_by = u.id
-      ${baseWhere}
-      ORDER BY c.payment_date DESC, c.id DESC
-    `;
     const [rows] = await db.query(dataQuery, params);
+    if (page || limit) {
+      return res.json({
+        data: rows,
+        total: total,
+        summary: summary
+      });
+    }
     res.json(rows);
   } catch (err) {
     console.error('Collected report error:', err);
@@ -98,9 +120,9 @@ router.get('/collected', auth, async (req, res) => {
 });
 
 // GET /api/reports/pending
-// Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all')
+// Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all'), search, customerId, staffId, nomineeFilter, sortBy, sortOrder
 router.get('/pending', auth, async (req, res) => {
-  const { startDate, endDate, loanType, page, limit, customerId, staffId } = req.query;
+  const { startDate, endDate, loanType, page, limit, customerId, staffId, search, nomineeFilter, sortBy, sortOrder } = req.query;
 
   try {
     let baseWhere = ' WHERE es.status != \'paid\'';
@@ -126,45 +148,71 @@ router.get('/pending', auth, async (req, res) => {
       baseWhere += ' AND l.created_by = ?';
       params.push(staffId);
     }
+    if (search) {
+      baseWhere += ' AND (cust.name LIKE ? OR cust.customer_code LIKE ? OR cust.mobile LIKE ? OR l.loan_code LIKE ?)';
+      const s = `%${search}%`;
+      params.push(s, s, s, s);
+    }
+    if (nomineeFilter === 'with') {
+      baseWhere += ' AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND cust.nominee_name != \'\'))';
+    } else if (nomineeFilter === 'without') {
+      baseWhere += ' AND (cust.nominee_id IS NULL AND (cust.nominee_name IS NULL OR cust.nominee_name = \'\'))';
+    }
 
-    if (page && limit) {
+    const sortMap = {
+      due_date: 'es.due_date',
+      customer_name: 'cust.name',
+      customer_code: 'cust.customer_code',
+      loan_code: 'l.loan_code',
+      loan_type: 'l.loan_type',
+      installment_number: 'es.installment_number',
+      amount_due: 'es.amount_due',
+      amount_paid: 'es.amount_paid',
+      disbursed_by_name: 'u.name'
+    };
+
+    const orderCol = sortMap[sortBy] || 'es.due_date';
+    const orderDir = String(sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+    const orderClause = `ORDER BY ${orderCol} ${orderDir}, es.id ASC`;
+
+    const countQuery = `
+      SELECT COUNT(*) as total
+      FROM emi_schedules es
+      JOIN loans l ON es.loan_id = l.id
+      JOIN customers cust ON l.customer_id = cust.id
+      ${baseWhere}
+    `;
+    const [[{ total }]] = await db.query(countQuery, params);
+
+    const sumQuery = `
+      SELECT 
+        COALESCE(SUM(es.amount_due - es.amount_paid), 0) as totalOutstanding,
+        COALESCE(SUM(es.amount_due), 0) as totalDue,
+        COALESCE(SUM(es.amount_paid), 0) as totalPaid
+      FROM emi_schedules es
+      JOIN loans l ON es.loan_id = l.id
+      JOIN customers cust ON l.customer_id = cust.id
+      ${baseWhere}
+    `;
+    const [[summary]] = await db.query(sumQuery, params);
+
+    let dataQuery = `
+      SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
+      FROM emi_schedules es
+      JOIN loans l ON es.loan_id = l.id
+      JOIN customers cust ON l.customer_id = cust.id
+      LEFT JOIN customers nom ON cust.nominee_id = nom.id
+      LEFT JOIN users u ON l.created_by = u.id
+      ${baseWhere}
+      ${orderClause}
+    `;
+
+    if (page && limit && limit !== 'all' && limit !== 'All') {
       const p = parseInt(page) || 1;
-      const l = parseInt(limit) || 10;
+      const l = parseInt(limit) || 20;
       const offset = (p - 1) * l;
-
-      const countQuery = `
-        SELECT COUNT(*) as total
-        FROM emi_schedules es
-        JOIN loans l ON es.loan_id = l.id
-        JOIN customers cust ON l.customer_id = cust.id
-        ${baseWhere}
-      `;
-      const [[{ total }]] = await db.query(countQuery, params);
-
-      const dataQuery = `
-        SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
-        FROM emi_schedules es
-        JOIN loans l ON es.loan_id = l.id
-        JOIN customers cust ON l.customer_id = cust.id
-        LEFT JOIN customers nom ON cust.nominee_id = nom.id
-        LEFT JOIN users u ON l.created_by = u.id
-        ${baseWhere}
-        ORDER BY es.due_date ASC, es.id ASC
-        LIMIT ? OFFSET ?
-      `;
+      dataQuery += ' LIMIT ? OFFSET ?';
       const [rows] = await db.query(dataQuery, [...params, l, offset]);
-
-      const sumQuery = `
-        SELECT 
-          COALESCE(SUM(es.amount_due - es.amount_paid), 0) as totalOutstanding,
-          COALESCE(SUM(es.amount_due), 0) as totalDue,
-          COALESCE(SUM(es.amount_paid), 0) as totalPaid
-        FROM emi_schedules es
-        JOIN loans l ON es.loan_id = l.id
-        JOIN customers cust ON l.customer_id = cust.id
-        ${baseWhere}
-      `;
-      const [[summary]] = await db.query(sumQuery, params);
 
       return res.json({
         data: rows,
@@ -173,17 +221,14 @@ router.get('/pending', auth, async (req, res) => {
       });
     }
 
-    const dataQuery = `
-      SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
-      FROM emi_schedules es
-      JOIN loans l ON es.loan_id = l.id
-      JOIN customers cust ON l.customer_id = cust.id
-      LEFT JOIN customers nom ON cust.nominee_id = nom.id
-      LEFT JOIN users u ON l.created_by = u.id
-      ${baseWhere}
-      ORDER BY es.due_date ASC, es.id ASC
-    `;
     const [rows] = await db.query(dataQuery, params);
+    if (page || limit) {
+      return res.json({
+        data: rows,
+        total: total,
+        summary: summary
+      });
+    }
     res.json(rows);
   } catch (err) {
     console.error('Pending report error:', err);
@@ -193,7 +238,7 @@ router.get('/pending', auth, async (req, res) => {
 
 // GET /api/reports/audit-logs
 router.get('/audit-logs', auth, async (req, res) => {
-  const { page, limit } = req.query;
+  const { page, limit, search, sortBy, sortOrder } = req.query;
 
   try {
     const unionQuery = `
@@ -271,18 +316,36 @@ router.get('/audit-logs', auth, async (req, res) => {
       )
     `;
 
-    if (page && limit) {
+    let outerWhere = ' WHERE 1=1';
+    const params = [];
+    if (search) {
+      outerWhere += ' AND (combined.action_type LIKE ? OR combined.staff_name LIKE ? OR combined.details LIKE ?)';
+      const s = `%${search}%`;
+      params.push(s, s, s);
+    }
+
+    const sortMap = {
+      action_date: 'combined.action_date',
+      action_type: 'combined.action_type',
+      staff_name: 'combined.staff_name',
+      details: 'combined.details'
+    };
+
+    const orderCol = sortMap[sortBy] || 'combined.action_date';
+    const orderDir = String(sortOrder).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const orderClause = `ORDER BY ${orderCol} ${orderDir}`;
+
+    const countQuery = `SELECT COUNT(*) as total FROM (${unionQuery}) as combined ${outerWhere}`;
+    const [[{ total }]] = await db.query(countQuery, params);
+
+    let dataQuery = `SELECT * FROM (${unionQuery}) as combined ${outerWhere} ${orderClause}`;
+
+    if (page && limit && limit !== 'all' && limit !== 'All') {
       const p = parseInt(page) || 1;
-      const l = parseInt(limit) || 10;
+      const l = parseInt(limit) || 20;
       const offset = (p - 1) * l;
-
-      // Count query
-      const countQuery = `SELECT COUNT(*) as total FROM (${unionQuery}) as combined`;
-      const [[{ total }]] = await db.query(countQuery);
-
-      // Data query
-      const dataQuery = `${unionQuery} ORDER BY action_date DESC LIMIT ? OFFSET ?`;
-      const [rows] = await db.query(dataQuery, [l, offset]);
+      dataQuery += ' LIMIT ? OFFSET ?';
+      const [rows] = await db.query(dataQuery, [...params, l, offset]);
 
       return res.json({
         data: rows,
@@ -290,8 +353,13 @@ router.get('/audit-logs', auth, async (req, res) => {
       });
     }
 
-    const dataQuery = `${unionQuery} ORDER BY action_date DESC LIMIT 100`;
-    const [rows] = await db.query(dataQuery);
+    const [rows] = await db.query(dataQuery, params);
+    if (page || limit) {
+      return res.json({
+        data: rows,
+        total: total
+      });
+    }
     res.json(rows);
   } catch (err) {
     console.error('Audit logs query error:', err);
