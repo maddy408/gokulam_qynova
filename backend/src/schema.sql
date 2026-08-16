@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS customers (
     nominee_id INT NULL,
     nominee_name VARCHAR(255) NULL,
     aadhaar_number VARCHAR(20) NULL,
+    is_deleted TINYINT(1) DEFAULT 0,
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -53,6 +54,7 @@ CREATE TABLE IF NOT EXISTS loans (
     loan_code VARCHAR(50) UNIQUE NOT NULL,
     loan_amount DECIMAL(15, 2) NOT NULL,
     emi_amount DECIMAL(15, 2) NOT NULL,
+    agreement_emi DECIMAL(15, 2) DEFAULT NULL,
     loan_type ENUM('weekly', 'monthly') NOT NULL,
     no_of_count INT NOT NULL,
     start_date DATE NOT NULL,
@@ -61,6 +63,8 @@ CREATE TABLE IF NOT EXISTS loans (
     disbursed_date DATE DEFAULT NULL,
     document_charges DECIMAL(15, 2) DEFAULT 0.00,
     excess_balance DECIMAL(15, 2) DEFAULT 0.00,
+    disbursement_status VARCHAR(50) DEFAULT 'pending',
+    is_deleted TINYINT(1) DEFAULT 0,
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -80,6 +84,7 @@ CREATE TABLE IF NOT EXISTS emi_schedules (
     amount_paid DECIMAL(15, 2) DEFAULT 0.00,
     status ENUM('pending', 'paid', 'partially_paid') DEFAULT 'pending',
     paid_date DATE NULL,
+    is_deleted TINYINT(1) DEFAULT 0,
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -103,6 +108,7 @@ CREATE TABLE IF NOT EXISTS collections (
     payment_date DATE NOT NULL,
     remarks TEXT,
     collection_group VARCHAR(50) NULL,
+    is_deleted TINYINT(1) DEFAULT 0,
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -124,7 +130,7 @@ CREATE TABLE IF NOT EXISTS disbursement_settings (
     UNIQUE KEY uq_type_count (loan_type, min_count)
 );
 
--- 9. Loan Disbursements Table (Multiple / Partial Disbursement Log)
+-- 8. Loan Disbursements Table (Multiple / Partial Disbursement Log)
 CREATE TABLE IF NOT EXISTS loan_disbursements (
     id INT AUTO_INCREMENT PRIMARY KEY,
     loan_id INT NOT NULL,
@@ -140,3 +146,17 @@ CREATE TABLE IF NOT EXISTS loan_disbursements (
     FOREIGN KEY (created_by) REFERENCES users(id)
 );
 
+-- Indexes for performance
+CREATE INDEX IF NOT EXISTS idx_cust_deleted ON customers (is_deleted);
+CREATE INDEX IF NOT EXISTS idx_cust_type ON customers (customer_type);
+CREATE INDEX IF NOT EXISTS idx_cust_name ON customers (name);
+CREATE INDEX IF NOT EXISTS idx_cust_mobile ON customers (mobile);
+
+CREATE INDEX IF NOT EXISTS idx_loans_deleted ON loans (is_deleted);
+CREATE INDEX IF NOT EXISTS idx_loans_type ON loans (loan_type);
+CREATE INDEX IF NOT EXISTS idx_loans_status ON loans (status);
+
+CREATE INDEX IF NOT EXISTS idx_emi_deleted ON emi_schedules (is_deleted);
+CREATE INDEX IF NOT EXISTS idx_emi_status ON emi_schedules (status);
+
+CREATE INDEX IF NOT EXISTS idx_coll_deleted ON collections (is_deleted);
