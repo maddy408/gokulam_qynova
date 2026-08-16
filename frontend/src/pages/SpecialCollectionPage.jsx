@@ -4,6 +4,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCircle2, RefreshCw, User, Eye, RotateCcw } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
+import DataTablePagination from '../components/DataTablePagination';
 
 export default function SpecialCollectionPage() {
   const { lang, t } = useLanguage();
@@ -53,6 +54,10 @@ export default function SpecialCollectionPage() {
   const [editBatchItems, setEditBatchItems] = useState([]);
   const [editBatchError, setEditBatchError] = useState('');
   const [editBatchLoading, setEditBatchLoading] = useState(false);
+
+  // Pagination state for recent summaries
+  const [recentPage, setRecentPage] = useState(1);
+  const [recentPageSize, setRecentPageSize] = useState(10);
 
   // Fetch recent summaries on mount
   const fetchRecentSummaries = async () => {
@@ -990,60 +995,77 @@ export default function SpecialCollectionPage() {
                   </td>
                 </tr>
               ) : (
-                recentSummaries.map((summary, idx) => (
-                  <tr key={summary.collection_group}>
-                    <td>
-                      <span className="badge badge-info">{summary.collection_group}</span>
-                      {idx === 0 && <span className="badge badge-success" style={{ marginLeft: '4px', fontSize: '0.65rem' }}>Latest</span>}
-                    </td>
-                    <td>{formatDate(summary.payment_date)}</td>
-                    <td><strong>{summary.total_loans} {t.accounts}</strong></td>
-                    <td style={{ color: 'var(--primary)', fontWeight: 700 }}>
-                      ₹{summary.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                    </td>
-                    <td>
-                      <div style={{ fontSize: '0.75rem' }}>{t.cash}: ₹{summary.total_cash.toLocaleString('en-IN')}</div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t.upi}: ₹{summary.total_upi.toLocaleString('en-IN')}</div>
-                    </td>
-                    <td><span className="badge badge-warning">{summary.payment_mode}</span></td>
-                    <td>{summary.created_by_name && summary.created_by_name !== 'Staff' && summary.created_by_name !== 'Employee' ? summary.created_by_name : t.member}</td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                          onClick={() => setSelectedSummaryModal(summary)}
-                          title={t.details}
-                        >
-                          <Eye size={14} /> {t.details}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                          onClick={() => loadBatchToBasket(summary.items || [])}
-                          title={t.loadPreviousBatch}
-                        >
-                          <RotateCcw size={14} /> {t.addToBasket}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                          onClick={() => handleCancelBatch(summary.collection_group)}
-                          title={lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
-                        >
-                          {lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                (() => {
+                  const numPageSize = recentPageSize === 'all' ? recentSummaries.length : Number(recentPageSize);
+                  const startIndex = (recentPage - 1) * numPageSize;
+                  const pageItems = recentSummaries.slice(startIndex, startIndex + numPageSize);
+
+                  return pageItems.map((summary, idx) => (
+                    <tr key={summary.collection_group}>
+                      <td>
+                        <span className="badge badge-info">{summary.collection_group}</span>
+                        {(startIndex + idx) === 0 && <span className="badge badge-success" style={{ marginLeft: '4px', fontSize: '0.65rem' }}>Latest</span>}
+                      </td>
+                      <td>{formatDate(summary.payment_date)}</td>
+                      <td><strong>{summary.total_loans} {t.accounts}</strong></td>
+                      <td style={{ color: 'var(--primary)', fontWeight: 700 }}>
+                        ₹{summary.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td>
+                        <div style={{ fontSize: '0.75rem' }}>{t.cash}: ₹{summary.total_cash.toLocaleString('en-IN')}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t.upi}: ₹{summary.total_upi.toLocaleString('en-IN')}</div>
+                      </td>
+                      <td><span className="badge badge-warning">{summary.payment_mode}</span></td>
+                      <td>{summary.created_by_name && summary.created_by_name !== 'Staff' && summary.created_by_name !== 'Employee' ? summary.created_by_name : t.member}</td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                            onClick={() => setSelectedSummaryModal(summary)}
+                            title={t.details}
+                          >
+                            <Eye size={14} /> {t.details}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                            onClick={() => loadBatchToBasket(summary.items || [])}
+                            title={t.loadPreviousBatch}
+                          >
+                            <RotateCcw size={14} /> {t.addToBasket}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                            onClick={() => handleCancelBatch(summary.collection_group)}
+                            title={lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
+                          >
+                            {lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ));
+                })()
               )}
             </tbody>
           </table>
         </div>
+
+        <DataTablePagination
+          currentPage={recentPage}
+          totalItems={recentSummaries.length}
+          pageSize={recentPageSize}
+          onPageChange={setRecentPage}
+          onPageSizeChange={(newSize) => {
+            setRecentPageSize(newSize);
+            setRecentPage(1);
+          }}
+        />
       </div>
 
       {/* Summary Breakdown Modal */}

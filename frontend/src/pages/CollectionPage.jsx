@@ -5,6 +5,7 @@ import { Search, IndianRupee, Calendar, User, FileText, CheckCircle2, AlertCircl
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
+import { SortableHeader, sortTableData } from '../utils/tableUtils';
 
 export default function CollectionPage({ customerType = 'default' }) {
   const { lang, t } = useLanguage();
@@ -71,6 +72,16 @@ export default function CollectionPage({ customerType = 'default' }) {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const pageSize = 25;
+
+  const [sortField, setSortField] = useState('loan_code');
+  const [sortOrder, setSortOrder] = useState('asc');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  const handleSort = (field, order) => {
+    setSortField(field);
+    setSortOrder(order);
+  };
 
   const fetchRecentLoans = async (page = 1) => {
     setListLoading(true);
@@ -1216,42 +1227,125 @@ export default function CollectionPage({ customerType = 'default' }) {
 
           {/* Recent Loan Agreements Table */}
           <div className="card">
-            <h3 className="card-title">
-              <FileText size={20} className="brand-icon" />
-              {t.collectionLedger}
-            </h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+              <h3 className="card-title" style={{ margin: 0 }}>
+                <FileText size={20} className="brand-icon" />
+                {t.collectionLedger}
+              </h3>
+
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <select
+                  className="form-control"
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                  style={{ fontSize: '0.8rem', height: '32px', padding: '0 0.5rem' }}
+                >
+                  <option value="all">{t.allTypes || 'All Types'}</option>
+                  <option value="weekly">{t.weekly || 'Weekly'}</option>
+                  <option value="monthly">{t.monthly || 'Monthly'}</option>
+                </select>
+
+                <select
+                  className="form-control"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  style={{ fontSize: '0.8rem', height: '32px', padding: '0 0.5rem' }}
+                >
+                  <option value="all">{t.allStatuses || 'All Statuses'}</option>
+                  <option value="disbursed">{t.active || 'Active'}</option>
+                  <option value="completed">{t.completed || 'Completed'}</option>
+                </select>
+              </div>
+            </div>
 
             <div className="table-wrapper" onScroll={handleListScroll} style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
               <table className="table" style={{ fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
-                    <th>{t.code}</th>
-                    <th>{t.fullName}</th>
-                    <th>{t.customerCode}</th>
-                    <th>{t.amount}</th>
-                    <th>{t.emiAmount}</th>
-                    <th>{t.loanType}</th>
+                    <SortableHeader
+                      label={t.code}
+                      field="loan_code"
+                      currentSortField={sortField}
+                      currentSortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
+                    <SortableHeader
+                      label={t.fullName}
+                      field="customer_name"
+                      currentSortField={sortField}
+                      currentSortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
+                    <SortableHeader
+                      label={t.customerCode}
+                      field="customer_code"
+                      currentSortField={sortField}
+                      currentSortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
+                    <SortableHeader
+                      label={t.amount}
+                      field="loan_amount"
+                      currentSortField={sortField}
+                      currentSortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
+                    <SortableHeader
+                      label={t.emiAmount}
+                      field="emi_amount"
+                      currentSortField={sortField}
+                      currentSortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
+                    <SortableHeader
+                      label={t.loanType}
+                      field="loan_type"
+                      currentSortField={sortField}
+                      currentSortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
                     <th>{t.disbursedDetails}</th>
-                    <th>{t.status}</th>
+                    <SortableHeader
+                      label={t.status}
+                      field="status"
+                      currentSortField={sortField}
+                      currentSortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
                     <th>{t.actions}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {listLoading && currentPage === 1 ? (
-                    <tr>
-                      <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                        <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
-                      </td>
-                    </tr>
-                  ) : loansList.length === 0 ? (
-                    <tr>
-                      <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                        {t.noLoansFound}
-                      </td>
-                    </tr>
-                  ) : (
-                    <>
-                      {loansList.map(loan => (
+                  {(() => {
+                    const filtered = loansList.filter(loan => {
+                      if (typeFilter !== 'all' && loan.loan_type !== typeFilter) return false;
+                      if (statusFilter === 'disbursed' && (!loan.disbursed_amount || parseFloat(loan.disbursed_amount) <= 0)) return false;
+                      if (statusFilter === 'completed' && loan.status !== 'completed') return false;
+                      return true;
+                    });
+                    const sorted = sortTableData(filtered, sortField, sortOrder);
+
+                    if (listLoading && currentPage === 1) {
+                      return (
+                        <tr>
+                          <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                            <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    if (sorted.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                            {t.noLoansFound}
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    return sorted.map(loan => (
                         <tr key={loan.id}>
                           <td><span className="badge badge-info">{loan.loan_code}</span></td>
                           <td><strong>{loan.customer_name}</strong></td>
@@ -1281,16 +1375,8 @@ export default function CollectionPage({ customerType = 'default' }) {
                             </button>
                           </td>
                         </tr>
-                      ))}
-                      {listLoading && (
-                        <tr>
-                          <td colSpan="9" style={{ textAlign: 'center', padding: '1rem', color: 'var(--text-muted)' }}>
-                            <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}...
-                          </td>
-                        </tr>
-                      )}
-                    </>
-                  )}
+                      ));
+                    })()}
                 </tbody>
               </table>
             </div>

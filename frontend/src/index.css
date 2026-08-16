@@ -1293,3 +1293,61 @@ button, input, select, textarea {
   }
 }
 
+/* Sortable Table Headers & Filter Toolbars */
+th.sortable-header {
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--transition-fast);
+  white-space: nowrap;
+}
+
+th.sortable-header:hover {
+  background-color: var(--bg-tertiary);
+  color: var(--primary-hover);
+}
+
+.sort-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  vertical-align: middle;
+  opacity: 0.5;
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+th.sortable-header:hover .sort-icon,
+.sort-icon.active {
+  opacity: 1;
+  color: var(--primary);
+}
+
+.table-filter-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0.8rem;
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-md);
+  margin-bottom: 0.75rem;
+}
+
+.table-filter-toolbar .form-control {
+  height: 34px;
+  font-size: 0.825rem;
+  padding: 0.25rem 0.6rem;
+}
+
+.rows-per-page-select {
+  height: 32px;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.8rem;
+  border-radius: var(--border-radius-sm);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+

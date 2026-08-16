@@ -5,6 +5,7 @@ import { Landmark, CheckCircle2, AlertCircle, RefreshCw, FileText, Trash2, Edit,
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
+import { SortableHeader, sortTableData } from '../utils/tableUtils';
 
 export default function LoanPage() {
   const { t, lang } = useLanguage();
@@ -99,6 +100,15 @@ export default function LoanPage() {
     } finally {
       setListLoading(false);
     }
+  };
+
+  const [sortField, setSortField] = useState('loan_code');
+  const [sortOrder, setSortOrder] = useState('asc');
+  const [typeFilter, setTypeFilter] = useState('all');
+
+  const handleSort = (field, order) => {
+    setSortField(field);
+    setSortOrder(order);
   };
 
   const handleStatusFilterChange = (status) => {
@@ -700,40 +710,55 @@ export default function LoanPage() {
           </button>
         </div>
 
-        {/* Status Filter Tab Buttons */}
-        <div style={{ display: 'flex', gap: '0.35rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
-          <button 
-            type="button"
-            className={`btn btn-sm ${statusFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => handleStatusFilterChange('all')}
-            style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
-          >
-            {t.all} ({stats.totalCount})
-          </button>
-          <button 
-            type="button"
-            className={`btn btn-sm ${statusFilter === 'disbursed' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => handleStatusFilterChange('disbursed')}
-            style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
-          >
-            {t.active} ({stats.disbursedCount})
-          </button>
-          <button 
-            type="button"
-            className={`btn btn-sm ${statusFilter === 'pending' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => handleStatusFilterChange('pending')}
-            style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
-          >
-            {t.outstandingBalance} ({stats.pendingCount})
-          </button>
-          <button 
-            type="button"
-            className={`btn btn-sm ${statusFilter === 'completed' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => handleStatusFilterChange('completed')}
-            style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
-          >
-            {t.completed} ({stats.completedCount})
-          </button>
+        {/* Status & Type Filter Toolbar */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+            <button 
+              type="button"
+              className={`btn btn-sm ${statusFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => handleStatusFilterChange('all')}
+              style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
+            >
+              {t.all} ({stats.totalCount})
+            </button>
+            <button 
+              type="button"
+              className={`btn btn-sm ${statusFilter === 'disbursed' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => handleStatusFilterChange('disbursed')}
+              style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
+            >
+              {t.active} ({stats.disbursedCount})
+            </button>
+            <button 
+              type="button"
+              className={`btn btn-sm ${statusFilter === 'pending' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => handleStatusFilterChange('pending')}
+              style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
+            >
+              {t.outstandingBalance} ({stats.pendingCount})
+            </button>
+            <button 
+              type="button"
+              className={`btn btn-sm ${statusFilter === 'completed' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => handleStatusFilterChange('completed')}
+              style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
+            >
+              {t.completed} ({stats.completedCount})
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <select
+              className="form-control"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              style={{ fontSize: '0.75rem', height: '30px', padding: '0 0.5rem' }}
+            >
+              <option value="all">{t.allTypes || 'All Types'}</option>
+              <option value="weekly">{t.weekly || 'Weekly'}</option>
+              <option value="monthly">{t.monthly || 'Monthly'}</option>
+            </select>
+          </div>
         </div>
 
         {/* Agreements Table */}
@@ -741,25 +766,71 @@ export default function LoanPage() {
           <table className="table" style={{ fontSize: '0.8rem' }}>
             <thead>
               <tr>
-                <th>{t.code}</th>
-                <th>{t.fullName}</th>
-                <th>{t.amount}</th>
-                <th>{t.loanType}</th>
-                <th>{t.emiAmount}</th>
+                <SortableHeader
+                  label={t.code}
+                  field="loan_code"
+                  currentSortField={sortField}
+                  currentSortOrder={sortOrder}
+                  onSort={handleSort}
+                />
+                <SortableHeader
+                  label={t.fullName}
+                  field="customer_name"
+                  currentSortField={sortField}
+                  currentSortOrder={sortOrder}
+                  onSort={handleSort}
+                />
+                <SortableHeader
+                  label={t.amount}
+                  field="loan_amount"
+                  currentSortField={sortField}
+                  currentSortOrder={sortOrder}
+                  onSort={handleSort}
+                />
+                <SortableHeader
+                  label={t.loanType}
+                  field="loan_type"
+                  currentSortField={sortField}
+                  currentSortOrder={sortOrder}
+                  onSort={handleSort}
+                />
+                <SortableHeader
+                  label={t.emiAmount}
+                  field="emi_amount"
+                  currentSortField={sortField}
+                  currentSortOrder={sortOrder}
+                  onSort={handleSort}
+                />
                 <th>{t.disbursedDetails}</th>
-                <th>{t.status}</th>
+                <SortableHeader
+                  label={t.status}
+                  field="status"
+                  currentSortField={sortField}
+                  currentSortOrder={sortOrder}
+                  onSort={handleSort}
+                />
                 <th style={{ textAlign: 'right' }}>{t.actions}</th>
               </tr>
             </thead>
             <tbody>
-              {loansList.length === 0 ? (
-                <tr>
-                  <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
-                    {t.noLoansFound}
-                  </td>
-                </tr>
-              ) : (
-                loansList.map(loan => {
+              {(() => {
+                const filtered = loansList.filter(loan => {
+                  if (typeFilter !== 'all' && loan.loan_type !== typeFilter) return false;
+                  return true;
+                });
+                const sorted = sortTableData(filtered, sortField, sortOrder);
+
+                if (sorted.length === 0) {
+                  return (
+                    <tr>
+                      <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
+                        {t.noLoansFound}
+                      </td>
+                    </tr>
+                  );
+                }
+
+                return sorted.map(loan => {
                   const isDisbursed = loan.disbursed_amount && parseFloat(loan.disbursed_amount) > 0;
 
                     return (
@@ -838,8 +909,8 @@ export default function LoanPage() {
                         </td>
                       </tr>
                     );
-                  })
-              )}
+                  });
+              })()}
             </tbody>
           </table>
         </div>

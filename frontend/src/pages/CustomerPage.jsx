@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { PlusCircle, Users, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2 } from 'lucide-react';
+import { PlusCircle, Users, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2, Filter } from 'lucide-react';
 import { getPaginationRange } from '../utils/pagination';
+import { SortableHeader, sortTableData } from '../utils/tableUtils';
 
 export default function CustomerPage() {
   const { lang, t } = useLanguage();
@@ -206,10 +207,24 @@ export default function CustomerPage() {
     }
   };
 
-  const totalPages = Math.ceil(totalItems / pageSize) || 1;
-  const startIndex = (currentPage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, totalItems);
-  const paginatedCustomers = customers;
+  // Sort and Filter state
+  const [sortField, setSortField] = useState('customer_code');
+  const [sortOrder, setSortOrder] = useState('asc');
+  const [nomineeFilter, setNomineeFilter] = useState('all');
+
+  const handleSort = (field, order) => {
+    setSortField(field);
+    setSortOrder(order);
+  };
+
+  const filteredCustomers = customers.filter(cust => {
+    if (nomineeFilter === 'with') return !!cust.nominee_name;
+    if (nomineeFilter === 'without') return !cust.nominee_name;
+    return true;
+  });
+
+  const sortedCustomers = sortTableData(filteredCustomers, sortField, sortOrder);
+  const paginatedCustomers = sortedCustomers;
 
   return (
     <div>
@@ -367,7 +382,7 @@ export default function CustomerPage() {
                 {listLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
               </button>
             </div>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
               <input
                 type="text"
                 className="form-control"
@@ -380,8 +395,18 @@ export default function CustomerPage() {
                     fetchCustomers(1, false, searchQuery);
                   }
                 }}
-                style={{ fontSize: '0.85rem', height: '36px' }}
+                style={{ fontSize: '0.85rem', height: '36px', flex: 1, minWidth: '180px' }}
               />
+              <select
+                className="form-control"
+                value={nomineeFilter}
+                onChange={(e) => setNomineeFilter(e.target.value)}
+                style={{ fontSize: '0.85rem', height: '36px', width: 'auto', minWidth: '140px' }}
+              >
+                <option value="all">{t.all || 'All'} (Nominee)</option>
+                <option value="with">{lang === 'ta' ? 'வாரிசுதாரருடன்' : 'With Nominee'}</option>
+                <option value="without">{lang === 'ta' ? 'வாரிசுதாரர் இன்றி' : 'Without Nominee'}</option>
+              </select>
               <button 
                 type="button" 
                 className="btn btn-primary btn-sm" 
@@ -400,10 +425,34 @@ export default function CustomerPage() {
             <table className="table">
               <thead>
                 <tr>
-                  <th>{t.code}</th>
-                  <th>{t.fullName}</th>
-                  <th>{t.mobileNumber}</th>
-                  <th>{t.aadhaarNumber || 'ஆதார் எண்'}</th>
+                  <SortableHeader
+                    label={t.code}
+                    field="customer_code"
+                    currentSortField={sortField}
+                    currentSortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label={t.fullName}
+                    field="name"
+                    currentSortField={sortField}
+                    currentSortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label={t.mobileNumber}
+                    field="mobile"
+                    currentSortField={sortField}
+                    currentSortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label={t.aadhaarNumber || 'ஆதார் எண்'}
+                    field="aadhaar_number"
+                    currentSortField={sortField}
+                    currentSortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
                   <th style={{ textAlign: 'right' }}>{t.actions}</th>
                 </tr>
               </thead>

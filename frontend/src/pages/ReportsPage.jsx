@@ -5,6 +5,7 @@ import { FileDown, Printer, Filter, Calendar, Search, RefreshCw, Landmark, User 
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
+import DataTablePagination from '../components/DataTablePagination';
 
 export default function ReportsPage() {
   const { t, lang } = useLanguage();
@@ -48,7 +49,12 @@ export default function ReportsPage() {
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(20);
+
+  const handlePageSizeChange = (newSize) => {
+    setPageSize(newSize);
+    setCurrentPage(1);
+  };
 
   // Load customer directory and employees list on mount
   useEffect(() => {
@@ -133,10 +139,10 @@ export default function ReportsPage() {
     }
   }, [activeTab, loanType, selectedCustomerId, selectedStaffId]);
 
-  // Fetch when page changes
+  // Fetch when page or page size changes
   useEffect(() => {
     fetchReportData(currentPage);
-  }, [currentPage]);
+  }, [currentPage, pageSize]);
 
   // Helper for CSV escaping
   const escapeCSV = (val) => {
@@ -709,43 +715,13 @@ export default function ReportsPage() {
                   </table>
                 </div>
 
-                {/* Pagination Controls */}
-                {totalItems > pageSize && (
-                  <div className="pagination-container no-print">
-                    <div className="pagination-info">
-                      {t.showing} {startIndex + 1} - {endIndex} ({totalItems} {t.entries})
-                    </div>
-                    <div className="pagination-buttons">
-                      <button
-                        className="pagination-btn"
-                        onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                        disabled={currentPage === 1}
-                      >
-                        {t.prev}
-                      </button>
-                      {getPaginationRange(currentPage, totalPages).map((page, index) => (
-                        page === '...' ? (
-                          <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
-                        ) : (
-                          <button
-                            key={page}
-                            className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
-                            onClick={() => setCurrentPage(page)}
-                          >
-                            {page}
-                          </button>
-                        )
-                      ))}
-                      <button
-                        className="pagination-btn"
-                        onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                        disabled={currentPage === totalPages}
-                      >
-                        {t.next}
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <DataTablePagination
+                  currentPage={currentPage}
+                  totalItems={totalItems}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  onPageSizeChange={handlePageSizeChange}
+                />
               </div>
             ) : activeTab === 'pending' ? (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
@@ -798,43 +774,13 @@ export default function ReportsPage() {
                   </table>
                 </div>
 
-                {/* Pagination Controls */}
-                {totalItems > pageSize && (
-                  <div className="pagination-container no-print">
-                    <div className="pagination-info">
-                      {t.showing} {startIndex + 1} - {endIndex} ({totalItems} {t.entries})
-                    </div>
-                    <div className="pagination-buttons">
-                      <button
-                        className="pagination-btn"
-                        onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                        disabled={currentPage === 1}
-                      >
-                        {t.prev}
-                      </button>
-                      {getPaginationRange(currentPage, totalPages).map((page, index) => (
-                        page === '...' ? (
-                          <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
-                        ) : (
-                          <button
-                            key={page}
-                            className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
-                            onClick={() => setCurrentPage(page)}
-                          >
-                            {page}
-                          </button>
-                        )
-                      ))}
-                      <button
-                        className="pagination-btn"
-                        onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                        disabled={currentPage === totalPages}
-                      >
-                        {t.next}
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <DataTablePagination
+                  currentPage={currentPage}
+                  totalItems={totalItems}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  onPageSizeChange={handlePageSizeChange}
+                />
               </div>
             ) : activeTab === 'pending_summary' ? (() => {
               // Pre-compute rowSpan map for customer grouping
@@ -957,43 +903,13 @@ export default function ReportsPage() {
                     </table>
                   </div>
 
-                  {/* Pagination Controls */}
-                  {totalItems > pageSize && (
-                    <div className="pagination-container no-print">
-                      <div className="pagination-info">
-                        {t.showing} {startIndex + 1} - {endIndex} ({totalItems} {t.entries})
-                      </div>
-                      <div className="pagination-buttons">
-                        <button
-                          className="pagination-btn"
-                          onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                          disabled={currentPage === 1}
-                        >
-                          {t.prev}
-                        </button>
-                        {getPaginationRange(currentPage, totalPages).map((page, index) => (
-                          page === '...' ? (
-                            <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
-                          ) : (
-                            <button
-                              key={page}
-                              className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
-                              onClick={() => setCurrentPage(page)}
-                            >
-                              {page}
-                            </button>
-                          )
-                        ))}
-                        <button
-                          className="pagination-btn"
-                          onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                          disabled={currentPage === totalPages}
-                        >
-                          {t.next}
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  <DataTablePagination
+                    currentPage={currentPage}
+                    totalItems={totalItems}
+                    pageSize={pageSize}
+                    onPageChange={setCurrentPage}
+                    onPageSizeChange={handlePageSizeChange}
+                  />
                 </div>
               );
             })() : (
@@ -1036,43 +952,13 @@ export default function ReportsPage() {
                   </table>
                 </div>
 
-                {/* Pagination Controls */}
-                {totalItems > pageSize && (
-                  <div className="pagination-container no-print">
-                    <div className="pagination-info">
-                      {t.showing} {startIndex + 1} - {endIndex} ({totalItems} {t.entries})
-                    </div>
-                    <div className="pagination-buttons">
-                      <button
-                        className="pagination-btn"
-                        onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                        disabled={currentPage === 1}
-                      >
-                        {t.prev}
-                      </button>
-                      {getPaginationRange(currentPage, totalPages).map((page, index) => (
-                        page === '...' ? (
-                          <span key={`ellipsis-${index}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', height: '32px', color: 'var(--text-secondary)' }}>...</span>
-                        ) : (
-                          <button
-                            key={page}
-                            className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
-                            onClick={() => setCurrentPage(page)}
-                          >
-                            {page}
-                          </button>
-                        )
-                      ))}
-                      <button
-                        className="pagination-btn"
-                        onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                        disabled={currentPage === totalPages}
-                      >
-                        {t.next}
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <DataTablePagination
+                  currentPage={currentPage}
+                  totalItems={totalItems}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  onPageSizeChange={handlePageSizeChange}
+                />
               </div>
             )}
 
