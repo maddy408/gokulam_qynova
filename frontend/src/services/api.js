@@ -209,6 +209,39 @@ export const api = {
     return handleResponse(res);
   },
 
+  disburseLoan: async (loanId, payload) => {
+    const res = await fetch(`${API_URL}/loans/${loanId}/disburse`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
+  },
+
+  getLoanDisbursements: async (loanId) => {
+    const res = await fetch(`${API_URL}/loans/${loanId}/disbursements`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
+  updateLoanDisbursement: async (disbursementId, payload) => {
+    const res = await fetch(`${API_URL}/loans/disbursements/${disbursementId}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return handleResponse(res);
+  },
+
+  deleteLoanDisbursement: async (disbursementId) => {
+    const res = await fetch(`${API_URL}/loans/disbursements/${disbursementId}`, {
+      method: 'DELETE',
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   // Collections
   collectPayment: async (payment) => {
     const res = await fetch(`${API_URL}/collections`, {
