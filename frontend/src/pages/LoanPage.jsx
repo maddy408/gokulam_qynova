@@ -45,6 +45,7 @@ export default function LoanPage() {
   const [sortField, setSortField] = useState('loan_code');
   const [sortOrder, setSortOrder] = useState('asc');
   const [typeFilter, setTypeFilter] = useState('all');
+  const [showFormMobile, setShowFormMobile] = useState(false);
 
   const fetchLoans = async (overrideParams = {}) => {
     setListLoading(true);
