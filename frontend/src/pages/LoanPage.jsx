@@ -739,7 +739,7 @@ export default function LoanPage() {
         </div>
 
         {/* Agreements Table */}
-        <div className="table-wrapper" onScroll={handleScroll} style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
+        <div className="table-wrapper" style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
           <table className="table" style={{ fontSize: '0.8rem' }}>
             <thead>
               <tr>
