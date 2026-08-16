@@ -12,7 +12,11 @@ function handleGetCollectedReport() {
     $customerId = isset($_GET['customerId']) ? (int)$_GET['customerId'] : null;
     $staffId = isset($_GET['staffId']) ? (int)$_GET['staffId'] : null;
     $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
-    $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
+    $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
+    $search = isset($_GET['search']) ? trim($_GET['search']) : '';
+    $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
+    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'payment_date';
+    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'asc' ? 'ASC' : 'DESC';
 
     try {
         $baseWhere = ' WHERE c.is_deleted = 0 AND l.is_deleted = 0';
@@ -38,62 +42,80 @@ function handleGetCollectedReport() {
             $baseWhere .= ' AND c.created_by = ?';
             $params[] = $staffId;
         }
+        if ($search !== '') {
+            $baseWhere .= ' AND (cust.name LIKE ? OR cust.customer_code LIKE ? OR cust.mobile LIKE ? OR l.loan_code LIKE ?)';
+            $s = "%{$search}%";
+            $params[] = $s; $params[] = $s; $params[] = $s; $params[] = $s;
+        }
+        if ($nomineeFilter === 'with') {
+            $baseWhere .= " AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND cust.nominee_name != ''))";
+        } else if ($nomineeFilter === 'without') {
+            $baseWhere .= " AND (cust.nominee_id IS NULL AND (cust.nominee_name IS NULL OR cust.nominee_name = ''))";
+        }
 
-        if ($page && $limit) {
-            $offset = ($page - 1) * $limit;
+        $sortMap = [
+            'payment_date' => 'c.payment_date',
+            'customer_name' => 'cust.name',
+            'customer_code' => 'cust.customer_code',
+            'loan_code' => 'l.loan_code',
+            'loan_type' => 'l.loan_type',
+            'amount_received' => 'c.amount_received',
+            'payment_mode' => 'c.payment_mode',
+            'collector_name' => 'u.name'
+        ];
 
-            // Total count
-            $countQuery = "
-                SELECT COUNT(*) as total
-                FROM collections c
-                JOIN loans l ON c.loan_id = l.id
-                JOIN customers cust ON l.customer_id = cust.id
-                {$baseWhere}
-            ";
-            $stmt = $pdo->prepare($countQuery);
-            $stmt->execute($params);
-            $total = (int)$stmt->fetchColumn();
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'c.payment_date';
+        $orderClause = "ORDER BY {$orderCol} {$sortOrder}, c.id DESC";
 
-            $offsetVal = max(0, ($page - 1) * $limit);
-            $limitVal = max(1, $limit);
+        $countQuery = "
+            SELECT COUNT(*) as total
+            FROM collections c
+            JOIN loans l ON c.loan_id = l.id
+            JOIN customers cust ON l.customer_id = cust.id
+            {$baseWhere}
+        ";
+        $stmt = $pdo->prepare($countQuery);
+        $stmt->execute($params);
+        $total = (int)$stmt->fetchColumn();
 
-            // Paginated List
-            $dataQuery = "
-                SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
-                FROM collections c
-                JOIN loans l ON c.loan_id = l.id
-                JOIN customers cust ON l.customer_id = cust.id
-                LEFT JOIN customers nom ON cust.nominee_id = nom.id
-                LEFT JOIN users u ON c.created_by = u.id
-                {$baseWhere}
-                ORDER BY c.payment_date DESC, c.id DESC
-                LIMIT {$limitVal} OFFSET {$offsetVal}
-            ";
+        $sumQuery = "
+            SELECT 
+              COALESCE(SUM(c.amount_received), 0) as totalCollected,
+              COALESCE(SUM(c.amount_cash), 0) as totalCash,
+              COALESCE(SUM(c.amount_upi), 0) as totalUpi,
+              COALESCE(SUM(c.document_charges), 0) as totalDocumentCharges
+            FROM collections c
+            JOIN loans l ON c.loan_id = l.id
+            JOIN customers cust ON l.customer_id = cust.id
+            {$baseWhere}
+        ";
+        $stmt = $pdo->prepare($sumQuery);
+        $stmt->execute($params);
+        $summary = $stmt->fetch();
+
+        $summary['totalCollected'] = (float)$summary['totalCollected'];
+        $summary['totalCash'] = (float)$summary['totalCash'];
+        $summary['totalUpi'] = (float)$summary['totalUpi'];
+        $summary['totalDocumentCharges'] = (float)($summary['totalDocumentCharges'] ?? 0.00);
+
+        $dataQuery = "
+            SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
+            FROM collections c
+            JOIN loans l ON c.loan_id = l.id
+            JOIN customers cust ON l.customer_id = cust.id
+            LEFT JOIN customers nom ON cust.nominee_id = nom.id
+            LEFT JOIN users u ON c.created_by = u.id
+            {$baseWhere}
+            {$orderClause}
+        ";
+
+        if ($page && $limitParam && strtolower($limitParam) !== 'all') {
+            $limitVal = max(1, (int)$limitParam);
+            $offsetVal = max(0, ($page - 1) * $limitVal);
+            $dataQuery .= " LIMIT {$limitVal} OFFSET {$offsetVal}";
             $stmt = $pdo->prepare($dataQuery);
             $stmt->execute($params);
             $rows = $stmt->fetchAll();
-
-            // Aggregate sums
-            $sumQuery = "
-                SELECT 
-                  COALESCE(SUM(c.amount_received), 0) as totalCollected,
-                  COALESCE(SUM(c.amount_cash), 0) as totalCash,
-                  COALESCE(SUM(c.amount_upi), 0) as totalUpi,
-                  COALESCE(SUM(c.document_charges), 0) as totalDocumentCharges
-                FROM collections c
-                JOIN loans l ON c.loan_id = l.id
-                JOIN customers cust ON l.customer_id = cust.id
-                {$baseWhere}
-            ";
-            $stmt = $pdo->prepare($sumQuery);
-            $stmt->execute($params);
-            $summary = $stmt->fetch();
-
-            // Cast sums
-            $summary['totalCollected'] = (float)$summary['totalCollected'];
-            $summary['totalCash'] = (float)$summary['totalCash'];
-            $summary['totalUpi'] = (float)$summary['totalUpi'];
-            $summary['totalDocumentCharges'] = (float)($summary['totalDocumentCharges'] ?? 0.00);
 
             foreach ($rows as &$row) {
                 $row['amount_received'] = (float)$row['amount_received'];
@@ -110,17 +132,6 @@ function handleGetCollectedReport() {
             return;
         }
 
-        // Full non-paginated list
-        $dataQuery = "
-            SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
-            FROM collections c
-            JOIN loans l ON c.loan_id = l.id
-            JOIN customers cust ON l.customer_id = cust.id
-            LEFT JOIN customers nom ON cust.nominee_id = nom.id
-            LEFT JOIN users u ON c.created_by = u.id
-            {$baseWhere}
-            ORDER BY c.payment_date DESC, c.id DESC
-        ";
         $stmt = $pdo->prepare($dataQuery);
         $stmt->execute($params);
         $rows = $stmt->fetchAll();
@@ -129,6 +140,15 @@ function handleGetCollectedReport() {
             $row['amount_cash'] = (float)$row['amount_cash'];
             $row['amount_upi'] = (float)$row['amount_upi'];
             $row['document_charges'] = (float)($row['document_charges'] ?? 0.00);
+        }
+
+        if ($page || $limitParam) {
+            echo json_encode([
+                "data" => $rows,
+                "total" => $total,
+                "summary" => $summary
+            ]);
+            return;
         }
         echo json_encode($rows);
     } catch (PDOException $e) {
@@ -147,7 +167,11 @@ function handleGetPendingReport() {
     $customerId = isset($_GET['customerId']) ? (int)$_GET['customerId'] : null;
     $staffId = isset($_GET['staffId']) ? (int)$_GET['staffId'] : null;
     $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
-    $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
+    $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
+    $search = isset($_GET['search']) ? trim($_GET['search']) : '';
+    $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
+    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'due_date';
+    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
         $baseWhere = " WHERE es.status != 'paid' AND es.is_deleted = 0 AND l.is_deleted = 0";
@@ -173,60 +197,79 @@ function handleGetPendingReport() {
             $baseWhere .= ' AND l.created_by = ?';
             $params[] = $staffId;
         }
+        if ($search !== '') {
+            $baseWhere .= ' AND (cust.name LIKE ? OR cust.customer_code LIKE ? OR cust.mobile LIKE ? OR l.loan_code LIKE ?)';
+            $s = "%{$search}%";
+            $params[] = $s; $params[] = $s; $params[] = $s; $params[] = $s;
+        }
+        if ($nomineeFilter === 'with') {
+            $baseWhere .= " AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND cust.nominee_name != ''))";
+        } else if ($nomineeFilter === 'without') {
+            $baseWhere .= " AND (cust.nominee_id IS NULL AND (cust.nominee_name IS NULL OR cust.nominee_name = ''))";
+        }
 
-        if ($page && $limit) {
-            $offset = ($page - 1) * $limit;
+        $sortMap = [
+            'due_date' => 'es.due_date',
+            'customer_name' => 'cust.name',
+            'customer_code' => 'cust.customer_code',
+            'loan_code' => 'l.loan_code',
+            'loan_type' => 'l.loan_type',
+            'installment_number' => 'es.installment_number',
+            'amount_due' => 'es.amount_due',
+            'amount_paid' => 'es.amount_paid',
+            'disbursed_by_name' => 'u.name'
+        ];
 
-            // Total count
-            $countQuery = "
-                SELECT COUNT(*) as total
-                FROM emi_schedules es
-                JOIN loans l ON es.loan_id = l.id
-                JOIN customers cust ON l.customer_id = cust.id
-                {$baseWhere}
-            ";
-            $stmt = $pdo->prepare($countQuery);
-            $stmt->execute($params);
-            $total = (int)$stmt->fetchColumn();
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'es.due_date';
+        $orderClause = "ORDER BY {$orderCol} {$sortOrder}, es.id ASC";
 
-            $offsetVal = max(0, ($page - 1) * $limit);
-            $limitVal = max(1, $limit);
+        $countQuery = "
+            SELECT COUNT(*) as total
+            FROM emi_schedules es
+            JOIN loans l ON es.loan_id = l.id
+            JOIN customers cust ON l.customer_id = cust.id
+            {$baseWhere}
+        ";
+        $stmt = $pdo->prepare($countQuery);
+        $stmt->execute($params);
+        $total = (int)$stmt->fetchColumn();
 
-            // Paginated List
-            $dataQuery = "
-                SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
-                FROM emi_schedules es
-                JOIN loans l ON es.loan_id = l.id
-                JOIN customers cust ON l.customer_id = cust.id
-                LEFT JOIN customers nom ON cust.nominee_id = nom.id
-                LEFT JOIN users u ON l.created_by = u.id
-                {$baseWhere}
-                ORDER BY es.due_date ASC, es.id ASC
-                LIMIT {$limitVal} OFFSET {$offsetVal}
-            ";
+        $sumQuery = "
+            SELECT 
+              COALESCE(SUM(es.amount_due - es.amount_paid), 0) as totalOutstanding,
+              COALESCE(SUM(es.amount_due), 0) as totalDue,
+              COALESCE(SUM(es.amount_paid), 0) as totalPaid
+            FROM emi_schedules es
+            JOIN loans l ON es.loan_id = l.id
+            JOIN customers cust ON l.customer_id = cust.id
+            {$baseWhere}
+        ";
+        $stmt = $pdo->prepare($sumQuery);
+        $stmt->execute($params);
+        $summary = $stmt->fetch();
+
+        $summary['totalOutstanding'] = (float)$summary['totalOutstanding'];
+        $summary['totalDue'] = (float)$summary['totalDue'];
+        $summary['totalPaid'] = (float)$summary['totalPaid'];
+
+        $dataQuery = "
+            SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
+            FROM emi_schedules es
+            JOIN loans l ON es.loan_id = l.id
+            JOIN customers cust ON l.customer_id = cust.id
+            LEFT JOIN customers nom ON cust.nominee_id = nom.id
+            LEFT JOIN users u ON l.created_by = u.id
+            {$baseWhere}
+            {$orderClause}
+        ";
+
+        if ($page && $limitParam && strtolower($limitParam) !== 'all') {
+            $limitVal = max(1, (int)$limitParam);
+            $offsetVal = max(0, ($page - 1) * $limitVal);
+            $dataQuery .= " LIMIT {$limitVal} OFFSET {$offsetVal}";
             $stmt = $pdo->prepare($dataQuery);
             $stmt->execute($params);
             $rows = $stmt->fetchAll();
-
-            // Aggregate sums
-            $sumQuery = "
-                SELECT 
-                  COALESCE(SUM(es.amount_due - es.amount_paid), 0) as totalOutstanding,
-                  COALESCE(SUM(es.amount_due), 0) as totalDue,
-                  COALESCE(SUM(es.amount_paid), 0) as totalPaid
-                FROM emi_schedules es
-                JOIN loans l ON es.loan_id = l.id
-                JOIN customers cust ON l.customer_id = cust.id
-                {$baseWhere}
-            ";
-            $stmt = $pdo->prepare($sumQuery);
-            $stmt->execute($params);
-            $summary = $stmt->fetch();
-
-            // Cast sums
-            $summary['totalOutstanding'] = (float)$summary['totalOutstanding'];
-            $summary['totalDue'] = (float)$summary['totalDue'];
-            $summary['totalPaid'] = (float)$summary['totalPaid'];
 
             foreach ($rows as &$row) {
                 $row['amount_due'] = (float)$row['amount_due'];
@@ -242,17 +285,6 @@ function handleGetPendingReport() {
             return;
         }
 
-        // Full non-paginated list
-        $dataQuery = "
-            SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
-            FROM emi_schedules es
-            JOIN loans l ON es.loan_id = l.id
-            JOIN customers cust ON l.customer_id = cust.id
-            LEFT JOIN customers nom ON cust.nominee_id = nom.id
-            LEFT JOIN users u ON l.created_by = u.id
-            {$baseWhere}
-            ORDER BY es.due_date ASC, es.id ASC
-        ";
         $stmt = $pdo->prepare($dataQuery);
         $stmt->execute($params);
         $rows = $stmt->fetchAll();
@@ -260,6 +292,15 @@ function handleGetPendingReport() {
             $row['amount_due'] = (float)$row['amount_due'];
             $row['amount_paid'] = (float)$row['amount_paid'];
             $row['emi_amount'] = (float)$row['emi_amount'];
+        }
+
+        if ($page || $limitParam) {
+            echo json_encode([
+                "data" => $rows,
+                "total" => $total,
+                "summary" => $summary
+            ]);
+            return;
         }
         echo json_encode($rows);
     } catch (PDOException $e) {
@@ -273,7 +314,10 @@ function handleGetAuditLogs() {
     $pdo = getDbConnection();
 
     $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
-    $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
+    $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
+    $search = isset($_GET['search']) ? trim($_GET['search']) : '';
+    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'action_date';
+    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'asc' ? 'ASC' : 'DESC';
 
     try {
         $unionQuery = "
@@ -351,15 +395,37 @@ function handleGetAuditLogs() {
             )
         ";
 
-        if ($page && $limit) {
-            $offsetVal = max(0, ($page - 1) * $limit);
-            $limitVal = max(1, $limit);
+        $outerWhere = " WHERE 1=1";
+        $params = [];
+        if ($search !== '') {
+            $outerWhere .= " AND (combined.action_type LIKE ? OR combined.staff_name LIKE ? OR combined.details LIKE ?)";
+            $s = "%{$search}%";
+            $params[] = $s; $params[] = $s; $params[] = $s;
+        }
 
-            $countQuery = "SELECT COUNT(*) as total FROM ({$unionQuery}) as combined";
-            $total = (int)$pdo->query($countQuery)->fetchColumn();
+        $sortMap = [
+            'action_date' => 'combined.action_date',
+            'action_type' => 'combined.action_type',
+            'staff_name' => 'combined.staff_name',
+            'details' => 'combined.details'
+        ];
 
-            $dataQuery = "{$unionQuery} ORDER BY action_date DESC LIMIT {$limitVal} OFFSET {$offsetVal}";
-            $stmt = $pdo->query($dataQuery);
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'combined.action_date';
+        $orderClause = "ORDER BY {$orderCol} {$sortOrder}";
+
+        $countQuery = "SELECT COUNT(*) as total FROM ({$unionQuery}) as combined {$outerWhere}";
+        $stmt = $pdo->prepare($countQuery);
+        $stmt->execute($params);
+        $total = (int)$stmt->fetchColumn();
+
+        $dataQuery = "SELECT * FROM ({$unionQuery}) as combined {$outerWhere} {$orderClause}";
+
+        if ($page && $limitParam && strtolower($limitParam) !== 'all') {
+            $limitVal = max(1, (int)$limitParam);
+            $offsetVal = max(0, ($page - 1) * $limitVal);
+            $dataQuery .= " LIMIT {$limitVal} OFFSET {$offsetVal}";
+            $stmt = $pdo->prepare($dataQuery);
+            $stmt->execute($params);
             $rows = $stmt->fetchAll();
 
             echo json_encode([
@@ -369,8 +435,18 @@ function handleGetAuditLogs() {
             return;
         }
 
-        $dataQuery = "{$unionQuery} ORDER BY action_date DESC LIMIT 100";
-        $rows = $pdo->query($dataQuery)->fetchAll();
+        $stmt = $pdo->prepare($dataQuery);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll();
+
+        if ($page || $limitParam) {
+            echo json_encode([
+                "data" => $rows,
+                "total" => $total
+            ]);
+            return;
+        }
+
         echo json_encode($rows);
     } catch (Throwable $e) {
         http_response_code(500);
@@ -385,7 +461,11 @@ function handleGetPendingSummaryReport() {
     $loanType = isset($_GET['loanType']) ? trim($_GET['loanType']) : null;
     $customerId = isset($_GET['customerId']) ? (int)$_GET['customerId'] : null;
     $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
-    $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
+    $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
+    $search = isset($_GET['search']) ? trim($_GET['search']) : '';
+    $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
+    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'customer_name';
+    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
         $where = " WHERE l.is_deleted = 0 AND l.status = 'active'";
@@ -399,6 +479,32 @@ function handleGetPendingSummaryReport() {
             $where .= ' AND cust.id = ?';
             $params[] = $customerId;
         }
+        if ($search !== '') {
+            $where .= " AND (cust.name LIKE ? OR cust.customer_code LIKE ? OR cust.mobile LIKE ? OR l.loan_code LIKE ?)";
+            $s = "%{$search}%";
+            $params[] = $s; $params[] = $s; $params[] = $s; $params[] = $s;
+        }
+        if ($nomineeFilter === 'with') {
+            $where .= " AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND cust.nominee_name != ''))";
+        } else if ($nomineeFilter === 'without') {
+            $where .= " AND (cust.nominee_id IS NULL AND (cust.nominee_name IS NULL OR cust.nominee_name = ''))";
+        }
+
+        $sortMap = [
+            'customer_name' => 'cust.name',
+            'customer_code' => 'cust.customer_code',
+            'mobile' => 'cust.mobile',
+            'nominee_name' => 'COALESCE(cust.nominee_name, nom.name)',
+            'loan_code' => 'l.loan_code',
+            'loan_amount' => 'l.loan_amount',
+            'disbursed_amount' => 'l.disbursed_amount',
+            'total_paid' => 'total_paid',
+            'pending_amount' => 'pending_amount',
+            'pending_emi_count' => 'pending_emi_count'
+        ];
+
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'cust.name';
+        $orderClause = "ORDER BY {$orderCol} {$sortOrder}, l.id DESC";
 
         $query = "
             SELECT 
@@ -426,7 +532,7 @@ function handleGetPendingSummaryReport() {
             {$where}
             GROUP BY l.id, cust.id
             HAVING pending_amount > 0 OR pending_emi_count > 0
-            ORDER BY cust.name ASC, l.id DESC
+            {$orderClause}
         ";
 
         $stmt = $pdo->prepare($query);
@@ -461,10 +567,11 @@ function handleGetPendingSummaryReport() {
             "totalPending" => $totalPending
         ];
 
-        if ($page && $limit) {
+        if ($page && $limitParam && strtolower($limitParam) !== 'all') {
+            $limitVal = max(1, (int)$limitParam);
             $totalCount = count($rows);
-            $offsetVal = max(0, ($page - 1) * $limit);
-            $pagedRows = array_slice($rows, $offsetVal, $limit);
+            $offsetVal = max(0, ($page - 1) * $limitVal);
+            $pagedRows = array_slice($rows, $offsetVal, $limitVal);
 
             echo json_encode([
                 "data" => $pagedRows,

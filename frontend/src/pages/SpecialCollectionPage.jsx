@@ -5,6 +5,7 @@ import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCi
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import DataTablePagination from '../components/DataTablePagination';
+import { SortableHeader, sortTableData } from '../utils/tableUtils';
 
 export default function SpecialCollectionPage() {
   const { lang, t } = useLanguage();
@@ -55,9 +56,16 @@ export default function SpecialCollectionPage() {
   const [editBatchError, setEditBatchError] = useState('');
   const [editBatchLoading, setEditBatchLoading] = useState(false);
 
-  // Pagination state for recent summaries
+  // Pagination & Sorting state for recent summaries
   const [recentPage, setRecentPage] = useState(1);
   const [recentPageSize, setRecentPageSize] = useState(10);
+  const [recentSortField, setRecentSortField] = useState('collection_group');
+  const [recentSortOrder, setRecentSortOrder] = useState('desc');
+
+  const handleRecentSort = (field, order) => {
+    setRecentSortField(field);
+    setRecentSortOrder(order);
+  };
 
   // Fetch recent summaries on mount
   const fetchRecentSummaries = async () => {
@@ -971,13 +979,13 @@ export default function SpecialCollectionPage() {
           <table className="table" style={{ fontSize: '0.85rem' }}>
             <thead>
               <tr>
-                <th>{t.batchCode}</th>
-                <th>{t.paymentDate}</th>
-                <th>{t.accounts}</th>
-                <th>{t.totalCollection}</th>
-                <th>{t.cashAndUpi}</th>
-                <th>{t.mode}</th>
-                <th>{t.collectedBy}</th>
+                <SortableHeader label={t.batchCode} field="collection_group" currentSortField={recentSortField} currentSortOrder={recentSortOrder} onSort={handleRecentSort} />
+                <SortableHeader label={t.paymentDate} field="payment_date" currentSortField={recentSortField} currentSortOrder={recentSortOrder} onSort={handleRecentSort} />
+                <SortableHeader label={t.accounts} field="total_loans" currentSortField={recentSortField} currentSortOrder={recentSortOrder} onSort={handleRecentSort} />
+                <SortableHeader label={t.totalCollection} field="total_amount" currentSortField={recentSortField} currentSortOrder={recentSortOrder} onSort={handleRecentSort} />
+                <SortableHeader label={t.cashAndUpi} field="total_cash" currentSortField={recentSortField} currentSortOrder={recentSortOrder} onSort={handleRecentSort} />
+                <SortableHeader label={t.mode} field="payment_mode" currentSortField={recentSortField} currentSortOrder={recentSortOrder} onSort={handleRecentSort} />
+                <SortableHeader label={t.collectedBy} field="created_by_name" currentSortField={recentSortField} currentSortOrder={recentSortOrder} onSort={handleRecentSort} />
                 <th style={{ textAlign: 'right' }}>{t.actions}</th>
               </tr>
             </thead>
@@ -996,9 +1004,10 @@ export default function SpecialCollectionPage() {
                 </tr>
               ) : (
                 (() => {
-                  const numPageSize = recentPageSize === 'all' ? recentSummaries.length : Number(recentPageSize);
+                  const sortedSummaries = sortTableData(recentSummaries, recentSortField, recentSortOrder);
+                  const numPageSize = recentPageSize === 'all' ? sortedSummaries.length : Number(recentPageSize);
                   const startIndex = (recentPage - 1) * numPageSize;
-                  const pageItems = recentSummaries.slice(startIndex, startIndex + numPageSize);
+                  const pageItems = sortedSummaries.slice(startIndex, startIndex + numPageSize);
 
                   return pageItems.map((summary, idx) => (
                     <tr key={summary.collection_group}>

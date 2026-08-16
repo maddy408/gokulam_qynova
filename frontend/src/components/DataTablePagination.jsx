@@ -8,7 +8,7 @@ export default function DataTablePagination({
   pageSize = 20,
   onPageChange,
   onPageSizeChange,
-  pageSizeOptions = [10, 20, 50, 100, 'all'],
+  pageSizeOptions = [10, 20, 50, 100],
   showRowsPerPage = true
 }) {
   const { lang, t } = useLanguage();

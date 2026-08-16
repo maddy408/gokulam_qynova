@@ -78,10 +78,14 @@ function handleGetLoans() {
     $pdo = getDbConnection();
     
     $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
-    $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
+    $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $customer_type = isset($_GET['customer_type']) ? trim($_GET['customer_type']) : null;
     $status = isset($_GET['status']) ? trim($_GET['status']) : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
+    $loan_type = isset($_GET['loan_type']) ? trim($_GET['loan_type']) : null;
+    $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : null;
+    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'id';
+    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'asc' ? 'ASC' : 'DESC';
 
     try {
         $disbursedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
@@ -99,31 +103,66 @@ function handleGetLoans() {
             $pendingCountQuery .= ' AND c.customer_type = ?';
             $completedCountQuery .= ' AND c.customer_type = ?';
             $totalCountQuery .= ' AND c.customer_type = ?';
-            $countQuery .= ' AND c.customer_type = ?';
-            $listQuery .= ' AND c.customer_type = ?';
             $params[] = $customer_type;
         }
 
-        if ($status === 'disbursed' || $status === 'active') {
-            $countQuery .= ' AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
-            $listQuery .= ' AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
-        } else if ($status === 'pending' || $status === 'outstanding') {
-            $countQuery .= ' AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
-            $listQuery .= ' AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
-        } else if ($status === 'completed') {
-            $countQuery .= ' AND l.status = \'completed\'';
-            $listQuery .= ' AND l.status = \'completed\'';
+        $listParams = [];
+        if ($customer_type) {
+            $countQuery .= ' AND c.customer_type = ?';
+            $listQuery .= ' AND c.customer_type = ?';
+            $listParams[] = $customer_type;
         }
 
-        $listParams = $params;
+        if ($status === 'disbursed' || $status === 'active') {
+            $countQuery .= " AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0 AND l.status != 'completed'";
+            $listQuery .= " AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0 AND l.status != 'completed'";
+        } else if ($status === 'pending' || $status === 'outstanding') {
+            $countQuery .= " AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)";
+            $listQuery .= " AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)";
+        } else if ($status === 'completed') {
+            $countQuery .= " AND l.status = 'completed'";
+            $listQuery .= " AND l.status = 'completed'";
+        }
+
         if ($search !== '') {
-            $countQuery .= ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR l.loan_code LIKE ?)';
-            $listQuery .= ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR l.loan_code LIKE ?)';
-            $searchLike = "%$search%";
+            $countQuery .= ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR c.mobile LIKE ? OR l.loan_code LIKE ? OR c.aadhaar_number LIKE ?)';
+            $listQuery .= ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR c.mobile LIKE ? OR l.loan_code LIKE ? OR c.aadhaar_number LIKE ?)';
+            $searchLike = "%{$search}%";
+            $listParams[] = $searchLike;
+            $listParams[] = $searchLike;
             $listParams[] = $searchLike;
             $listParams[] = $searchLike;
             $listParams[] = $searchLike;
         }
+
+        if ($loan_type && $loan_type !== 'all') {
+            $countQuery .= ' AND l.loan_type = ?';
+            $listQuery .= ' AND l.loan_type = ?';
+            $listParams[] = $loan_type;
+        }
+
+        if ($nomineeFilter === 'with') {
+            $countQuery .= " AND (c.nominee_id IS NOT NULL OR (c.nominee_name IS NOT NULL AND c.nominee_name != ''))";
+            $listQuery .= " AND (c.nominee_id IS NOT NULL OR (c.nominee_name IS NOT NULL AND c.nominee_name != ''))";
+        } else if ($nomineeFilter === 'without') {
+            $countQuery .= " AND (c.nominee_id IS NULL AND (c.nominee_name IS NULL OR c.nominee_name = ''))";
+            $listQuery .= " AND (c.nominee_id IS NULL AND (c.nominee_name IS NULL OR c.nominee_name = ''))";
+        }
+
+        $sortMap = [
+            'loan_code' => 'l.loan_code',
+            'customer_name' => 'c.name',
+            'loan_amount' => 'l.loan_amount',
+            'disbursed_amount' => 'l.disbursed_amount',
+            'loan_type' => 'l.loan_type',
+            'status' => 'l.status',
+            'start_date' => 'l.start_date',
+            'created_at' => 'l.created_at',
+            'id' => 'l.id'
+        ];
+
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'l.id';
+        $orderClause = "ORDER BY {$orderCol} {$sortOrder}";
 
         // Stats calculation
         $stmt = $pdo->prepare($disbursedCountQuery);
@@ -147,29 +186,25 @@ function handleGetLoans() {
         $totalCount = (int)$stmt->fetchColumn();
 
         $loans = [];
-        $total = 0;
+        $stmt = $pdo->prepare($countQuery);
+        $stmt->execute($listParams);
+        $total = (int)$stmt->fetchColumn();
 
-        if ($page && $limit) {
-            $offsetVal = max(0, ($page - 1) * $limit);
-            $limitVal = max(1, $limit);
+        if ($page && $limitParam && strtolower($limitParam) !== 'all') {
+            $limitVal = max(1, (int)$limitParam);
+            $offsetVal = max(0, ($page - 1) * $limitVal);
             
-            $stmt = $pdo->prepare($countQuery);
-            $stmt->execute($listParams);
-            $total = (int)$stmt->fetchColumn();
-
-            $paginatedQuery = $listQuery . " ORDER BY l.id DESC LIMIT {$limitVal} OFFSET {$offsetVal}";
+            $paginatedQuery = "{$listQuery} {$orderClause} LIMIT {$limitVal} OFFSET {$offsetVal}";
             $stmt = $pdo->prepare($paginatedQuery);
             $stmt->execute($listParams);
             $loans = $stmt->fetchAll();
         } else {
-            $fullQuery = $listQuery . " ORDER BY l.id DESC";
+            $fullQuery = "{$listQuery} {$orderClause}";
             $stmt = $pdo->prepare($fullQuery);
             $stmt->execute($listParams);
             $loans = $stmt->fetchAll();
-            $total = count($loans);
         }
 
-        // Format float values
         foreach ($loans as &$loan) {
             $loan['loan_amount'] = (float)$loan['loan_amount'];
             $loan['emi_amount'] = (float)$loan['emi_amount'];

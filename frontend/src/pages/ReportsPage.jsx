@@ -680,7 +680,7 @@ export default function ReportsPage() {
                         <th>{t.cashPortion}</th>
                         <th>{t.upiPortion}</th>
                         <SortableHeader label={t.mode} field="payment_mode" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <th className="no-print">{t.collectedBy}</th>
+                        <SortableHeader label={t.collectedBy} field="collector_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} className="no-print" />
                         <th className="no-print">{t.remarks}</th>
                       </tr>
                     </thead>
@@ -753,7 +753,7 @@ export default function ReportsPage() {
                         <SortableHeader label={t.paidAmount} field="amount_paid" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.outstandingAmount} field="amount_due" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.installmentNo} field="installment_number" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <th className="no-print">{t.disbursedBy}</th>
+                        <SortableHeader label={t.disbursedBy} field="disbursed_by_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} className="no-print" />
                       </tr>
                     </thead>
                     <tbody>
