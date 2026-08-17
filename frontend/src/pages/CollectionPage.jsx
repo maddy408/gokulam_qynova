@@ -104,7 +104,13 @@ export default function CollectionPage({ customerType = 'default' }) {
         status: st !== 'all' ? st : undefined,
         loan_type: lt !== 'all' ? lt : undefined
       });
-      setLoansList(res.loans || []);
+      const fetchedLoans = res.loans || [];
+      setLoansList(prev => {
+        if (p === 1) return fetchedLoans;
+        const existingIds = new Set(prev.map(item => item.id));
+        const newLoans = fetchedLoans.filter(item => !existingIds.has(item.id));
+        return [...prev, ...newLoans];
+      });
       setTotalItems(res.total || 0);
     } catch (err) {
       console.error('Error fetching recent loans:', err);
@@ -115,7 +121,7 @@ export default function CollectionPage({ customerType = 'default' }) {
 
   const handleListScroll = (e) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
-    if (scrollHeight - scrollTop - clientHeight < 50) {
+    if (scrollHeight - scrollTop - clientHeight < 60) {
       if (!listLoading && loansList.length < totalItems) {
         const nextPage = currentPage + 1;
         setCurrentPage(nextPage);
@@ -123,17 +129,29 @@ export default function CollectionPage({ customerType = 'default' }) {
     }
   };
 
+  const handleTypeFilterChange = (val) => {
+    setTypeFilter(val);
+    setCurrentPage(1);
+    fetchRecentLoans({ page: 1, loan_type: val });
+  };
+
+  const handleStatusFilterChange = (val) => {
+    setStatusFilter(val);
+    setCurrentPage(1);
+    fetchRecentLoans({ page: 1, status: val });
+  };
+
   useEffect(() => {
     setSelectedLoan(null);
     setLoans([]);
     setSearchQuery('');
     setCurrentPage(1);
-    fetchRecentLoans(1);
+    fetchRecentLoans({ page: 1 });
   }, [customerType]);
 
   useEffect(() => {
     if (currentPage > 1) {
-      fetchRecentLoans(currentPage);
+      fetchRecentLoans({ page: currentPage });
     }
   }, [currentPage]);
 
@@ -1250,7 +1268,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 <select
                   className="form-control"
                   value={typeFilter}
-                  onChange={(e) => setTypeFilter(e.target.value)}
+                  onChange={(e) => handleTypeFilterChange(e.target.value)}
                   style={{ fontSize: '0.8rem', height: '32px', padding: '0 0.5rem' }}
                 >
                   <option value="all">{t.allTypes || 'All Types'}</option>
@@ -1261,7 +1279,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                 <select
                   className="form-control"
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
+                  onChange={(e) => handleStatusFilterChange(e.target.value)}
                   style={{ fontSize: '0.8rem', height: '32px', padding: '0 0.5rem' }}
                 >
                   <option value="all">{t.allStatuses || 'All Statuses'}</option>
@@ -1691,10 +1709,7 @@ export default function CollectionPage({ customerType = 'default' }) {
                       const effectivePaidDate = inst.paid_date || (colRec ? colRec.payment_date : null);
                       const dueDateStr = getStandardDateStr(inst.due_date);
                       const paidDateStr = getStandardDateStr(effectivePaidDate);
-                      const isPaidLate = Boolean(
-                        (effectivePaidDate && dueDateStr && paidDateStr > dueDateStr) ||
-                        (dueDateStr && dueDateStr < todayStr && (inst.status === 'paid' || instPaid > 0))
-                      );
+                      const isPaidLate = Boolean(effectivePaidDate && dueDateStr && paidDateStr > dueDateStr);
                       const isExtraPaid = totalPaidIncCharges > parseFloat(inst.amount_due || 0);
                       const isGreenTotalPaid = (isPaidLate || isExtraPaid) && totalPaidIncCharges > 0;
 

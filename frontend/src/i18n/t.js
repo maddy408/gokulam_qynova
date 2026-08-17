@@ -144,6 +144,7 @@ export const ta = {
   loanSummary: 'கடன் சுருக்கம்',
   tenureCount: 'தவணை எண்ணிக்கை',
   noLoansFound: 'தேடிய குறியீட்டுக்கு ஏற்ற கடன் கணக்குகள் ஏதும் கிடைக்கவில்லை.',
+  noCustomersFound: 'தேடிய குறியீட்டுக்கு ஏற்ற வாடிக்கையாளர் விவரங்கள் ஏதும் கிடைக்கவில்லை.',
 
   // Special Collection Module
   specialCollectionLedger: 'சிறப்பு வசூல் மேலாண்மை',
@@ -459,6 +460,7 @@ export const en = {
   loanSummary: 'Loan Summary',
   tenureCount: 'Tenure Count',
   noLoansFound: 'No loan accounts found matching the search code.',
+  noCustomersFound: 'No customer details found matching the search criteria.',
 
   // Special Collection Module
   specialCollectionLedger: 'Special Collection Management',

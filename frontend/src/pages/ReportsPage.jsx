@@ -92,10 +92,17 @@ export default function ReportsPage() {
 
   // Filter customers matching text search query
   const filteredCustomers = customers.filter(c => {
-    const q = customerSearch.toLowerCase();
+    const q = customerSearch.toLowerCase().trim();
+    if (!q) return true;
+    const name = (c.name || '').toLowerCase();
+    const code = (c.customer_code || '').toLowerCase();
+    const mobile = (c.mobile || '').toLowerCase();
+    const idStr = (c.id || '').toString();
     return (
-      c.name.toLowerCase().includes(q) ||
-      c.customer_code.toLowerCase().includes(q)
+      name.includes(q) ||
+      code.includes(q) ||
+      mobile.includes(q) ||
+      idStr.includes(q)
     );
   });
 
@@ -527,7 +534,7 @@ export default function ReportsPage() {
                   </div>
                   {filteredCustomers.length === 0 ? (
                     <div style={{ padding: '0.5rem 0.75rem', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
-                      {t.noLoansFound}
+                      {t.noCustomersFound}
                     </div>
                   ) : (
                     filteredCustomers.map(c => (

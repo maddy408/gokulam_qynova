@@ -91,7 +91,13 @@ export default function CustomerPage() {
         sortBy: sb,
         sortOrder: so
       });
-      setCustomers(res.data || (Array.isArray(res) ? res : []));
+      const fetchedData = res.data || (Array.isArray(res) ? res : []);
+      setCustomers(prev => {
+        if (p === 1) return fetchedData;
+        const existingIds = new Set(prev.map(c => c.id));
+        const newItems = fetchedData.filter(c => !existingIds.has(c.id));
+        return [...prev, ...newItems];
+      });
       setTotalItems(res.total || (Array.isArray(res) ? res.length : 0));
     } catch (err) {
       console.error(err);
@@ -100,9 +106,25 @@ export default function CustomerPage() {
     }
   };
 
+  const handleTableScroll = (e) => {
+    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+    if (scrollHeight - scrollTop - clientHeight < 60) {
+      if (!listLoading && customers.length < totalItems) {
+        const nextPage = currentPage + 1;
+        setCurrentPage(nextPage);
+      }
+    }
+  };
+
   useEffect(() => {
     fetchCustomers({ page: 1 });
   }, []);
+
+  useEffect(() => {
+    if (currentPage > 1) {
+      fetchCustomers({ page: currentPage });
+    }
+  }, [currentPage]);
 
   const handleNomineeBlur = () => {
     // Custom nominee names (text or numbers) are accepted as-is without requiring dropdown selection
@@ -424,7 +446,7 @@ export default function CustomerPage() {
             </div>
           </div>
 
-          <div className="table-wrapper" style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
+          <div className="table-wrapper" onScroll={handleTableScroll} style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
             <table className="table">
               <thead>
                 <tr>
@@ -506,21 +528,16 @@ export default function CustomerPage() {
             </table>
           </div>
 
-          {/* Server-side Pagination & Rows Per Page */}
-          <DataTablePagination
-            currentPage={currentPage}
-            totalItems={totalItems}
-            pageSize={pageSize}
-            onPageChange={(page) => {
-              setCurrentPage(page);
-              fetchCustomers({ page });
-            }}
-            onPageSizeChange={(newSize) => {
-              setPageSize(newSize);
-              setCurrentPage(1);
-              fetchCustomers({ page: 1, limit: newSize });
-            }}
-          />
+          {/* List Status Info */}
+          {totalItems > 0 && (
+            <div style={{ padding: '0.75rem 1rem', fontSize: '0.85rem', color: 'var(--text-muted)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                {lang === 'ta'
+                  ? `${totalItems} பதிவுகளில் 1 முதல் ${customers.length} வரை காட்டுகிறது`
+                  : `Showing 1 to ${customers.length} of ${totalItems} entries`}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Delete Confirmation Modal */}

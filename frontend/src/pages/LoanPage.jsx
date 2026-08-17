@@ -81,7 +81,13 @@ export default function LoanPage() {
         sortBy: sb,
         sortOrder: so
       });
-      setLoansList(res.loans || []);
+      const fetchedLoans = res.loans || [];
+      setLoansList(prev => {
+        if (p === 1) return fetchedLoans;
+        const existingIds = new Set(prev.map(item => item.id));
+        const newLoans = fetchedLoans.filter(item => !existingIds.has(item.id));
+        return [...prev, ...newLoans];
+      });
       setTotalItems(res.total || 0);
       if (res.stats) {
         setStats({
@@ -99,6 +105,22 @@ export default function LoanPage() {
       setListLoading(false);
     }
   };
+
+  const handleTableScroll = (e) => {
+    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+    if (scrollHeight - scrollTop - clientHeight < 60) {
+      if (!listLoading && loansList.length < totalItems) {
+        const nextPage = currentPage + 1;
+        setCurrentPage(nextPage);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (currentPage > 1) {
+      fetchLoans({ page: currentPage });
+    }
+  }, [currentPage]);
 
   const handleSort = (field, order) => {
     setSortField(field);
@@ -119,8 +141,18 @@ export default function LoanPage() {
     fetchLoans({ page: 1, loan_type: typeVal });
   };
 
+  const fetchCustomers = async () => {
+    try {
+      const data = await api.getCustomers();
+      setCustomers(Array.isArray(data) ? data : (data.data || []));
+    } catch (err) {
+      console.error('Error fetching customers:', err);
+    }
+  };
+
   useEffect(() => {
     fetchLoans({ page: 1 });
+    fetchCustomers();
   }, []);
 
   // Sync selected customer text on selection change or load
@@ -135,11 +167,17 @@ export default function LoanPage() {
 
   // Filter list based on search term
   const filteredCustomers = customers.filter(c => {
-    const q = customerSearch.toLowerCase();
+    const q = customerSearch.toLowerCase().trim();
+    if (!q) return true;
+    const name = (c.name || '').toLowerCase();
+    const code = (c.customer_code || '').toLowerCase();
+    const mobile = (c.mobile || '').toLowerCase();
+    const idStr = (c.id || '').toString();
     return (
-      c.name.toLowerCase().includes(q) ||
-      c.customer_code.toLowerCase().includes(q) ||
-      c.mobile.toLowerCase().includes(q)
+      name.includes(q) ||
+      code.includes(q) ||
+      mobile.includes(q) ||
+      idStr.includes(q)
     );
   });
 
@@ -420,6 +458,7 @@ export default function LoanPage() {
                 onFocus={() => {
                   setCustomerSearch('');
                   setShowDropdown(true);
+                  fetchCustomers();
                 }}
                 onChange={(e) => {
                   if (!showDropdown) setShowDropdown(true);
@@ -487,7 +526,7 @@ export default function LoanPage() {
               >
                 {filteredCustomers.length === 0 ? (
                   <div style={{ padding: '0.75rem 1rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                    {t.noLoansFound}
+                    {t.noCustomersFound}
                   </div>
                 ) : (
                   filteredCustomers.map(c => (
@@ -753,7 +792,7 @@ export default function LoanPage() {
         </div>
 
         {/* Agreements Table */}
-        <div className="table-wrapper" style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
+        <div className="table-wrapper" onScroll={handleTableScroll} style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
           <table className="table" style={{ fontSize: '0.8rem' }}>
             <thead>
               <tr>
@@ -892,21 +931,16 @@ export default function LoanPage() {
           </table>
         </div>
 
-        {/* Server-side Pagination & Rows Per Page */}
-        <DataTablePagination
-          currentPage={currentPage}
-          totalItems={totalItems}
-          pageSize={pageSize}
-          onPageChange={(page) => {
-            setCurrentPage(page);
-            fetchLoans({ page });
-          }}
-          onPageSizeChange={(newSize) => {
-            setPageSize(newSize);
-            setCurrentPage(1);
-            fetchLoans({ page: 1, limit: newSize });
-          }}
-        />
+        {/* List Status Info */}
+        {totalItems > 0 && (
+          <div style={{ padding: '0.75rem 1rem', fontSize: '0.85rem', color: 'var(--text-muted)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              {lang === 'ta'
+                ? `${totalItems} பதிவுகளில் 1 முதல் ${loansList.length} வரை காட்டுகிறது`
+                : `Showing 1 to ${loansList.length} of ${totalItems} entries`}
+            </div>
+          </div>
+        )}
       </div>
     </div>
 
