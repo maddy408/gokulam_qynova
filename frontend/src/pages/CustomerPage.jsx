@@ -411,7 +411,7 @@ export default function CustomerPage() {
               <input
                 type="text"
                 className="form-control"
-                placeholder={lang === 'ta' ? 'பெயர், மொபைல், ஆதார் அல்லது குறியீடு மூலம் தேடுக...' : 'Search by name, mobile, aadhaar or code...'}
+                placeholder={lang === 'ta' ? 'பெயர், மொபைல், கடன் எண், ஆதார் அல்லது குறியீடு...' : 'Search by name, mobile, loan no, aadhaar or code...'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -491,7 +491,14 @@ export default function CustomerPage() {
                 ) : (
                   paginatedCustomers.map(cust => (
                     <tr key={cust.id}>
-                      <td><span className="badge badge-info">{cust.customer_code}</span></td>
+                      <td>
+                        <span className="badge badge-info">{cust.customer_code}</span>
+                        {cust.active_loan_codes && (
+                          <div style={{ fontSize: '0.7rem', color: 'var(--primary)', marginTop: '3px', fontWeight: 600 }}>
+                            💳 {cust.active_loan_codes}
+                          </div>
+                        )}
+                      </td>
                       <td>
                         <strong>{cust.name}</strong>
 

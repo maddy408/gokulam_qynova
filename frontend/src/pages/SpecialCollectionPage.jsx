@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCircle2, RefreshCw, User, Eye, RotateCcw } from 'lucide-react';
+import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCircle2, RefreshCw, User, Eye, RotateCcw, ArrowLeft, Pencil, X } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import DataTablePagination from '../components/DataTablePagination';
@@ -61,6 +61,14 @@ export default function SpecialCollectionPage() {
   const [recentPageSize, setRecentPageSize] = useState(10);
   const [recentSortField, setRecentSortField] = useState('collection_group');
   const [recentSortOrder, setRecentSortOrder] = useState('desc');
+
+  const detailsRef = useRef(null);
+
+  useEffect(() => {
+    if (selectedSummaryModal && detailsRef.current) {
+      detailsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [selectedSummaryModal]);
 
   const handleRecentSort = (field, order) => {
     setRecentSortField(field);
@@ -1077,227 +1085,253 @@ export default function SpecialCollectionPage() {
         />
       </div>
 
-      {/* Summary Breakdown Modal */}
+      {/* Inline Summary Breakdown Card (Displayed on the same page instead of modal popup) */}
       {selectedSummaryModal && (
-        <div className="modal-overlay" style={{ zIndex: 300 }}>
-          <div className="modal-content" style={{ maxWidth: '650px' }}>
-            <div className="modal-header">
-              <h3 className="modal-title">{t.batchBreakdown}: {selectedSummaryModal.collection_group}</h3>
-              <button className="modal-close" onClick={() => { setSelectedSummaryModal(null); setIsEditingBatch(false); }}>×</button>
+        <div ref={detailsRef} className="card" style={{ border: '2px solid var(--primary)', borderRadius: 'var(--border-radius-lg)', scrollMarginTop: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => { setSelectedSummaryModal(null); setIsEditingBatch(false); }}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}
+                title={t.cancel}
+              >
+                <ArrowLeft size={16} /> {lang === 'ta' ? 'திரும்பிச் செல்' : 'Back'}
+              </button>
+              <h3 className="card-title" style={{ margin: 0, fontSize: '1.05rem', color: 'var(--primary)' }}>
+                {t.batchBreakdown}: <span className="badge badge-info" style={{ fontSize: '0.9rem' }}>{selectedSummaryModal.collection_group}</span>
+              </h3>
             </div>
-            <div className="modal-body" style={{ padding: '1.25rem' }}>
-              {isEditingBatch ? (
-                <form onSubmit={handleEditBatchSubmit}>
-                  {editBatchError && <div className="alert alert-danger" style={{ padding: '0.5rem 0.75rem' }}>{editBatchError}</div>}
-                  
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
-                    <div className="form-group">
-                      <label className="form-label">{t.paymentDate}</label>
-                      <FormattedDateInput
-                        className="form-control"
-                        value={editBatchDate}
-                        onChange={(e) => setEditBatchDate(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">{t.paymentMode}</label>
-                      <select
-                        className="form-control"
-                        value={editBatchMode}
-                        onChange={(e) => {
-                          const mode = e.target.value;
-                          setEditBatchMode(mode);
-                        }}
-                        required
-                      >
-                        <option value="Cash">{t.cash}</option>
-                        <option value="UPI">{t.upi}</option>
-                        <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி)</option>
-                      </select>
-                    </div>
-                  </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => { setSelectedSummaryModal(null); setIsEditingBatch(false); }}
+              style={{ borderRadius: '50%', width: '28px', height: '28px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              title={t.cancel}
+            >
+              <X size={16} />
+            </button>
+          </div>
 
-                  {editBatchMode === 'Split' && (
-                    <div className="split-form" style={{ background: 'var(--bg-secondary)', padding: '0.75rem', borderRadius: '4px', marginBottom: '1rem' }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-                        <div>
-                          <label className="form-label" style={{ fontSize: '0.75rem' }}>ரொக்கம் பகுதி (₹)</label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            className="form-control"
-                            value={editBatchCash}
-                            onChange={(e) => setEditBatchCash(e.target.value)}
-                            required
-                          />
-                        </div>
-                        <div>
-                          <label className="form-label" style={{ fontSize: '0.75rem' }}>இணையவழி (₹)</label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            className="form-control"
-                            value={editBatchUpi}
-                            onChange={(e) => setEditBatchUpi(e.target.value)}
-                            required
-                          />
-                        </div>
-                        <div>
-                          <label className="form-label" style={{ fontSize: '0.75rem' }}>கூடுதல் இருப்பு (₹)</label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            className="form-control"
-                            value={editBatchExcess}
-                            onChange={(e) => setEditBatchExcess(e.target.value)}
-                            required
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
+          <div>
+            {isEditingBatch ? (
+              <form onSubmit={handleEditBatchSubmit}>
+                {editBatchError && <div className="alert alert-danger" style={{ padding: '0.5rem 0.75rem' }}>{editBatchError}</div>}
+                
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
                   <div className="form-group">
-                    <label className="form-label">{t.remarks}</label>
-                    <textarea
+                    <label className="form-label">{t.paymentDate}</label>
+                    <FormattedDateInput
                       className="form-control"
-                      placeholder="குறிப்புகள்"
-                      rows="1"
-                      value={editBatchRemarks}
-                      onChange={(e) => setEditBatchRemarks(e.target.value)}
+                      value={editBatchDate}
+                      onChange={(e) => setEditBatchDate(e.target.value)}
+                      required
                     />
                   </div>
+                  <div className="form-group">
+                    <label className="form-label">{t.paymentMode}</label>
+                    <select
+                      className="form-control"
+                      value={editBatchMode}
+                      onChange={(e) => {
+                        const mode = e.target.value;
+                        setEditBatchMode(mode);
+                      }}
+                      required
+                    >
+                      <option value="Cash">{t.cash}</option>
+                      <option value="UPI">{t.upi}</option>
+                      <option value="Split">பகுதி வசூல் (ரொக்கம் + இணையவழி)</option>
+                    </select>
+                  </div>
+                </div>
 
-                  <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginTop: '1rem', marginBottom: '0.5rem' }}>பட்டுவாடா விவரங்கள் திருத்தம் ({editBatchItems.length})</h4>
-                  <div className="table-wrapper" style={{ maxHeight: '200px', overflowY: 'auto' }}>
-                    <table className="table" style={{ fontSize: '0.8rem' }}>
-                      <thead>
-                        <tr>
-                          <th>{t.loanCode}</th>
-                          <th>{t.customerName}</th>
-                          <th>{t.installmentNo}</th>
-                          <th style={{ textAlign: 'right', width: '120px' }}>{t.paidAmount} (₹)</th>
+                {editBatchMode === 'Split' && (
+                  <div className="split-form" style={{ background: 'var(--bg-secondary)', padding: '0.75rem', borderRadius: '4px', marginBottom: '1rem' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+                      <div>
+                        <label className="form-label" style={{ fontSize: '0.75rem' }}>ரொக்கம் பகுதி (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          className="form-control"
+                          value={editBatchCash}
+                          onChange={(e) => setEditBatchCash(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ fontSize: '0.75rem' }}>இணையவழி (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          className="form-control"
+                          value={editBatchUpi}
+                          onChange={(e) => setEditBatchUpi(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ fontSize: '0.75rem' }}>கூடுதல் இருப்பு (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          className="form-control"
+                          value={editBatchExcess}
+                          onChange={(e) => setEditBatchExcess(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="form-group">
+                  <label className="form-label">{t.remarks}</label>
+                  <textarea
+                    className="form-control"
+                    placeholder="குறிப்புகள்"
+                    rows="1"
+                    value={editBatchRemarks}
+                    onChange={(e) => setEditBatchRemarks(e.target.value)}
+                  />
+                </div>
+
+                <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginTop: '1rem', marginBottom: '0.5rem' }}>பட்டுவாடா விவரங்கள் திருத்தம் ({editBatchItems.length})</h4>
+                <div className="table-wrapper" style={{ maxHeight: '250px', overflowY: 'auto' }}>
+                  <table className="table" style={{ fontSize: '0.8rem' }}>
+                    <thead>
+                      <tr>
+                        <th>{t.loanCode}</th>
+                        <th>{t.customerName}</th>
+                        <th>{t.installmentNo}</th>
+                        <th style={{ textAlign: 'right', width: '120px' }}>{t.paidAmount} (₹)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {editBatchItems.map((item, idx) => (
+                        <tr key={item.id}>
+                          <td><span className="badge badge-info">{item.loan_code}</span></td>
+                          <td>
+                            <strong>{item.customer_name}</strong>
+                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.customer_code}</div>
+                          </td>
+                          <td>#{item.installment_number}</td>
+                          <td style={{ textAlign: 'right' }}>
+                            <input
+                              type="number"
+                              step="0.01"
+                              className="form-control form-control-sm"
+                              style={{ textAlign: 'right', padding: '2px 5px', height: '28px' }}
+                              value={item.amount_received}
+                              onChange={(e) => handleEditBatchItemAmountChange(idx, e.target.value)}
+                              required
+                            />
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {editBatchItems.map((item, idx) => (
-                          <tr key={item.id}>
-                            <td><span className="badge badge-info">{item.loan_code}</span></td>
-                            <td>
-                              <strong>{item.customer_name}</strong>
-                              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.customer_code}</div>
-                            </td>
-                            <td>#{item.installment_number}</td>
-                            <td style={{ textAlign: 'right' }}>
-                              <input
-                                type="number"
-                                step="0.01"
-                                className="form-control form-control-sm"
-                                style={{ textAlign: 'right', padding: '2px 5px', height: '28px' }}
-                                value={item.amount_received}
-                                onChange={(e) => handleEditBatchItemAmountChange(idx, e.target.value)}
-                                required
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
-                    <button type="button" className="btn btn-secondary" onClick={() => setIsEditingBatch(false)}>
-                      {t.cancel}
-                    </button>
-                    <button type="submit" className="btn btn-primary" disabled={editBatchLoading}>
-                      {editBatchLoading ? t.loading : 'சேமிக்கவும் (Save Batch)'}
-                    </button>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setIsEditingBatch(false)}>
+                    {t.cancel}
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={editBatchLoading}>
+                    {editBatchLoading ? t.loading : 'சேமிக்கவும் (Save Batch)'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', marginBottom: '1rem', backgroundColor: 'var(--bg-tertiary)', padding: '0.85rem', borderRadius: 'var(--border-radius-md)' }}>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.paymentDate}</div>
+                    <strong>{formatDate(selectedSummaryModal.payment_date)}</strong>
                   </div>
-                </form>
-              ) : (
-                <>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem', backgroundColor: 'var(--bg-tertiary)', padding: '0.85rem', borderRadius: 'var(--border-radius-md)' }}>
-                    <div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.paymentDate}</div>
-                      <strong>{formatDate(selectedSummaryModal.payment_date)}</strong>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.totalCollectionAmount}</div>
-                      <strong style={{ color: 'var(--primary)', fontSize: '1.1rem' }}>₹{selectedSummaryModal.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.paymentMode}</div>
-                      <span>{selectedSummaryModal.payment_mode}</span>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.collectedBy}</div>
-                      <span>{selectedSummaryModal.created_by_name && selectedSummaryModal.created_by_name !== 'Staff' && selectedSummaryModal.created_by_name !== 'Employee' ? selectedSummaryModal.created_by_name : t.member}</span>
-                    </div>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.totalCollectionAmount}</div>
+                    <strong style={{ color: 'var(--primary)', fontSize: '1.1rem' }}>₹{selectedSummaryModal.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                   </div>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.paymentMode}</div>
+                    <span className="badge badge-warning">{selectedSummaryModal.payment_mode}</span>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.collectedBy}</div>
+                    <span>{selectedSummaryModal.created_by_name && selectedSummaryModal.created_by_name !== 'Staff' && selectedSummaryModal.created_by_name !== 'Employee' ? selectedSummaryModal.created_by_name : t.member}</span>
+                  </div>
+                </div>
 
-                  <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>{t.receiptPreview} ({selectedSummaryModal.items?.length || 0})</h4>
-                  <div className="table-wrapper" style={{ maxHeight: '200px', overflowY: 'auto' }}>
-                    <table className="table" style={{ fontSize: '0.8rem' }}>
-                      <thead>
-                        <tr>
-                          <th>{t.loanCode}</th>
-                          <th>{t.customerName}</th>
-                          <th>{t.installmentNo}</th>
-                          <th style={{ textAlign: 'right' }}>{t.paidAmount}</th>
+                <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>{t.receiptPreview} ({selectedSummaryModal.items?.length || 0})</h4>
+                <div className="table-wrapper" style={{ maxHeight: '280px', overflowY: 'auto' }}>
+                  <table className="table" style={{ fontSize: '0.8rem' }}>
+                    <thead>
+                      <tr>
+                        <th>{t.loanCode}</th>
+                        <th>{t.customerName}</th>
+                        <th>{t.installmentNo}</th>
+                        <th style={{ textAlign: 'right' }}>{t.paidAmount}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(selectedSummaryModal.items || []).map(item => (
+                        <tr key={item.id}>
+                          <td><span className="badge badge-info">{item.loan_code}</span></td>
+                          <td>
+                            <strong>{item.customer_name}</strong>
+                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.customer_code}</div>
+                            {item.nominee_name && (
+                              <div style={{ fontSize: '0.675rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                {t.nominee || 'Nominee'}: <strong>{item.nominee_name}</strong>
+                              </div>
+                            )}
+                          </td>
+                          <td>#{item.installment_number}</td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary)' }}>
+                            ₹{item.amount_received.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {(selectedSummaryModal.items || []).map(item => (
-                          <tr key={item.id}>
-                            <td><span className="badge badge-info">{item.loan_code}</span></td>
-                            <td>
-                              <strong>{item.customer_name}</strong>
-                              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.customer_code}</div>
-                              {item.nominee_name && (
-                                <div style={{ fontSize: '0.675rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                                  {t.nominee || 'Nominee'}: <strong>{item.nominee_name}</strong>
-                                </div>
-                              )}
-                            </td>
-                            <td>#{item.installment_number}</td>
-                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary)' }}>
-                              ₹{item.amount_received.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', marginTop: '1.25rem' }}>
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => {
-                          const items = selectedSummaryModal.items || [];
-                          setSelectedSummaryModal(null);
-                          loadBatchToBasket(items);
-                        }}
-                      >
-                        <RotateCcw size={16} /> {t.loadPreviousBatch}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => startEditBatch(selectedSummaryModal)}
-                      >
-                        தொகுப்பைத் திருத்து (Edit Batch)
-                      </button>
-                    </div>
-                    <button type="button" className="btn btn-secondary" onClick={() => setSelectedSummaryModal(null)}>
-                      {t.cancel}
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', marginTop: '1.25rem', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        const items = selectedSummaryModal.items || [];
+                        setSelectedSummaryModal(null);
+                        loadBatchToBasket(items);
+                      }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                    >
+                      <RotateCcw size={16} /> {t.loadPreviousBatch}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => startEditBatch(selectedSummaryModal)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                    >
+                      <Pencil size={16} /> {lang === 'ta' ? 'தொகுப்பைத் திருத்து (Edit Batch)' : 'Edit Batch'}
                     </button>
                   </div>
-                </>
-              )}
-            </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => { setSelectedSummaryModal(null); setIsEditingBatch(false); }}
+                  >
+                    {t.cancel}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

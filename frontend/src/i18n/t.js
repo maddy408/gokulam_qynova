@@ -201,6 +201,8 @@ export const ta = {
   // Reports Module
   reportsTitle: 'நிதி அறிக்கைகள் மற்றும் கணக்கு ஏடுகள்',
   collectedReport: 'வசூலிக்கப்பட்ட தவணைகள்',
+  customerCollectedReport: 'வாடிக்கையாளர் வசூல் சுருக்கம்',
+  totalPayingCustomers: 'செலுத்திய வாடிக்கையாளர்கள்',
   pendingReport: 'நிலுவையில் உள்ள தவணைகள்',
   auditLogs: 'நடவடிக்கை பதிவுகள்',
   fromDate: 'தொடக்கத் தேதி',
@@ -517,6 +519,8 @@ export const en = {
   // Reports Module
   reportsTitle: 'Financial Reports & Ledgers',
   collectedReport: 'Collected Payments',
+  customerCollectedReport: 'Customer Collection Summary',
+  totalPayingCustomers: 'Paying Customers',
   pendingReport: 'Pending Dues',
   auditLogs: 'Audit Logs',
   fromDate: 'From Date',

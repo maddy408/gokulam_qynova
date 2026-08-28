@@ -38,6 +38,7 @@ export default function ReportsPage() {
 
   // Data states
   const [collectedData, setCollectedData] = useState([]);
+  const [customerCollectedData, setCustomerCollectedData] = useState([]);
   const [pendingData, setPendingData] = useState([]);
   const [pendingSummaryData, setPendingSummaryData] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -131,6 +132,11 @@ export default function ReportsPage() {
         setCollectedData(res.data || []);
         setTotalItems(res.total || 0);
         setReportSummary(res.summary || null);
+      } else if (activeTab === 'customer_collected') {
+        const res = await api.getCustomerCollectedReport(filters);
+        setCustomerCollectedData(res.data || []);
+        setTotalItems(res.total || 0);
+        setReportSummary(res.summary || null);
       } else if (activeTab === 'pending') {
         const res = await api.getPendingReport(filters);
         setPendingData(res.data || []);
@@ -193,11 +199,13 @@ export default function ReportsPage() {
     };
 
     try {
+      const sNoLabel = lang === 'ta' ? 'வ.எண்' : 'S.No';
       if (activeTab === 'collected') {
         const fullRes = await api.getCollectedReport(filters);
         const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [t.date, t.fullName, t.customerCode, t.mobileNumber, t.loanCode, t.loanType, t.collectionAmount, t.cashPortion, t.upiPortion, t.mode, t.batchCode, t.collectedBy, t.remarks];
-        rows = fullData.map(c => [
+        headers = [sNoLabel, t.date, t.fullName, t.customerCode, t.mobileNumber, t.loanCode, t.loanType, t.collectionAmount, t.cashPortion, t.upiPortion, t.mode, t.batchCode, t.collectedBy, t.remarks];
+        rows = fullData.map((c, i) => [
+          i + 1,
           c.payment_date ? c.payment_date.split(/[T ]/)[0] : '',
           c.customer_name,
           c.customer_code,
@@ -213,11 +221,28 @@ export default function ReportsPage() {
           c.remarks || ''
         ]);
         filename = `Collected_List_All_${new Date().toISOString().split('T')[0]}.csv`;
+      } else if (activeTab === 'customer_collected') {
+        const fullRes = await api.getCustomerCollectedReport(filters);
+        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
+        headers = [sNoLabel, t.customerCode, t.fullName, t.mobileNumber, t.nominee, t.totalCollectionAmount, t.cashPortion, t.upiPortion, t.paidDate];
+        rows = fullData.map((c, i) => [
+          i + 1,
+          c.customer_code,
+          c.customer_name,
+          c.mobile,
+          c.nominee_name || '',
+          c.total_amount_paid,
+          c.total_cash,
+          c.total_upi,
+          c.last_payment_date ? c.last_payment_date.split(/[T ]/)[0] : ''
+        ]);
+        filename = `Customer_Collection_Summary_All_${new Date().toISOString().split('T')[0]}.csv`;
       } else if (activeTab === 'pending') {
         const fullRes = await api.getPendingReport(filters);
         const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [t.dueDate, t.fullName, t.customerCode, t.mobileNumber, t.loanCode, t.loanType, t.emiAmount, t.paidAmount, t.outstandingAmount, t.installmentNo, t.disbursedBy];
-        rows = fullData.map(p => [
+        headers = [sNoLabel, t.dueDate, t.fullName, t.customerCode, t.mobileNumber, t.loanCode, t.loanType, t.emiAmount, t.paidAmount, t.outstandingAmount, t.installmentNo, t.disbursedBy];
+        rows = fullData.map((p, i) => [
+          i + 1,
           p.due_date ? p.due_date.split(/[T ]/)[0] : '',
           p.customer_name,
           p.customer_code,
@@ -234,8 +259,9 @@ export default function ReportsPage() {
       } else if (activeTab === 'pending_summary') {
         const fullRes = await api.getPendingSummaryReport(filters);
         const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [t.fullName, t.customerCode, t.mobileNumber, t.nominee, t.loanCode, t.loanType, t.totalLoanAmount, t.disbursedAmountText, t.paidAmount, t.remainingUndisbursedBalance, 'Pending EMIs'];
-        rows = fullData.map(p => [
+        headers = [sNoLabel, t.fullName, t.customerCode, t.mobileNumber, t.nominee, t.loanCode, t.loanType, t.totalLoanAmount, t.disbursedAmountText, t.paidAmount, t.remainingUndisbursedBalance, 'Pending EMIs'];
+        rows = fullData.map((p, i) => [
+          i + 1,
           p.customer_name,
           p.customer_code,
           p.mobile,
@@ -252,8 +278,9 @@ export default function ReportsPage() {
       } else {
         const fullRes = await api.getAuditLogs();
         const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [t.auditAction, t.auditDateTime, t.auditUser, t.auditDetails];
-        rows = fullData.map(l => [
+        headers = [sNoLabel, t.auditAction, t.auditDateTime, t.auditUser, t.auditDetails];
+        rows = fullData.map((l, i) => [
+          i + 1,
           l.action_type,
           new Date(l.action_date).toLocaleString('en-IN'),
           l.staff_name,
@@ -294,6 +321,9 @@ export default function ReportsPage() {
       let data = [];
       if (activeTab === 'collected') {
         const res = await api.getCollectedReport(filters);
+        data = res.data || res;
+      } else if (activeTab === 'customer_collected') {
+        const res = await api.getCustomerCollectedReport(filters);
         data = res.data || res;
       } else if (activeTab === 'pending') {
         const res = await api.getPendingReport(filters);
@@ -387,6 +417,12 @@ export default function ReportsPage() {
           onClick={() => setActiveTab('collected')}
         >
           {t.collectedReport}
+        </button>
+        <button
+          className={`tab ${activeTab === 'customer_collected' ? 'active' : ''}`}
+          onClick={() => setActiveTab('customer_collected')}
+        >
+          👤 {t.customerCollectedReport}
         </button>
         <button
           className={`tab ${activeTab === 'pending' ? 'active' : ''}`}
@@ -602,15 +638,34 @@ export default function ReportsPage() {
             <>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollection}</span>
-                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>₹{parseFloat(reportSummary.totalCollected).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>₹{parseFloat(reportSummary.totalCollected || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.cashCollection}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCash).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.upiCollection}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalUpi).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalUpi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+            </>
+          ) : activeTab === 'customer_collected' ? (
+            <>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalPayingCustomers}</span>
+                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{reportSummary.totalPaidCustomers || 0}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollectionAmount}</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCollectedAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.cashCollection}</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalCash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--warning)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.upiCollection}</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--warning)' }}>₹{parseFloat(reportSummary.totalUpi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
           ) : activeTab === 'pending' ? (
@@ -655,6 +710,7 @@ export default function ReportsPage() {
       {(() => {
         const getActiveData = () => {
           if (activeTab === 'collected') return collectedData;
+          if (activeTab === 'customer_collected') return customerCollectedData;
           if (activeTab === 'pending') return pendingData;
           if (activeTab === 'pending_summary') return pendingSummaryData;
           return auditLogs;
@@ -662,6 +718,8 @@ export default function ReportsPage() {
 
         const activeData = getActiveData();
         const paginatedData = isPrinting ? fullPrintData : activeData;
+        const numPageSize = pageSize === 'all' ? paginatedData.length : Number(pageSize || 20);
+        const getSNo = (idx) => isPrinting ? idx + 1 : (currentPage - 1) * numPageSize + idx + 1;
 
         return (
           <>
@@ -677,6 +735,7 @@ export default function ReportsPage() {
                   <table className="table">
                     <thead>
                       <tr>
+                        <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                         <SortableHeader label={t.date} field="payment_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
@@ -694,13 +753,14 @@ export default function ReportsPage() {
                     <tbody>
                       {paginatedData.length === 0 ? (
                         <tr>
-                          <td colSpan="12" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                          <td colSpan="13" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                             {t.noCollectionRecords}
                           </td>
                         </tr>
                       ) : (
-                        paginatedData.map(c => (
+                        paginatedData.map((c, idx) => (
                           <tr key={c.id}>
+                            <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
                             <td>{formatDate(c.payment_date)}</td>
                             <td><strong>{c.customer_name}</strong></td>
                             <td>{c.nominee_name || '-'}</td>
@@ -743,6 +803,67 @@ export default function ReportsPage() {
                   onPageSizeChange={handlePageSizeChange}
                 />
               </div>
+            ) : activeTab === 'customer_collected' ? (
+              <div className="card" style={{ margin: 0, padding: '1rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                  <h3 className="card-title" style={{ margin: 0 }}>
+                    {t.customerCollectedReport}
+                    {loanType !== 'all' && (
+                      <span className="badge badge-primary" style={{ marginLeft: '10px', fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}>
+                        {loanType === 'weekly' ? (lang === 'ta' ? 'வாராந்திரம் மட்டும்' : 'Weekly Only') : (lang === 'ta' ? 'மாதாந்திரம் மட்டும்' : 'Monthly Only')}
+                      </span>
+                    )}
+                  </h3>
+                </div>
+                <div className="table-wrapper">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
+                        <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.mobileNumber} field="mobile" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.totalCollectionAmount} field="total_amount_paid" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <th>{t.cashPortion}</th>
+                        <th>{t.upiPortion}</th>
+                        <SortableHeader label={t.paidDate} field="last_payment_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paginatedData.length === 0 ? (
+                        <tr>
+                          <td colSpan="9" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                            {t.noCollectionRecords}
+                          </td>
+                        </tr>
+                      ) : (
+                        paginatedData.map((c, idx) => (
+                          <tr key={c.customer_id}>
+                            <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
+                            <td><span className="badge badge-info">{c.customer_code}</span></td>
+                            <td><strong>{c.customer_name}</strong></td>
+                            <td>{c.mobile || '-'}</td>
+                            <td>{c.nominee_name || '-'}</td>
+                            <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{c.total_amount_paid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                            <td>₹{c.total_cash.toLocaleString('en-IN')}</td>
+                            <td>₹{c.total_upi.toLocaleString('en-IN')}</td>
+                            <td>{formatDate(c.last_payment_date)}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <DataTablePagination
+                  currentPage={currentPage}
+                  totalItems={totalItems}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  onPageSizeChange={handlePageSizeChange}
+                />
+              </div>
             ) : activeTab === 'pending' ? (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
                 <h3 className="card-title print-only">{t.pendingDuesLedger}</h3>
@@ -750,6 +871,7 @@ export default function ReportsPage() {
                   <table className="table">
                     <thead>
                       <tr>
+                        <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                         <SortableHeader label={t.dueDate} field="due_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
@@ -766,15 +888,16 @@ export default function ReportsPage() {
                     <tbody>
                       {paginatedData.length === 0 ? (
                         <tr>
-                          <td colSpan="11" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                          <td colSpan="12" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                             {t.noPendingRecords}
                           </td>
                         </tr>
                       ) : (
-                        paginatedData.map(p => {
+                        paginatedData.map((p, idx) => {
                           const outstanding = parseFloat(p.amount_due) - parseFloat(p.amount_paid);
                           return (
                             <tr key={p.id}>
+                              <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
                               <td>{formatDate(p.due_date)}</td>
                               <td><strong>{p.customer_name}</strong></td>
                               <td>{p.nominee_name || '-'}</td>
@@ -805,7 +928,9 @@ export default function ReportsPage() {
             ) : activeTab === 'pending_summary' ? (() => {
               // Pre-compute rowSpan map for customer grouping
               const customerRowSpans = [];
+              const custSNoMap = {};
               let spanIdx = 0;
+              let custCounter = 0;
               while (spanIdx < paginatedData.length) {
                 const currentCustId = paginatedData[spanIdx].customer_id;
                 let spanCount = 1;
@@ -816,6 +941,8 @@ export default function ReportsPage() {
                   spanCount++;
                 }
                 customerRowSpans[spanIdx] = { span: spanCount, skip: false };
+                custCounter++;
+                custSNoMap[spanIdx] = isPrinting ? custCounter : (currentPage - 1) * numPageSize + custCounter;
                 for (let k = 1; k < spanCount; k++) {
                   customerRowSpans[spanIdx + k] = { span: 0, skip: true };
                 }
@@ -829,6 +956,7 @@ export default function ReportsPage() {
                     <table className="table">
                       <thead>
                         <tr>
+                          <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                           <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                           <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                           <SortableHeader label={t.mobileNumber} field="mobile" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
@@ -844,7 +972,7 @@ export default function ReportsPage() {
                       <tbody>
                         {paginatedData.length === 0 ? (
                           <tr>
-                            <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                            <td colSpan="11" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                               {t.noPendingRecords}
                             </td>
                           </tr>
@@ -853,6 +981,19 @@ export default function ReportsPage() {
                             <tr key={row.loan_id}>
                               {!customerRowSpans[index].skip && (
                                 <>
+                                  <td
+                                    rowSpan={customerRowSpans[index].span}
+                                    style={{
+                                      verticalAlign: 'middle',
+                                      borderRight: '1.5px solid var(--border-color)',
+                                      textAlign: 'center',
+                                      fontWeight: 600,
+                                      color: 'var(--text-muted)',
+                                      backgroundColor: customerRowSpans[index].span > 1 ? 'var(--bg-tertiary)' : 'transparent'
+                                    }}
+                                  >
+                                    {custSNoMap[index]}
+                                  </td>
                                   <td
                                     rowSpan={customerRowSpans[index].span}
                                     style={{
@@ -939,6 +1080,7 @@ export default function ReportsPage() {
                   <table className="table">
                     <thead>
                       <tr>
+                        <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                         <SortableHeader label={t.auditDateTime} field="action_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.auditAction} field="action_type" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.auditUser} field="staff_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
@@ -948,13 +1090,14 @@ export default function ReportsPage() {
                     <tbody>
                       {paginatedData.length === 0 ? (
                         <tr>
-                          <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                          <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                             {t.noPendingRecords}
                           </td>
                         </tr>
                       ) : (
                         paginatedData.map((log, index) => (
                           <tr key={index}>
+                            <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(index)}</td>
                             <td>{new Date(log.action_date).toLocaleString('en-IN')}</td>
                             <td>
                               <span className={`badge badge-${

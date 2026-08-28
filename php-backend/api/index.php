@@ -91,6 +91,7 @@ $routes = [
     
     // Reports
     ['GET', '#^/api/reports/collected$#', 'routes/reports.php', 'handleGetCollectedReport'],
+    ['GET', '#^/api/reports/customer-collected$#', 'routes/reports.php', 'handleGetCustomerCollectedReport'],
     ['GET', '#^/api/reports/pending$#', 'routes/reports.php', 'handleGetPendingReport'],
     ['GET', '#^/api/reports/pending-summary$#', 'routes/reports.php', 'handleGetPendingSummaryReport'],
     ['GET', '#^/api/reports/audit-logs$#', 'routes/reports.php', 'handleGetAuditLogs'],

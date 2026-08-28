@@ -62,9 +62,9 @@ router.get('/', auth, async (req, res) => {
     const params = [];
 
     if (search) {
-      baseWhere += ' AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ? OR c.aadhaar_number LIKE ?)';
+      baseWhere += ' AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ? OR c.aadhaar_number LIKE ? OR EXISTS (SELECT 1 FROM loans l WHERE l.customer_id = c.id AND l.is_deleted = 0 AND l.loan_code LIKE ?))';
       const s = `%${search}%`;
-      params.push(s, s, s, s);
+      params.push(s, s, s, s, s);
     }
 
     if (nomineeFilter === 'with') {
@@ -88,7 +88,8 @@ router.get('/', auth, async (req, res) => {
 
     const [[{ total }]] = await db.query(`SELECT COUNT(*) as total FROM customers c ${baseWhere}`, params);
 
-    let querySql = `SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile 
+    let querySql = `SELECT c.*, COALESCE(c.nominee_name, n.name) AS nominee_name, n.mobile AS nominee_mobile,
+                    (SELECT GROUP_CONCAT(l.loan_code SEPARATOR ', ') FROM loans l WHERE l.customer_id = c.id AND l.is_deleted = 0) AS active_loan_codes 
                     FROM customers c 
                     LEFT JOIN customers n ON c.nominee_id = n.id 
                     ${baseWhere} 

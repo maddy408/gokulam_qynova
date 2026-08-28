@@ -367,4 +367,134 @@ router.get('/audit-logs', auth, async (req, res) => {
   }
 });
 
+// GET /api/reports/customer-collected
+router.get('/customer-collected', auth, async (req, res) => {
+  const { startDate, endDate, loanType, page, limit, customerId, staffId, search, nomineeFilter, sortBy, sortOrder } = req.query;
+
+  try {
+    let baseWhere = ' WHERE c.is_deleted = 0 AND l.is_deleted = 0';
+    const params = [];
+
+    if (startDate) {
+      baseWhere += ' AND c.payment_date >= ?';
+      params.push(startDate);
+    }
+    if (endDate) {
+      baseWhere += ' AND c.payment_date <= ?';
+      params.push(endDate);
+    }
+    if (loanType && loanType !== 'all') {
+      baseWhere += ' AND l.loan_type = ?';
+      params.push(loanType);
+    }
+    if (customerId) {
+      baseWhere += ' AND cust.id = ?';
+      params.push(customerId);
+    }
+    if (staffId) {
+      baseWhere += ' AND c.created_by = ?';
+      params.push(staffId);
+    }
+    if (search) {
+      baseWhere += ' AND (cust.name LIKE ? OR cust.customer_code LIKE ? OR cust.mobile LIKE ?)';
+      const s = `%${search}%`;
+      params.push(s, s, s);
+    }
+    if (nomineeFilter === 'with') {
+      baseWhere += " AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND cust.nominee_name != ''))";
+    } else if (nomineeFilter === 'without') {
+      baseWhere += " AND (cust.nominee_id IS NULL AND (cust.nominee_name IS NULL OR cust.nominee_name = ''))";
+    }
+
+    const sortMap = {
+      customer_name: 'cust.name',
+      customer_code: 'cust.customer_code',
+      mobile: 'cust.mobile',
+      total_amount_paid: 'total_amount_paid',
+      total_cash: 'total_cash',
+      total_upi: 'total_upi',
+      last_payment_date: 'last_payment_date'
+    };
+
+    const orderCol = sortMap[sortBy] || 'total_amount_paid';
+    const orderDir = String(sortOrder).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const orderClause = `ORDER BY ${orderCol} ${orderDir}, cust.id DESC`;
+
+    const groupQuery = `
+      SELECT 
+        cust.id as customer_id,
+        cust.name as customer_name,
+        cust.customer_code,
+        cust.mobile,
+        cust.aadhaar_number,
+        COALESCE(cust.nominee_name, nom.name) as nominee_name,
+        COALESCE(SUM(c.amount_received), 0) as total_amount_paid,
+        COALESCE(SUM(c.amount_cash), 0) as total_cash,
+        COALESCE(SUM(c.amount_upi), 0) as total_upi,
+        COALESCE(SUM(c.document_charges), 0) as total_document_charges,
+        MAX(c.payment_date) as last_payment_date,
+        COUNT(c.id) as payment_count
+      FROM collections c
+      JOIN loans l ON c.loan_id = l.id
+      JOIN customers cust ON l.customer_id = cust.id
+      LEFT JOIN customers nom ON cust.nominee_id = nom.id
+      ${baseWhere}
+      GROUP BY cust.id
+      HAVING total_amount_paid > 0
+      ${orderClause}
+    `;
+
+    const [allRows] = await db.query(groupQuery, params);
+
+    const totalPaidCustomers = allRows.length;
+    let totalCollectedAmount = 0;
+    let totalCash = 0;
+    let totalUpi = 0;
+    let totalDocumentCharges = 0;
+
+    allRows.forEach(row => {
+      row.total_amount_paid = parseFloat(row.total_amount_paid || 0);
+      row.total_cash = parseFloat(row.total_cash || 0);
+      row.total_upi = parseFloat(row.total_upi || 0);
+      row.total_document_charges = parseFloat(row.total_document_charges || 0);
+      row.payment_count = parseInt(row.payment_count || 0);
+
+      totalCollectedAmount += row.total_amount_paid;
+      totalCash += row.total_cash;
+      totalUpi += row.total_upi;
+      totalDocumentCharges += row.total_document_charges;
+    });
+
+    const summary = {
+      totalPaidCustomers,
+      totalCollectedAmount,
+      totalCash,
+      totalUpi,
+      totalDocumentCharges
+    };
+
+    if (page && limit && limit !== 'all' && limit !== 'All') {
+      const p = parseInt(page) || 1;
+      const l = parseInt(limit) || 20;
+      const offset = (p - 1) * l;
+      const pagedRows = allRows.slice(offset, offset + l);
+
+      return res.json({
+        data: pagedRows,
+        total: totalPaidCustomers,
+        summary
+      });
+    }
+
+    return res.json({
+      data: allRows,
+      total: totalPaidCustomers,
+      summary
+    });
+  } catch (err) {
+    console.error('Error in customer-collected report:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

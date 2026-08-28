@@ -285,6 +285,14 @@ export const api = {
     return handleResponse(res);
   },
 
+  getCustomerCollectedReport: async (filters = {}) => {
+    const params = new URLSearchParams(filters);
+    const res = await fetch(`${API_URL}/reports/customer-collected?${params.toString()}`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   getPendingReport: async (filters) => {
     const params = new URLSearchParams(filters);
     const res = await fetch(`${API_URL}/reports/pending?${params.toString()}`, {
