@@ -6,15 +6,16 @@ import CollectionPage from './pages/CollectionPage';
 import SpecialCollectionPage from './pages/SpecialCollectionPage';
 import DashboardPage from './pages/DashboardPage';
 import CustomerPage from './pages/CustomerPage';
+import NomineePage from './pages/NomineePage';
 import LoanPage from './pages/LoanPage';
 import ReportsPage from './pages/ReportsPage';
 import SettingsPage from './pages/SettingsPage';
-import { Landmark, UserPlus, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe } from 'lucide-react';
+import { Landmark, UserPlus, UserCheck, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe } from 'lucide-react';
 
 export default function App() {
   const { lang, setLang, t } = useLanguage();
   const [authenticated, setAuthenticated] = useState(api.isAuthenticated());
-  const [currentPage, setCurrentPage] = useState('collection'); // collection, dashboard, customer, loan, reports, settings
+  const [currentPage, setCurrentPage] = useState('collection'); // collection, dashboard, customer, nominees, loan, reports, settings
   const [currentUser, setCurrentUser] = useState(api.getCurrentUser());
 
   useEffect(() => {
@@ -52,6 +53,8 @@ export default function App() {
         return <DashboardPage />;
       case 'customer':
         return <CustomerPage />;
+      case 'nominees':
+        return <NomineePage />;
       case 'loan':
         return <LoanPage />;
       case 'reports':
@@ -106,6 +109,12 @@ export default function App() {
             onClick={() => setCurrentPage('customer')}
           >
             <UserPlus size={18} /> {t.navCustomers}
+          </button>
+          <button
+            className={`nav-item ${currentPage === 'nominees' ? 'active' : ''}`}
+            onClick={() => setCurrentPage('nominees')}
+          >
+            <UserCheck size={18} /> {t.navNominees}
           </button>
           <button
             className={`nav-item ${currentPage === 'loan' ? 'active' : ''}`}

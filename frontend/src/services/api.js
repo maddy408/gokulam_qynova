@@ -268,6 +268,23 @@ export const api = {
     return handleResponse(res);
   },
 
+  // Nominees Directory
+  getNominees: async (filters = {}) => {
+    const params = new URLSearchParams(filters);
+    const res = await fetch(`${API_URL}/nominees?${params.toString()}`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
+  getNomineeCustomers: async (params = {}) => {
+    const query = new URLSearchParams(params);
+    const res = await fetch(`${API_URL}/nominees/customers?${query.toString()}`, {
+      headers: getHeaders()
+    });
+    return handleResponse(res);
+  },
+
   // Dashboard
   getDashboardStats: async () => {
     const res = await fetch(`${API_URL}/dashboard/stats`, {

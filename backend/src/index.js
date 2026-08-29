@@ -13,6 +13,7 @@ const loanRoutes = require('./routes/loan');
 const collectionRoutes = require('./routes/collection');
 const dashboardRoutes = require('./routes/dashboard');
 const reportsRoutes = require('./routes/reports');
+const nomineesRoutes = require('./routes/nominees');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -33,6 +34,7 @@ app.use('/api/loans', loanRoutes);
 app.use('/api/collections', collectionRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/reports', reportsRoutes);
+app.use('/api/nominees', nomineesRoutes);
 
 // Health Check
 app.get('/health', (req, res) => {

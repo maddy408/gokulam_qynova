@@ -64,6 +64,10 @@ $routes = [
     ['PUT', '#^/api/customers/(\d+)$#', 'routes/customers.php', 'handleUpdateCustomer'],
     ['DELETE', '#^/api/customers/(\d+)$#', 'routes/customers.php', 'handleDeleteCustomer'],
     
+    // Nominees
+    ['GET', '#^/api/nominees$#', 'routes/nominees.php', 'handleGetNomineesSummary'],
+    ['GET', '#^/api/nominees/customers$#', 'routes/nominees.php', 'handleGetNomineeCustomers'],
+    
     // Loans
     ['GET', '#^/api/loans$#', 'routes/loans.php', 'handleGetLoans'],
     ['GET', '#^/api/loans/search$#', 'routes/loans.php', 'handleSearchLoans'],
