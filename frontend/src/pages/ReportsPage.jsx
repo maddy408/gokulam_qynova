@@ -18,7 +18,7 @@ export default function ReportsPage() {
     return `${yyyy}-${mm}-${dd}`;
   };
 
-  const [activeTab, setActiveTab] = useState('collected'); // 'collected', 'pending', 'pending_summary', or 'logs'
+  const [activeTab, setActiveTab] = useState('customer_collected'); // 'customer_collected', 'collected', 'pending', 'pending_summary', or 'logs'
   
   // Filter states
   const [startDate, setStartDate] = useState(getTodayDateString());
@@ -413,16 +413,16 @@ export default function ReportsPage() {
       {/* Tabs */}
       <div className="tabs no-print">
         <button
-          className={`tab ${activeTab === 'collected' ? 'active' : ''}`}
-          onClick={() => setActiveTab('collected')}
-        >
-          {t.collectedReport}
-        </button>
-        <button
           className={`tab ${activeTab === 'customer_collected' ? 'active' : ''}`}
           onClick={() => setActiveTab('customer_collected')}
         >
           👤 {t.customerCollectedReport}
+        </button>
+        <button
+          className={`tab ${activeTab === 'collected' ? 'active' : ''}`}
+          onClick={() => setActiveTab('collected')}
+        >
+          {t.collectedReport}
         </button>
         <button
           className={`tab ${activeTab === 'pending' ? 'active' : ''}`}
@@ -448,7 +448,20 @@ export default function ReportsPage() {
       {activeTab !== 'logs' && (
         <div className="card no-print" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            {activeTab !== 'pending_summary' && (
+            {activeTab === 'customer_collected' ? (
+              <div className="filter-group">
+                <span className="filter-label"><Calendar size={16} /> {t.date || (lang === 'ta' ? 'தேதி' : 'Date')}:</span>
+                <FormattedDateInput
+                  className="form-control"
+                  style={{ padding: '0.4rem 0.65rem' }}
+                  value={startDate}
+                  onChange={(e) => {
+                    setStartDate(e.target.value);
+                    setEndDate(e.target.value);
+                  }}
+                />
+              </div>
+            ) : activeTab !== 'pending_summary' && (
               <>
                 <div className="filter-group">
                   <span className="filter-label"><Calendar size={16} /> {t.fromDate}:</span>
