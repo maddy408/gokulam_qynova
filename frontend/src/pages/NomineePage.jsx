@@ -115,142 +115,144 @@ export default function NomineePage() {
 
       {error && <div className="alert alert-danger">{error}</div>}
 
-      {/* Financial Summary Dashboard Cards */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-        gap: '1rem',
-        marginBottom: '1.5rem'
-      }}>
-        <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-            {lang === 'ta' ? 'மொத்த வாரிசுதாரர்கள்' : 'Total Nominees'}
-          </span>
-          <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{summary.totalNominees || 0}</strong>
-        </div>
-        <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-            {lang === 'ta' ? 'இணைக்கப்பட்டுள்ள வாடிக்கையாளர்கள்' : 'Total Linked Customers'}
-          </span>
-          <strong style={{ fontSize: '1.5rem', color: 'var(--success)' }}>{summary.totalLinkedCustomers || 0}</strong>
-        </div>
-      </div>
+      {!selectedNominee ? (
+        <>
+          {/* Financial Summary Dashboard Cards */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: '1rem',
+            marginBottom: '1.5rem'
+          }}>
+            <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                {lang === 'ta' ? 'மொத்த வாரிசுதாரர்கள்' : 'Total Nominees'}
+              </span>
+              <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{summary.totalNominees || 0}</strong>
+            </div>
+            <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                {lang === 'ta' ? 'இணைக்கப்பட்டுள்ள வாடிக்கையாளர்கள்' : 'Total Linked Customers'}
+              </span>
+              <strong style={{ fontSize: '1.5rem', color: 'var(--success)' }}>{summary.totalLinkedCustomers || 0}</strong>
+            </div>
+          </div>
 
-      {/* Main Nominees Directory List */}
-      <div className="card" style={{ margin: 0, marginBottom: '1.5rem', padding: '1rem' }}>
-        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
-          <h3 className="card-title" style={{ margin: 0 }}>
-            <Users size={18} className="brand-icon" /> {lang === 'ta' ? 'வாரிசுதாரர்கள் பட்டியல்' : 'Nominees List'}
-          </h3>
-          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '0.5rem', flex: 1, maxWidth: '400px' }}>
-            <input
-              type="text"
-              className="form-control"
-              placeholder={lang === 'ta' ? 'வாரிசுதாரர் பெயர் அல்லது மொபைல் மூலம் தேடுக...' : 'Search by nominee name or mobile...'}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              style={{ fontSize: '0.85rem' }}
-            />
-            <button type="submit" className="btn btn-primary btn-sm" style={{ padding: '0 1rem' }}>
-              <Search size={16} />
-            </button>
-          </form>
-        </div>
+          {/* Main Nominees Directory List */}
+          <div className="card" style={{ margin: 0, marginBottom: '1.5rem', padding: '1rem' }}>
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+              <h3 className="card-title" style={{ margin: 0 }}>
+                <Users size={18} className="brand-icon" /> {lang === 'ta' ? 'வாரிசுதாரர்கள் பட்டியல்' : 'Nominees List'}
+              </h3>
+              <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '0.5rem', flex: 1, maxWidth: '400px' }}>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder={lang === 'ta' ? 'வாரிசுதாரர் பெயர் அல்லது மொபைல் மூலம் தேடுக...' : 'Search by nominee name or mobile...'}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  style={{ fontSize: '0.85rem' }}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" style={{ padding: '0 1rem' }}>
+                  <Search size={16} />
+                </button>
+              </form>
+            </div>
 
-        <div className="table-wrapper">
-          <table className="table">
-            <thead>
-              <tr>
-                <th style={{ width: '60px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
-                <SortableHeader
-                  label={lang === 'ta' ? 'வாரிசுதாரர் பெயர்' : 'Nominee Name'}
-                  field="nominee_name"
-                  currentSortField={sortField}
-                  currentSortOrder={sortOrder}
-                  onSort={handleSort}
-                />
-                <SortableHeader
-                  label={t.mobileNumber}
-                  field="nominee_mobile"
-                  currentSortField={sortField}
-                  currentSortOrder={sortOrder}
-                  onSort={handleSort}
-                />
-                <SortableHeader
-                  label={lang === 'ta' ? 'வாடிக்கையாளர்கள் எண்ணிக்கை' : 'Linked Customers Count'}
-                  field="linked_customer_count"
-                  currentSortField={sortField}
-                  currentSortOrder={sortOrder}
-                  onSort={handleSort}
-                />
-                <th style={{ textAlign: 'right' }}>{t.actions}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                    <RefreshCw size={20} className="spin-icon" /> {t.loading}
-                  </td>
-                </tr>
-              ) : paginatedNominees.length === 0 ? (
-                <tr>
-                  <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                    {lang === 'ta' ? 'வாரிசுதாரர் பதிவுகள் எதுவுமில்லை' : 'No nominee records found'}
-                  </td>
-                </tr>
-              ) : (
-                paginatedNominees.map((nom, idx) => {
-                  const sNo = (currentPage - 1) * numPageSize + idx + 1;
-                  const isSelected = selectedNominee && selectedNominee.nominee_key === nom.nominee_key;
-
-                  return (
-                    <tr key={nom.nominee_key} style={{ backgroundColor: isSelected ? 'var(--bg-tertiary)' : 'transparent' }}>
-                      <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{sNo}</td>
-                      <td>
-                        <strong>{nom.nominee_name}</strong>
-                        {nom.nominee_customer_code && (
-                          <span className="badge badge-info" style={{ marginLeft: '8px', fontSize: '0.7rem' }}>
-                            {nom.nominee_customer_code}
-                          </span>
-                        )}
-                      </td>
-                      <td>{nom.nominee_mobile || '-'}</td>
-                      <td>
-                        <span className="badge badge-primary" style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}>
-                          {nom.linked_customer_count} {lang === 'ta' ? 'வாடிக்கையாளர்கள்' : 'Customers'}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => handleSelectNominee(nom)}
-                          style={{ gap: '0.35rem' }}
-                        >
-                          <Eye size={14} /> {lang === 'ta' ? 'விவரங்கள்' : 'View Customers'}
-                        </button>
+            <div className="table-wrapper">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '60px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
+                    <SortableHeader
+                      label={lang === 'ta' ? 'வாரிசுதாரர் பெயர்' : 'Nominee Name'}
+                      field="nominee_name"
+                      currentSortField={sortField}
+                      currentSortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
+                    <SortableHeader
+                      label={t.mobileNumber}
+                      field="nominee_mobile"
+                      currentSortField={sortField}
+                      currentSortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
+                    <SortableHeader
+                      label={lang === 'ta' ? 'வாடிக்கையாளர்கள் எண்ணிக்கை' : 'Linked Customers Count'}
+                      field="linked_customer_count"
+                      currentSortField={sortField}
+                      currentSortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
+                    <th style={{ textAlign: 'right' }}>{t.actions}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr>
+                      <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                        <RefreshCw size={20} className="spin-icon" /> {t.loading}
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                  ) : paginatedNominees.length === 0 ? (
+                    <tr>
+                      <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                        {lang === 'ta' ? 'வாரிசுதாரர் பதிவுகள் எதுவுமில்லை' : 'No nominee records found'}
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedNominees.map((nom, idx) => {
+                      const sNo = (currentPage - 1) * numPageSize + idx + 1;
+                      const isSelected = selectedNominee && selectedNominee.nominee_key === nom.nominee_key;
 
-        <DataTablePagination
-          currentPage={currentPage}
-          totalItems={totalItems}
-          pageSize={pageSize}
-          onPageChange={setCurrentPage}
-          onPageSizeChange={(newSize) => { setPageSize(newSize); setCurrentPage(1); }}
-        />
-      </div>
+                      return (
+                        <tr key={nom.nominee_key} style={{ backgroundColor: isSelected ? 'var(--bg-tertiary)' : 'transparent' }}>
+                          <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{sNo}</td>
+                          <td>
+                            <strong>{nom.nominee_name}</strong>
+                            {nom.nominee_customer_code && (
+                              <span className="badge badge-info" style={{ marginLeft: '8px', fontSize: '0.7rem' }}>
+                                {nom.nominee_customer_code}
+                              </span>
+                            )}
+                          </td>
+                          <td>{nom.nominee_mobile || '-'}</td>
+                          <td>
+                            <span className="badge badge-primary" style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}>
+                              {nom.linked_customer_count} {lang === 'ta' ? 'வாடிக்கையாளர்கள்' : 'Customers'}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleSelectNominee(nom)}
+                              style={{ gap: '0.35rem' }}
+                            >
+                              <Eye size={14} /> {lang === 'ta' ? 'விவரங்கள்' : 'View Customers'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
 
-      {/* Selected Nominee Linked Customers Breakdown Card */}
-      {selectedNominee && (
-        <div ref={detailsRef} className="card" style={{ margin: 0, padding: '1rem', borderLeft: '4px solid var(--primary)', backgroundColor: 'var(--bg-secondary)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+            <DataTablePagination
+              currentPage={currentPage}
+              totalItems={totalItems}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(newSize) => { setPageSize(newSize); setCurrentPage(1); }}
+            />
+          </div>
+        </>
+      ) : (
+        /* Selected Nominee Linked Customers Breakdown Card */
+        <div ref={detailsRef} className="card" style={{ margin: 0, padding: '1.25rem', borderLeft: '4px solid var(--primary)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.25rem' }}>
             <div>
               <h3 className="card-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <ShieldCheck size={20} className="brand-icon" />
@@ -269,6 +271,7 @@ export default function NomineePage() {
             <button
               className="btn btn-secondary btn-sm"
               onClick={() => setSelectedNominee(null)}
+              style={{ gap: '0.4rem', fontWeight: 600 }}
             >
               <ArrowLeft size={16} /> {lang === 'ta' ? 'திரும்பிச் செல்' : 'Back to Nominees'}
             </button>
