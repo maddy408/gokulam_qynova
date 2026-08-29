@@ -204,10 +204,16 @@ export default function SpecialCollectionPage() {
 
     const fetchNominees = async () => {
       try {
-        const data = await api.getCustomers();
+        const data = await api.getNominees();
         setNomineesList(Array.isArray(data) ? data : (data.data || []));
       } catch (err) {
         console.error('Failed to load nominees list:', err);
+        try {
+          const custs = await api.getCustomers();
+          setNomineesList(Array.isArray(custs) ? custs : (custs.data || []));
+        } catch (e) {
+          console.error('Fallback getCustomers failed:', e);
+        }
       }
     };
     fetchNominees();
@@ -715,7 +721,7 @@ export default function SpecialCollectionPage() {
                 onFocus={() => setShowNomineeDropdown(true)}
               />
             </div>
-            {showNomineeDropdown && selectedNomineeSearch.trim() && (
+            {showNomineeDropdown && (
               <div style={{
                 position: 'absolute',
                 top: '100%',
@@ -732,8 +738,9 @@ export default function SpecialCollectionPage() {
               }}>
                 {nomineesList
                   .filter(c => {
+                    if (!selectedNomineeSearch.trim()) return true;
                     const q = selectedNomineeSearch.toLowerCase();
-                    return c.name.toLowerCase().includes(q) || c.mobile.includes(q);
+                    return (c.name && c.name.toLowerCase().includes(q)) || (c.mobile && c.mobile.includes(q)) || (c.customer_code && c.customer_code.toLowerCase().includes(q));
                   })
                   .map(nom => (
                     <div
@@ -747,9 +754,16 @@ export default function SpecialCollectionPage() {
                       onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'}
                       onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                     >
-                      <strong style={{ color: 'var(--text-primary)' }}>{nom.name}</strong>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ color: 'var(--text-primary)' }}>{nom.name}</strong>
+                        {nom.linked_customer_count !== undefined && (
+                          <span className="badge badge-primary" style={{ fontSize: '0.7rem' }}>
+                            {nom.linked_customer_count} {lang === 'ta' ? 'வாடிக்கையாளர்கள்' : 'Customers'}
+                          </span>
+                        )}
+                      </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                        {t.mobileNumber}: {nom.mobile}
+                        {t.mobileNumber}: {nom.mobile || '-'}
                       </div>
                     </div>
                   ))}
