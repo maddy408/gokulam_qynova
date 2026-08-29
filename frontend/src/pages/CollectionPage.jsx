@@ -1741,14 +1741,26 @@ export default function CollectionPage({ customerType = 'default' }) {
                           <td style={rowBorderStyle}>₹{inst.amount_due}</td>
                           <td style={rowBorderStyle}>₹{docCharges.toLocaleString('en-IN')}</td>
                           <td style={rowBorderStyle}>
-                            <span>
-                              ₹{inst.amount_paid}
-                            </span>
+                            {isPaidLate ? (
+                              <span style={{ backgroundColor: '#fef08a', color: '#dc2626', fontWeight: 800, padding: '2px 6px', borderRadius: '4px', border: '1px solid #facc15', display: 'inline-block' }}>
+                                ₹{inst.amount_paid}
+                              </span>
+                            ) : (
+                              <span>
+                                ₹{inst.amount_paid}
+                              </span>
+                            )}
                           </td>
                           <td style={rowBorderStyle}>
-                            <strong style={{ color: isGreenTotalPaid ? '#16a34a' : 'inherit' }}>
-                              ₹{totalPaidIncCharges.toLocaleString('en-IN')}
-                            </strong>
+                            {isPaidLate ? (
+                              <span style={{ backgroundColor: '#fef08a', color: '#dc2626', fontWeight: 800, padding: '2px 6px', borderRadius: '4px', border: '1px solid #facc15', display: 'inline-block' }}>
+                                ₹{totalPaidIncCharges.toLocaleString('en-IN')}
+                              </span>
+                            ) : (
+                              <strong style={{ color: isGreenTotalPaid ? '#16a34a' : 'inherit' }}>
+                                ₹{totalPaidIncCharges.toLocaleString('en-IN')}
+                              </strong>
+                            )}
                           </td>
                           <td style={rowBorderStyle}>
                             {(() => {
@@ -1793,9 +1805,15 @@ export default function CollectionPage({ customerType = 'default' }) {
 
                                   {collectionRowSpans[idx].colRecord && (
                                     <div style={{ fontSize: '0.75rem' }}>
-                                      <span style={{ color: 'var(--success)', fontWeight: 700 }}>
-                                        ₹{parseFloat(collectionRowSpans[idx].colRecord.amount_received || 0).toLocaleString('en-IN')}
-                                      </span>
+                                      {isPaidLate ? (
+                                        <span style={{ backgroundColor: '#fef08a', color: '#dc2626', fontWeight: 800, padding: '2px 6px', borderRadius: '4px', border: '1px solid #facc15', display: 'inline-block' }}>
+                                          ₹{parseFloat(collectionRowSpans[idx].colRecord.amount_received || 0).toLocaleString('en-IN')}
+                                        </span>
+                                      ) : (
+                                        <span style={{ color: 'var(--success)', fontWeight: 700 }}>
+                                          ₹{parseFloat(collectionRowSpans[idx].colRecord.amount_received || 0).toLocaleString('en-IN')}
+                                        </span>
+                                      )}
                                       {parseFloat(collectionRowSpans[idx].colRecord.document_charges || 0) > 0 && (
                                         <div style={{ fontSize: '0.675rem', color: 'var(--danger)' }}>
                                           +₹{parseFloat(collectionRowSpans[idx].colRecord.document_charges).toLocaleString('en-IN')} {lang === 'ta' ? 'கட்டணம்' : 'charges'}
@@ -1850,8 +1868,10 @@ export default function CollectionPage({ customerType = 'default' }) {
                                       {t.completedStatus}
                                     </span>
                                     {isPaidLate && (
-                                      <div style={{ fontSize: '0.7rem', color: 'var(--danger)', fontWeight: 700, marginTop: '2px' }}>
-                                        {lang === 'ta' ? 'தாமதக் கட்டணம்' : 'Paid Late'}
+                                      <div style={{ marginTop: '3px' }}>
+                                        <span style={{ backgroundColor: '#fef08a', color: '#dc2626', fontSize: '0.7rem', fontWeight: 800, padding: '2px 6px', borderRadius: '4px', border: '1px solid #facc15', display: 'inline-block' }}>
+                                          {lang === 'ta' ? 'தாமதக் கட்டணம்' : 'Delay Paid'}
+                                        </span>
                                       </div>
                                     )}
                                   </div>
