@@ -442,12 +442,12 @@ export default function ReportsPage() {
         >
           👤 {t.customerCollectedReport}
         </button>
-        <button
+        {/* <button
           className={`tab ${activeTab === 'nominee_collected' ? 'active' : ''}`}
           onClick={() => setActiveTab('nominee_collected')}
         >
           🤝 {t.nomineeCollectedReport}
-        </button>
+        </button> */}
         <button
           className={`tab ${activeTab === 'collected' ? 'active' : ''}`}
           onClick={() => setActiveTab('collected')}
