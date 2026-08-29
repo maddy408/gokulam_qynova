@@ -204,16 +204,29 @@ export default function SpecialCollectionPage() {
 
     const fetchNominees = async () => {
       try {
-        const data = await api.getNominees();
-        setNomineesList(Array.isArray(data) ? data : (data.data || []));
+        const [allCusts, nomineeRes] = await Promise.all([
+          api.getCustomers(),
+          api.getNominees().catch(() => ({ data: [] }))
+        ]);
+        const custsList = Array.isArray(allCusts) ? allCusts : (allCusts.data || []);
+        const nomineeMap = {};
+        const nomArray = Array.isArray(nomineeRes) ? nomineeRes : (nomineeRes.data || []);
+        nomArray.forEach(n => {
+          if (n.nominee_id) nomineeMap[n.nominee_id] = n.linked_customer_count;
+          if (n.nominee_name) nomineeMap[n.nominee_name.toLowerCase().trim()] = n.linked_customer_count;
+        });
+
+        const merged = custsList.map(c => {
+          const count = nomineeMap[c.id] || (c.name ? nomineeMap[c.name.toLowerCase().trim()] : 0) || 0;
+          return {
+            ...c,
+            linked_customer_count: count
+          };
+        });
+
+        setNomineesList(merged);
       } catch (err) {
         console.error('Failed to load nominees list:', err);
-        try {
-          const custs = await api.getCustomers();
-          setNomineesList(Array.isArray(custs) ? custs : (custs.data || []));
-        } catch (e) {
-          console.error('Fallback getCustomers failed:', e);
-        }
       }
     };
     fetchNominees();
@@ -755,10 +768,14 @@ export default function SpecialCollectionPage() {
                       onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <strong style={{ color: 'var(--text-primary)' }}>{nom.name}</strong>
-                        {nom.linked_customer_count !== undefined && (
+                        <strong style={{ color: 'var(--text-primary)' }}>{nom.name} <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>({nom.customer_code})</span></strong>
+                        {nom.linked_customer_count > 0 ? (
                           <span className="badge badge-primary" style={{ fontSize: '0.7rem' }}>
-                            {nom.linked_customer_count} {lang === 'ta' ? 'வாடிக்கையாளர்கள்' : 'Customers'}
+                            {nom.linked_customer_count} {lang === 'ta' ? 'நபர்களுக்கு வாரிசுதாரர்' : 'Linked Customers'}
+                          </span>
+                        ) : (
+                          <span className="badge badge-secondary" style={{ fontSize: '0.65rem' }}>
+                            {lang === 'ta' ? 'வாடிக்கையாளர்' : 'Customer'}
                           </span>
                         )}
                       </div>
