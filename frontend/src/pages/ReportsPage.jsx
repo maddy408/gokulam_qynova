@@ -116,8 +116,8 @@ export default function ReportsPage() {
     const so = overrideParams.sortOrder !== undefined ? overrideParams.sortOrder : sortOrder;
 
     const filters = {
-      ...(activeTab !== 'customer_collected' && startDate ? { startDate } : {}),
-      ...(activeTab !== 'customer_collected' && endDate ? { endDate } : {}),
+      ...(startDate ? { startDate } : {}),
+      ...(endDate ? { endDate } : {}),
       loanType,
       page: page,
       limit: pageSize,
@@ -166,7 +166,7 @@ export default function ReportsPage() {
     if (currentPage === 1) {
       fetchReportData(1);
     }
-  }, [activeTab, loanType, selectedCustomerId, selectedStaffId]);
+  }, [activeTab, startDate, endDate, loanType, selectedCustomerId, selectedStaffId]);
 
   // Fetch when page or page size changes
   useEffect(() => {
@@ -191,8 +191,8 @@ export default function ReportsPage() {
     let filename = '';
 
     const filters = {
-      ...(activeTab !== 'customer_collected' && startDate ? { startDate } : {}),
-      ...(activeTab !== 'customer_collected' && endDate ? { endDate } : {}),
+      ...(startDate ? { startDate } : {}),
+      ...(endDate ? { endDate } : {}),
       loanType,
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
       ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {})
@@ -310,8 +310,8 @@ export default function ReportsPage() {
     setLoading(true);
     setError('');
     const filters = {
-      ...(activeTab !== 'customer_collected' && startDate ? { startDate } : {}),
-      ...(activeTab !== 'customer_collected' && endDate ? { endDate } : {}),
+      ...(startDate ? { startDate } : {}),
+      ...(endDate ? { endDate } : {}),
       loanType,
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
       ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {})
@@ -448,7 +448,7 @@ export default function ReportsPage() {
       {activeTab !== 'logs' && (
         <div className="card no-print" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            {activeTab !== 'pending_summary' && activeTab !== 'customer_collected' && (
+            {activeTab !== 'pending_summary' && (
               <>
                 <div className="filter-group">
                   <span className="filter-label"><Calendar size={16} /> {t.fromDate}:</span>
