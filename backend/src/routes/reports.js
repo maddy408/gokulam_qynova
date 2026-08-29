@@ -119,6 +119,117 @@ router.get('/collected', auth, async (req, res) => {
   }
 });
 
+// GET /api/reports/nominee-collected
+router.get('/nominee-collected', auth, async (req, res) => {
+  const { startDate, endDate, loanType, page, limit, search, sortBy, sortOrder } = req.query;
+
+  try {
+    let baseWhere = " WHERE c.is_deleted = 0 AND l.is_deleted = 0 AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND TRIM(cust.nominee_name) != ''))";
+    const params = [];
+
+    if (startDate) {
+      baseWhere += ' AND c.payment_date >= ?';
+      params.push(startDate);
+    }
+    if (endDate) {
+      baseWhere += ' AND c.payment_date <= ?';
+      params.push(endDate);
+    }
+    if (loanType && loanType !== 'all') {
+      baseWhere += ' AND l.loan_type = ?';
+      params.push(loanType);
+    }
+    if (search) {
+      baseWhere += ' AND (COALESCE(nom.name, cust.nominee_name) LIKE ? OR nom.mobile LIKE ? OR cust.name LIKE ?)';
+      const s = `%${search}%`;
+      params.push(s, s, s);
+    }
+
+    const sortMap = {
+      nominee_name: 'nominee_name',
+      nominee_mobile: 'nominee_mobile',
+      total_amount_paid: 'total_amount_paid',
+      total_cash: 'total_cash',
+      total_upi: 'total_upi',
+      last_payment_date: 'last_payment_date',
+      total_customers_paid: 'total_customers_paid'
+    };
+
+    const orderCol = sortMap[sortBy] || 'total_amount_paid';
+    const orderDir = String(sortOrder).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+
+    const groupQuery = `
+      SELECT 
+        COALESCE(cust.nominee_id, LOWER(TRIM(cust.nominee_name))) AS nominee_key,
+        cust.nominee_id,
+        COALESCE(nom.name, cust.nominee_name) AS nominee_name,
+        COALESCE(nom.mobile, '') AS nominee_mobile,
+        COALESCE(nom.customer_code, '') AS nominee_code,
+        COUNT(DISTINCT cust.id) AS total_customers_paid,
+        COUNT(c.id) AS payment_count,
+        COALESCE(SUM(c.amount_received), 0) AS total_amount_paid,
+        COALESCE(SUM(c.amount_cash), 0) AS total_cash,
+        COALESCE(SUM(c.amount_upi), 0) AS total_upi,
+        MAX(c.payment_date) AS last_payment_date
+      FROM collections c
+      JOIN loans l ON c.loan_id = l.id
+      JOIN customers cust ON l.customer_id = cust.id
+      LEFT JOIN customers nom ON cust.nominee_id = nom.id
+      ${baseWhere}
+      GROUP BY nominee_key, cust.nominee_id, nominee_name, nominee_mobile, nominee_code
+      HAVING total_amount_paid > 0
+      ORDER BY ${orderCol} ${orderDir}
+    `;
+
+    const [allRows] = await db.query(groupQuery, params);
+
+    let totalCollectedAmount = 0;
+    let totalCash = 0;
+    let totalUpi = 0;
+
+    allRows.forEach(r => {
+      r.total_customers_paid = parseInt(r.total_customers_paid || 0);
+      r.payment_count = parseInt(r.payment_count || 0);
+      r.total_amount_paid = parseFloat(r.total_amount_paid || 0);
+      r.total_cash = parseFloat(r.total_cash || 0);
+      r.total_upi = parseFloat(r.total_upi || 0);
+
+      totalCollectedAmount += r.total_amount_paid;
+      totalCash += r.total_cash;
+      totalUpi += r.total_upi;
+    });
+
+    const summary = {
+      totalPayingNominees: allRows.length,
+      totalCollectedAmount,
+      totalCash,
+      totalUpi
+    };
+
+    if (page && limit && limit !== 'all' && limit !== 'All') {
+      const p = parseInt(page) || 1;
+      const l = parseInt(limit) || 20;
+      const offset = (p - 1) * l;
+      const pagedRows = allRows.slice(offset, offset + l);
+
+      return res.json({
+        data: pagedRows,
+        total: allRows.length,
+        summary
+      });
+    }
+
+    res.json({
+      data: allRows,
+      total: allRows.length,
+      summary
+    });
+  } catch (err) {
+    console.error('Nominee collected report error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/reports/pending
 // Filters: startDate, endDate, loanType ('weekly', 'monthly', or 'all'), search, customerId, staffId, nomineeFilter, sortBy, sortOrder
 router.get('/pending', auth, async (req, res) => {

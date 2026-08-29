@@ -738,4 +738,130 @@ function handleGetCustomerCollectedReport() {
     }
 }
 
+function handleGetNomineeCollectedReport() {
+    getAuthPayload();
+    $pdo = getDbConnection();
+
+    $startDate = isset($_GET['startDate']) ? trim($_GET['startDate']) : null;
+    $endDate = isset($_GET['endDate']) ? trim($_GET['endDate']) : null;
+    $loanType = isset($_GET['loanType']) ? trim($_GET['loanType']) : null;
+    $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
+    $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
+    $search = isset($_GET['search']) ? trim($_GET['search']) : '';
+    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'total_amount_paid';
+    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'asc' ? 'ASC' : 'DESC';
+
+    try {
+        $baseWhere = " WHERE c.is_deleted = 0 AND l.is_deleted = 0 AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND TRIM(cust.nominee_name) != ''))";
+        $params = [];
+
+        if ($startDate) {
+            $baseWhere .= ' AND c.payment_date >= ?';
+            $params[] = $startDate;
+        }
+        if ($endDate) {
+            $baseWhere .= ' AND c.payment_date <= ?';
+            $params[] = $endDate;
+        }
+        if ($loanType && $loanType !== 'all') {
+            $baseWhere .= ' AND l.loan_type = ?';
+            $params[] = $loanType;
+        }
+        if ($search !== '') {
+            $baseWhere .= ' AND (COALESCE(nom.name, cust.nominee_name) LIKE ? OR nom.mobile LIKE ? OR cust.name LIKE ?)';
+            $s = "%{$search}%";
+            $params[] = $s; $params[] = $s; $params[] = $s;
+        }
+
+        $sortMap = [
+            'nominee_name' => 'nominee_name',
+            'nominee_mobile' => 'nominee_mobile',
+            'total_amount_paid' => 'total_amount_paid',
+            'total_cash' => 'total_cash',
+            'total_upi' => 'total_upi',
+            'last_payment_date' => 'last_payment_date',
+            'total_customers_paid' => 'total_customers_paid'
+        ];
+
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'total_amount_paid';
+        $orderClause = "ORDER BY {$orderCol} {$sortOrder}";
+
+        $groupQuery = "
+            SELECT 
+                COALESCE(cust.nominee_id, LOWER(TRIM(cust.nominee_name))) AS nominee_key,
+                cust.nominee_id,
+                COALESCE(nom.name, cust.nominee_name) AS nominee_name,
+                COALESCE(nom.mobile, '') AS nominee_mobile,
+                COALESCE(nom.customer_code, '') AS nominee_code,
+                COUNT(DISTINCT cust.id) AS total_customers_paid,
+                COUNT(c.id) AS payment_count,
+                COALESCE(SUM(c.amount_received), 0) AS total_amount_paid,
+                COALESCE(SUM(c.amount_cash), 0) AS total_cash,
+                COALESCE(SUM(c.amount_upi), 0) AS total_upi,
+                MAX(c.payment_date) AS last_payment_date
+            FROM collections c
+            JOIN loans l ON c.loan_id = l.id
+            JOIN customers cust ON l.customer_id = cust.id
+            LEFT JOIN customers nom ON cust.nominee_id = nom.id
+            {$baseWhere}
+            GROUP BY nominee_key, cust.nominee_id, nominee_name, nominee_mobile, nominee_code
+            HAVING total_amount_paid > 0
+            {$orderClause}
+        ";
+
+        $stmt = $pdo->prepare($groupQuery);
+        $stmt->execute($params);
+        $allRows = $stmt->fetchAll();
+
+        $totalPayingNominees = count($allRows);
+        $totalCollectedAmount = 0;
+        $totalCash = 0;
+        $totalUpi = 0;
+
+        foreach ($allRows as &$row) {
+            $row['total_customers_paid'] = (int)$row['total_customers_paid'];
+            $row['payment_count'] = (int)$row['payment_count'];
+            $row['total_amount_paid'] = (float)$row['total_amount_paid'];
+            $row['total_cash'] = (float)$row['total_cash'];
+            $row['total_upi'] = (float)$row['total_upi'];
+
+            $totalCollectedAmount += $row['total_amount_paid'];
+            $totalCash += $row['total_cash'];
+            $totalUpi += $row['total_upi'];
+        }
+        unset($row);
+
+        $summary = [
+            "totalPayingNominees" => $totalPayingNominees,
+            "totalCollectedAmount" => $totalCollectedAmount,
+            "totalCash" => $totalCash,
+            "totalUpi" => $totalUpi
+        ];
+
+        if ($page && $limitParam && strtolower($limitParam) !== 'all') {
+            $limitVal = max(1, (int)$limitParam);
+            $offsetVal = max(0, ($page - 1) * $limitVal);
+            $pagedRows = array_slice($allRows, $offsetVal, $limitVal);
+
+            echo json_encode([
+                "data" => $pagedRows,
+                "total" => $totalPayingNominees,
+                "summary" => $summary
+            ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            return;
+        }
+
+        echo json_encode([
+            "data" => $allRows,
+            "total" => $totalPayingNominees,
+            "summary" => $summary
+        ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+    } catch (Throwable $e) {
+        http_response_code(500);
+        echo json_encode(["error" => "Error: " . $e->getMessage()]);
+    }
+}
+
+
 

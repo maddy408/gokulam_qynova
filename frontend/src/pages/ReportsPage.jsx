@@ -39,6 +39,7 @@ export default function ReportsPage() {
   // Data states
   const [collectedData, setCollectedData] = useState([]);
   const [customerCollectedData, setCustomerCollectedData] = useState([]);
+  const [nomineeCollectedData, setNomineeCollectedData] = useState([]);
   const [pendingData, setPendingData] = useState([]);
   const [pendingSummaryData, setPendingSummaryData] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -135,6 +136,11 @@ export default function ReportsPage() {
       } else if (activeTab === 'customer_collected') {
         const res = await api.getCustomerCollectedReport(filters);
         setCustomerCollectedData(res.data || []);
+        setTotalItems(res.total || 0);
+        setReportSummary(res.summary || null);
+      } else if (activeTab === 'nominee_collected') {
+        const res = await api.getNomineeCollectedReport(filters);
+        setNomineeCollectedData(res.data || []);
         setTotalItems(res.total || 0);
         setReportSummary(res.summary || null);
       } else if (activeTab === 'pending') {
@@ -237,6 +243,21 @@ export default function ReportsPage() {
           c.last_payment_date ? c.last_payment_date.split(/[T ]/)[0] : ''
         ]);
         filename = `Customer_Collection_Summary_All_${new Date().toISOString().split('T')[0]}.csv`;
+      } else if (activeTab === 'nominee_collected') {
+        const fullRes = await api.getNomineeCollectedReport(filters);
+        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
+        headers = [sNoLabel, lang === 'ta' ? 'வாரிசுதாரர் பெயர்' : 'Nominee Name', t.mobileNumber, lang === 'ta' ? 'செலுத்திய வாடிக்கையாளர்கள்' : 'Customers Paid', t.totalCollectionAmount, t.cashPortion, t.upiPortion, t.paidDate];
+        rows = fullData.map((n, i) => [
+          i + 1,
+          n.nominee_name,
+          n.nominee_mobile || '',
+          n.total_customers_paid,
+          n.total_amount_paid,
+          n.total_cash,
+          n.total_upi,
+          n.last_payment_date ? n.last_payment_date.split(/[T ]/)[0] : ''
+        ]);
+        filename = `Nominee_Collection_Summary_${new Date().toISOString().split('T')[0]}.csv`;
       } else if (activeTab === 'pending') {
         const fullRes = await api.getPendingReport(filters);
         const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
@@ -324,6 +345,9 @@ export default function ReportsPage() {
         data = res.data || res;
       } else if (activeTab === 'customer_collected') {
         const res = await api.getCustomerCollectedReport(filters);
+        data = res.data || res;
+      } else if (activeTab === 'nominee_collected') {
+        const res = await api.getNomineeCollectedReport(filters);
         data = res.data || res;
       } else if (activeTab === 'pending') {
         const res = await api.getPendingReport(filters);
@@ -419,6 +443,12 @@ export default function ReportsPage() {
           👤 {t.customerCollectedReport}
         </button>
         <button
+          className={`tab ${activeTab === 'nominee_collected' ? 'active' : ''}`}
+          onClick={() => setActiveTab('nominee_collected')}
+        >
+          🤝 {t.nomineeCollectedReport}
+        </button>
+        <button
           className={`tab ${activeTab === 'collected' ? 'active' : ''}`}
           onClick={() => setActiveTab('collected')}
         >
@@ -448,7 +478,7 @@ export default function ReportsPage() {
       {activeTab !== 'logs' && (
         <div className="card no-print" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            {activeTab === 'customer_collected' ? (
+            {activeTab === 'customer_collected' || activeTab === 'nominee_collected' ? (
               <div className="filter-group">
                 <span className="filter-label"><Calendar size={16} /> {t.date || (lang === 'ta' ? 'தேதி' : 'Date')}:</span>
                 <FormattedDateInput
@@ -683,6 +713,25 @@ export default function ReportsPage() {
                 <strong style={{ fontSize: '1.25rem', color: 'var(--warning)' }}>₹{parseFloat(reportSummary.totalUpi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
+          ) : activeTab === 'nominee_collected' ? (
+            <>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalPayingNominees}</span>
+                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{reportSummary.totalPayingNominees || 0}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollectionAmount}</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCollectedAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.cashCollection}</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalCash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--warning)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.upiCollection}</span>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--warning)' }}>₹{parseFloat(reportSummary.totalUpi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+            </>
           ) : activeTab === 'pending' ? (
             <>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--danger)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
@@ -726,6 +775,7 @@ export default function ReportsPage() {
         const getActiveData = () => {
           if (activeTab === 'collected') return collectedData;
           if (activeTab === 'customer_collected') return customerCollectedData;
+          if (activeTab === 'nominee_collected') return nomineeCollectedData;
           if (activeTab === 'pending') return pendingData;
           if (activeTab === 'pending_summary') return pendingSummaryData;
           return auditLogs;
@@ -864,6 +914,72 @@ export default function ReportsPage() {
                             <td>₹{c.total_cash.toLocaleString('en-IN')}</td>
                             <td>₹{c.total_upi.toLocaleString('en-IN')}</td>
                             <td>{formatDate(c.last_payment_date)}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <DataTablePagination
+                  currentPage={currentPage}
+                  totalItems={totalItems}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  onPageSizeChange={handlePageSizeChange}
+                />
+              </div>
+            ) : activeTab === 'nominee_collected' ? (
+              <div className="card" style={{ margin: 0, padding: '1rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                  <h3 className="card-title" style={{ margin: 0 }}>
+                    {t.nomineeCollectedReport}
+                    {loanType !== 'all' && (
+                      <span className="badge badge-primary" style={{ marginLeft: '10px', fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}>
+                        {loanType === 'weekly' ? (lang === 'ta' ? 'வாராந்திரம் மட்டும்' : 'Weekly Only') : (lang === 'ta' ? 'மாதாந்திரம் மட்டும்' : 'Monthly Only')}
+                      </span>
+                    )}
+                  </h3>
+                </div>
+                <div className="table-wrapper">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
+                        <SortableHeader label={lang === 'ta' ? 'வாரிசுதாரர் பெயர்' : 'Nominee Name'} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.mobileNumber} field="nominee_mobile" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={lang === 'ta' ? 'செலுத்திய வாடிக்கையாளர்கள்' : 'Customers Paid'} field="total_customers_paid" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.totalCollectionAmount} field="total_amount_paid" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <th>{t.cashPortion}</th>
+                        <th>{t.upiPortion}</th>
+                        <SortableHeader label={t.paidDate} field="last_payment_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paginatedData.length === 0 ? (
+                        <tr>
+                          <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                            {t.noCollectionRecords}
+                          </td>
+                        </tr>
+                      ) : (
+                        paginatedData.map((n, idx) => (
+                          <tr key={n.nominee_key}>
+                            <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
+                            <td>
+                              <strong>{n.nominee_name}</strong>
+                              {n.nominee_code && <span className="badge badge-info" style={{ marginLeft: '6px', fontSize: '0.7rem' }}>{n.nominee_code}</span>}
+                            </td>
+                            <td>{n.nominee_mobile || '-'}</td>
+                            <td>
+                              <span className="badge badge-primary">
+                                {n.total_customers_paid} {lang === 'ta' ? 'வாடிக்கையாளர்கள்' : 'Customers'}
+                              </span>
+                            </td>
+                            <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{n.total_amount_paid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                            <td>₹{n.total_cash.toLocaleString('en-IN')}</td>
+                            <td>₹{n.total_upi.toLocaleString('en-IN')}</td>
+                            <td>{formatDate(n.last_payment_date)}</td>
                           </tr>
                         ))
                       )}
