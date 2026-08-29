@@ -18,10 +18,30 @@ router.post('/', auth, async (req, res) => {
     const nextId = lastCustomer.length > 0 ? lastCustomer[0].id + 1 : 1;
     const customer_code = `GFCUST${String(nextId).padStart(4, '0')}`;
 
+    let finalNomineeId = nominee_id ? parseInt(nominee_id) : null;
+    let finalNomineeName = nominee_name ? String(nominee_name).trim() : null;
+
+    if (!finalNomineeId && finalNomineeName) {
+      const [existingNom] = await db.query('SELECT id, name FROM customers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_deleted = 0 LIMIT 1', [finalNomineeName]);
+      if (existingNom.length > 0) {
+        finalNomineeId = existingNom[0].id;
+        finalNomineeName = existingNom[0].name;
+      } else {
+        const [lastNom] = await db.query('SELECT id FROM customers ORDER BY id DESC LIMIT 1');
+        const nId = lastNom.length > 0 ? lastNom[0].id + 1 : 1;
+        const nCode = `GFCUST${String(nId).padStart(4, '0')}`;
+        const [insNom] = await db.query(
+          'INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, "", "default", ?)',
+          [nCode, finalNomineeName, req.userId]
+        );
+        finalNomineeId = insNom.insertId;
+      }
+    }
+
     const [result] = await db.query(
       `INSERT INTO customers (customer_code, name, mobile, address, check_numbers, customer_type, nominee_id, nominee_name, aadhaar_number, created_by) 
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [customer_code, name, mobile || '', address || null, check_numbers || null, customer_type, nominee_id || null, nominee_name || null, aadhaar_number || null, req.userId]
+      [customer_code, name, mobile || '', address || null, check_numbers || null, customer_type, finalNomineeId, finalNomineeName, aadhaar_number || null, req.userId]
     );
 
     // Write to audit log
@@ -136,11 +156,31 @@ router.put('/:id', auth, async (req, res) => {
       return res.status(404).json({ error: 'Customer not found' });
     }
 
+    let finalNomineeId = nominee_id ? parseInt(nominee_id) : null;
+    let finalNomineeName = nominee_name ? String(nominee_name).trim() : null;
+
+    if (!finalNomineeId && finalNomineeName) {
+      const [existingNom] = await db.query('SELECT id, name FROM customers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_deleted = 0 LIMIT 1', [finalNomineeName]);
+      if (existingNom.length > 0) {
+        finalNomineeId = existingNom[0].id;
+        finalNomineeName = existingNom[0].name;
+      } else {
+        const [lastNom] = await db.query('SELECT id FROM customers ORDER BY id DESC LIMIT 1');
+        const nId = lastNom.length > 0 ? lastNom[0].id + 1 : 1;
+        const nCode = `GFCUST${String(nId).padStart(4, '0')}`;
+        const [insNom] = await db.query(
+          'INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, "", "default", ?)',
+          [nCode, finalNomineeName, req.userId]
+        );
+        finalNomineeId = insNom.insertId;
+      }
+    }
+
     await db.query(
       `UPDATE customers 
        SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, nominee_id = ?, nominee_name = ?, aadhaar_number = ?, updated_by = ?
        WHERE id = ?`,
-      [name, mobile || '', address || null, check_numbers || null, customer_type || 'default', nominee_id || null, nominee_name || null, aadhaar_number || null, req.userId, id]
+      [name, mobile || '', address || null, check_numbers || null, customer_type || 'default', finalNomineeId, finalNomineeName, aadhaar_number || null, req.userId, id]
     );
 
     // Audit Log

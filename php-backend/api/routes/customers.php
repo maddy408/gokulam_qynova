@@ -111,6 +111,24 @@ function handleCreateCustomer() {
     try {
         $pdo->beginTransaction();
 
+        // Auto-resolve or create nominee customer if nominee_name is provided without nominee_id
+        if (!$nominee_id && !empty($nominee_name)) {
+            $findNom = $pdo->prepare("SELECT id, name FROM customers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_deleted = 0 LIMIT 1");
+            $findNom->execute([$nominee_name]);
+            $existingNom = $findNom->fetch();
+            if ($existingNom) {
+                $nominee_id = (int)$existingNom['id'];
+                $nominee_name = $existingNom['name'];
+            } else {
+                $stmtLastNom = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
+                $lastNomId = $stmtLastNom->fetchColumn() ?: 0;
+                $nCustCode = "GFCUST" . str_pad($lastNomId + 1, 4, '0', STR_PAD_LEFT);
+                $insNom = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, '', 'default', ?)");
+                $insNom->execute([$nCustCode, $nominee_name, $payload['userId']]);
+                $nominee_id = (int)$pdo->lastInsertId();
+            }
+        }
+
         // Get last ID to generate customer code (hyphenless)
         $stmt = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
         $lastId = $stmt->fetchColumn() ?: 0;
@@ -186,6 +204,24 @@ function handleUpdateCustomer($id) {
             http_response_code(404);
             echo json_encode(["error" => "Customer not found"]);
             return;
+        }
+
+        // Auto-resolve or create nominee customer if nominee_name is provided without nominee_id
+        if (!$nominee_id && !empty($nominee_name)) {
+            $findNom = $pdo->prepare("SELECT id, name FROM customers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_deleted = 0 LIMIT 1");
+            $findNom->execute([$nominee_name]);
+            $existingNom = $findNom->fetch();
+            if ($existingNom) {
+                $nominee_id = (int)$existingNom['id'];
+                $nominee_name = $existingNom['name'];
+            } else {
+                $stmtLastNom = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
+                $lastNomId = $stmtLastNom->fetchColumn() ?: 0;
+                $nCustCode = "GFCUST" . str_pad($lastNomId + 1, 4, '0', STR_PAD_LEFT);
+                $insNom = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, '', 'default', ?)");
+                $insNom->execute([$nCustCode, $nominee_name, $payload['userId']]);
+                $nominee_id = (int)$pdo->lastInsertId();
+            }
         }
 
         $stmt = $pdo->prepare("
