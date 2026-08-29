@@ -110,12 +110,12 @@ export default function App() {
           >
             <UserPlus size={18} /> {t.navCustomers}
           </button>
-          <button
+          {/* <button
             className={`nav-item ${currentPage === 'nominees' ? 'active' : ''}`}
             onClick={() => setCurrentPage('nominees')}
           >
             <UserCheck size={18} /> {t.navNominees}
-          </button>
+          </button> */}
           <button
             className={`nav-item ${currentPage === 'loan' ? 'active' : ''}`}
             onClick={() => setCurrentPage('loan')}
