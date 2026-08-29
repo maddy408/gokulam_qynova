@@ -116,13 +116,13 @@ export default function ReportsPage() {
     const so = overrideParams.sortOrder !== undefined ? overrideParams.sortOrder : sortOrder;
 
     const filters = {
-      ...(startDate ? { startDate } : {}),
-      ...(endDate ? { endDate } : {}),
+      ...(activeTab !== 'customer_collected' && startDate ? { startDate } : {}),
+      ...(activeTab !== 'customer_collected' && endDate ? { endDate } : {}),
       loanType,
       page: page,
       limit: pageSize,
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
-      ...(selectedStaffId ? { staffId: selectedStaffId } : {}),
+      ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {}),
       ...(sb ? { sortBy: sb, sortOrder: so } : {})
     };
 
@@ -191,11 +191,11 @@ export default function ReportsPage() {
     let filename = '';
 
     const filters = {
-      ...(startDate ? { startDate } : {}),
-      ...(endDate ? { endDate } : {}),
+      ...(activeTab !== 'customer_collected' && startDate ? { startDate } : {}),
+      ...(activeTab !== 'customer_collected' && endDate ? { endDate } : {}),
       loanType,
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
-      ...(selectedStaffId ? { staffId: selectedStaffId } : {})
+      ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {})
     };
 
     try {
@@ -310,11 +310,11 @@ export default function ReportsPage() {
     setLoading(true);
     setError('');
     const filters = {
-      ...(startDate ? { startDate } : {}),
-      ...(endDate ? { endDate } : {}),
+      ...(activeTab !== 'customer_collected' && startDate ? { startDate } : {}),
+      ...(activeTab !== 'customer_collected' && endDate ? { endDate } : {}),
       loanType,
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
-      ...(selectedStaffId ? { staffId: selectedStaffId } : {})
+      ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {})
     };
 
     try {
@@ -448,7 +448,7 @@ export default function ReportsPage() {
       {activeTab !== 'logs' && (
         <div className="card no-print" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            {activeTab !== 'pending_summary' && (
+            {activeTab !== 'pending_summary' && activeTab !== 'customer_collected' && (
               <>
                 <div className="filter-group">
                   <span className="filter-label"><Calendar size={16} /> {t.fromDate}:</span>
@@ -600,22 +600,24 @@ export default function ReportsPage() {
             </div>
 
             {/* Member Filter */}
-            <div className="filter-group">
-              <span className="filter-label"><User size={16} /> {t.userLabel}</span>
-              <select
-                className="form-control"
-                style={{ padding: '0.4rem 0.65rem', minWidth: '150px' }}
-                value={selectedStaffId}
-                onChange={(e) => setSelectedStaffId(e.target.value)}
-              >
-                <option value="">{t.allUsers}</option>
-                {employees.map(emp => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.name} ({(emp.role?.toLowerCase() === 'employee' || emp.role?.toLowerCase() === 'staff') ? t.member : emp.role})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {activeTab !== 'customer_collected' && (
+              <div className="filter-group">
+                <span className="filter-label"><User size={16} /> {t.userLabel}</span>
+                <select
+                  className="form-control"
+                  style={{ padding: '0.4rem 0.65rem', minWidth: '150px' }}
+                  value={selectedStaffId}
+                  onChange={(e) => setSelectedStaffId(e.target.value)}
+                >
+                  <option value="">{t.allUsers}</option>
+                  {employees.map(emp => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.name} ({(emp.role?.toLowerCase() === 'employee' || emp.role?.toLowerCase() === 'staff') ? t.member : emp.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchReportData(1); }} disabled={loading}>
