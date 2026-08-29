@@ -182,7 +182,9 @@ router.post('/bulk', auth, async (req, res) => {
     amount_excess = 0.00,
     payment_mode,
     payment_date,
-    remarks
+    remarks,
+    nominee_id,
+    nominee_name
   } = req.body;
 
   if (payments.length === 0 || !total_amount_received || !payment_mode || !payment_date) {
@@ -218,6 +220,8 @@ router.post('/bulk', auth, async (req, res) => {
       const amt = parseFloat(p.amount_received);
       const p_excess_used = parseFloat(p.amount_excess || 0);
       const doc_charges = parseFloat(p.document_charges || 0);
+      const p_nom_id = p.nominee_id || nominee_id || null;
+      const p_nom_name = p.nominee_name || nominee_name || null;
 
       // Fetch loan for excess balance validation
       const [loanRows] = await conn.query('SELECT * FROM loans WHERE id = ? AND is_deleted = 0 FOR UPDATE', [loan_id]);
@@ -285,11 +289,11 @@ router.post('/bulk', auth, async (req, res) => {
       await conn.query(
         `INSERT INTO collections (
           loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, 
-          document_charges, payment_mode, payment_date, remarks, collection_group, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          document_charges, payment_mode, payment_date, remarks, collection_group, paid_by_nominee_id, paid_by_nominee_name, created_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           loan_id, emi_schedule_id, amt, p_cash, p_upi, p_excess_used, 
-          doc_charges, payment_mode, payment_date, remarks || null, bulkGroupCode, req.userId
+          doc_charges, payment_mode, payment_date, remarks || null, bulkGroupCode, p_nom_id, p_nom_name, req.user.id
         ]
       );
 

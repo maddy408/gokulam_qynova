@@ -33,6 +33,11 @@ function getDbConnection() {
             ];
             $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
             $pdo->exec("SET NAMES utf8mb4");
+            try {
+                $pdo->exec("ALTER TABLE collections ADD COLUMN paid_by_nominee_id INT NULL, ADD COLUMN paid_by_nominee_name VARCHAR(255) NULL");
+            } catch (Throwable $ex) {
+                // Ignore if columns exist
+            }
         } catch (PDOException $e) {
             http_response_code(500);
             echo json_encode(["error" => "Database connection failure: " . $e->getMessage()]);

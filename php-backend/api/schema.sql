@@ -108,6 +108,8 @@ CREATE TABLE IF NOT EXISTS collections (
     payment_date DATE NOT NULL,
     remarks TEXT,
     collection_group VARCHAR(50) NULL,
+    paid_by_nominee_id INT NULL,
+    paid_by_nominee_name VARCHAR(255) NULL,
     is_deleted TINYINT(1) DEFAULT 0,
     created_by INT NULL,
     updated_by INT NULL,

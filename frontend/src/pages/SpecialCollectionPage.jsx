@@ -534,6 +534,9 @@ export default function SpecialCollectionPage() {
       return;
     }
 
+    const selectedNom = nomineesList.find(n => n.id.toString() === selectedNomineeId?.toString());
+    const nomineeName = selectedNom ? selectedNom.name : (selectedNomineeSearch.trim() || null);
+
     const payload = {
       payments: addedLoans.map(item => ({
         loan_id: item.loanId,
@@ -545,7 +548,9 @@ export default function SpecialCollectionPage() {
       amount_upi: paymentMode === 'UPI' ? totalAmountToCollect : (paymentMode === 'Cash' ? 0.00 : upiVal),
       payment_mode: paymentMode,
       payment_date: paymentDate,
-      remarks: remarks.trim() || null
+      remarks: remarks.trim() || null,
+      nominee_id: selectedNomineeId || null,
+      nominee_name: nomineeName
     };
 
     try {

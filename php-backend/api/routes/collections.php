@@ -226,6 +226,9 @@ function handleBulkCreateCollection() {
     $payment_date = isset($body['payment_date']) ? trim($body['payment_date']) : '';
     $remarks = isset($body['remarks']) ? trim($body['remarks']) : null;
 
+    $paid_by_nominee_id = isset($body['nominee_id']) && !empty($body['nominee_id']) ? (int)$body['nominee_id'] : null;
+    $paid_by_nominee_name = isset($body['nominee_name']) && !empty($body['nominee_name']) ? trim($body['nominee_name']) : null;
+
     if (empty($payments) || $total_amount_received <= 0 || empty($payment_mode) || empty($payment_date)) {
         http_response_code(400);
         echo json_encode(["error" => "Payments list, total amount, mode, and date are required"]);
@@ -266,6 +269,8 @@ function handleBulkCreateCollection() {
             $amt = (float)$p['amount_received'];
             $p_excess_used = isset($p['amount_excess']) ? (float)$p['amount_excess'] : 0.00;
             $doc_charges = isset($p['document_charges']) ? (float)$p['document_charges'] : 0.00;
+            $p_nom_id = isset($p['nominee_id']) && !empty($p['nominee_id']) ? (int)$p['nominee_id'] : $paid_by_nominee_id;
+            $p_nom_name = isset($p['nominee_name']) && !empty($p['nominee_name']) ? trim($p['nominee_name']) : $paid_by_nominee_name;
 
             // Fetch loan with locking
             $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 FOR UPDATE");
@@ -341,8 +346,8 @@ function handleBulkCreateCollection() {
             // Insert collection
             $stmt = $pdo->prepare("
                 INSERT INTO collections 
-                (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, document_charges, payment_mode, payment_date, remarks, collection_group, created_by) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, document_charges, payment_mode, payment_date, remarks, collection_group, paid_by_nominee_id, paid_by_nominee_name, created_by) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
             $stmt->execute([
                 $loan_id, 
@@ -356,6 +361,8 @@ function handleBulkCreateCollection() {
                 $payment_date, 
                 $remarks, 
                 $bulkGroupCode, 
+                $p_nom_id,
+                $p_nom_name,
                 $payload['userId']
             ]);
 
