@@ -643,7 +643,7 @@ export default function ReportsPage() {
             </div>
 
             {/* Member Filter */}
-            {activeTab !== 'customer_collected' && (
+            {activeTab !== 'customer_collected' && activeTab !== 'nominee_collected' && (
               <div className="filter-group">
                 <span className="filter-label"><User size={16} /> {t.userLabel}</span>
                 <select
