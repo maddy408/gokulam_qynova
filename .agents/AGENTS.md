@@ -6,9 +6,9 @@
 - Always commit and push the migration SQL file to Git.
 
 ## Deployment Rule
-- ALWAYS commit and push all pending changes to Git (`git push origin dev`) BEFORE running deployment scripts.
-- To deploy to DEV environment ONLY: `python scratch/deploy_all.py dev`
-- To deploy to PRODUCTION environment ONLY: `python scratch/deploy_all.py prod`
-- `python scratch/deploy_all.py` without arguments will auto-detect the current Git branch and deploy to DEV (if on `dev` branch) or PROD (if on `main` branch).
+- To deploy to DEV: MUST be on `dev` branch and MUST run `git push origin dev` BEFORE running `python scratch/deploy_all.py dev`.
+- To deploy to PRODUCTION: MUST be on `main` branch and MUST run `git push origin main` BEFORE running `python scratch/deploy_all.py prod`.
+- `python scratch/deploy_all.py` without arguments auto-checks branch and enforces pushing to Git before uploading.
 - Keep `deploy_all.py` / `deploy.py` in `scratch/` or `.gitignore` and NEVER delete or push deployment secret credentials to Git.
+
 

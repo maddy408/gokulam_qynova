@@ -10,12 +10,11 @@ Whenever any database structure or data change is required (such as `CREATE`, `A
 - **Git Push**: Commit and push the migration file to Git immediately.
 
 ### 2. Mandatory Deployment Protocol
-Before executing any deployment:
-- **Push to Git First**: All local changes, migrations, and bug fixes MUST be committed and pushed to Git (`git push origin dev`) **BEFORE** deploying.
-- **Environment-Specific Deployment**:
-  - **Deploy to DEV only**: `python scratch/deploy_all.py dev`
-  - **Deploy to PROD only**: `python scratch/deploy_all.py prod`
-  - **Auto-detect Branch**: `python scratch/deploy_all.py` (Deploys to DEV if on `dev` branch, or PROD if on `main` branch).
+- **Strict Branch & Push Rule**:
+  - To deploy to **DEV**: You MUST be on the `dev` branch and MUST push all commits to Git (`git push origin dev`) BEFORE running `python scratch/deploy_all.py dev`.
+  - To deploy to **PRODUCTION**: You MUST be on the `main` branch and MUST push all commits to Git (`git push origin main`) BEFORE running `python scratch/deploy_all.py prod`.
+- **Enforced Verification**: The deployment script (`deploy_all.py`) strictly verifies branch and git status before executing any remote upload.
+
 
 ---
 
