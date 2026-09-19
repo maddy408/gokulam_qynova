@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS customers (
     mobile VARCHAR(20) NULL DEFAULT '',
     address TEXT,
     check_numbers TEXT,
-    customer_type ENUM('default', 'special') DEFAULT 'default',
+    customer_type ENUM('normal', 'special', 'default') DEFAULT 'normal',
     referer_name VARCHAR(255) NULL,
     referer_mobile VARCHAR(20) NULL,
     nominee_id INT NULL,
@@ -108,6 +108,8 @@ CREATE TABLE IF NOT EXISTS collections (
     payment_date DATE NOT NULL,
     remarks TEXT,
     collection_group VARCHAR(50) NULL,
+    paid_by_nominee_id INT NULL,
+    paid_by_nominee_name VARCHAR(255) NULL,
     is_deleted TINYINT(1) DEFAULT 0,
     created_by INT NULL,
     updated_by INT NULL,
@@ -115,6 +117,7 @@ CREATE TABLE IF NOT EXISTS collections (
     updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (loan_id) REFERENCES loans(id),
     FOREIGN KEY (emi_schedule_id) REFERENCES emi_schedules(id),
+    FOREIGN KEY (paid_by_nominee_id) REFERENCES customers(id) ON DELETE SET NULL,
     FOREIGN KEY (created_by) REFERENCES users(id),
     FOREIGN KEY (updated_by) REFERENCES users(id)
 );

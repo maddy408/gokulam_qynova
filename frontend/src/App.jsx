@@ -39,6 +39,13 @@ export default function App() {
     setCurrentUser(null);
   };
 
+  const [selectedLoanForCollection, setSelectedLoanForCollection] = useState(null);
+
+  const handleSelectIndividualLoanFromSpecial = (loan) => {
+    setSelectedLoanForCollection(loan);
+    setCurrentPage('collection');
+  };
+
   if (!authenticated) {
     return <LoginPage onLoginSuccess={handleLoginSuccess} />;
   }
@@ -46,9 +53,19 @@ export default function App() {
   const renderPage = () => {
     switch (currentPage) {
       case 'collection':
-        return <CollectionPage customerType="default" />;
+        return (
+          <CollectionPage
+            customerType="default"
+            initialLoan={selectedLoanForCollection}
+            onClearInitialLoan={() => setSelectedLoanForCollection(null)}
+          />
+        );
       case 'special_collection':
-        return <SpecialCollectionPage />;
+        return (
+          <SpecialCollectionPage
+            onSelectIndividualLoan={handleSelectIndividualLoanFromSpecial}
+          />
+        );
       case 'dashboard':
         return <DashboardPage />;
       case 'customer':
@@ -110,12 +127,12 @@ export default function App() {
           >
             <UserPlus size={18} /> {t.navCustomers}
           </button>
-          {/* <button
+          <button
             className={`nav-item ${currentPage === 'nominees' ? 'active' : ''}`}
             onClick={() => setCurrentPage('nominees')}
           >
-            <UserCheck size={18} /> {t.navNominees}
-          </button> */}
+            <UserCheck size={18} /> {t.navSpecialCustomers || t.navNominees}
+          </button>
           <button
             className={`nav-item ${currentPage === 'loan' ? 'active' : ''}`}
             onClick={() => setCurrentPage('loan')}

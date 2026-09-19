@@ -7,7 +7,7 @@ import FormattedDateInput from '../components/FormattedDateInput';
 import DataTablePagination from '../components/DataTablePagination';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
 
-export default function SpecialCollectionPage() {
+export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
   const { lang, t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -21,7 +21,30 @@ export default function SpecialCollectionPage() {
   const [selectedNomineeId, setSelectedNomineeId] = useState('');
   const [selectedNomineeSearch, setSelectedNomineeSearch] = useState('');
   const [showNomineeDropdown, setShowNomineeDropdown] = useState(false);
+  const [searchedLoansList, setSearchedLoansList] = useState([]);
+  const [nomineeSearchLoading, setNomineeSearchLoading] = useState(false);
   const nomineeDropdownRef = useRef(null);
+
+  const handleNomineeSearchChange = async (val) => {
+    setSelectedNomineeSearch(val);
+    setSelectedNomineeId('');
+    setShowNomineeDropdown(true);
+
+    if (!val.trim()) {
+      setSearchedLoansList([]);
+      return;
+    }
+
+    setNomineeSearchLoading(true);
+    try {
+      const data = await api.searchLoans(val.trim());
+      setSearchedLoansList(data || []);
+    } catch (err) {
+      console.error('Error searching loans for nominee dropdown:', err);
+    } finally {
+      setNomineeSearchLoading(false);
+    }
+  };
 
   // Added loans for bulk collections
   const [addedLoans, setAddedLoans] = useState([]);
@@ -61,6 +84,122 @@ export default function SpecialCollectionPage() {
   const [recentPageSize, setRecentPageSize] = useState(10);
   const [recentSortField, setRecentSortField] = useState('collection_group');
   const [recentSortOrder, setRecentSortOrder] = useState('desc');
+
+  // Multi-Installment Selection Modal State
+  const [showEmiModal, setShowEmiModal] = useState(false);
+  const [selectedLoanForEMIs, setSelectedLoanForEMIs] = useState(null);
+  const [modalSchedules, setModalSchedules] = useState([]);
+  const [modalLoading, setModalLoading] = useState(false);
+  const [emiModalError, setEmiModalError] = useState('');
+
+  const openMultiInstallmentModal = async (item) => {
+    setModalLoading(true);
+    setEmiModalError('');
+    try {
+      const loan = await api.getLoanById(item.loanId);
+      const unpaidSchedules = (loan.schedules || []).filter(s => s.status !== 'paid');
+      
+      const currentScheduleMap = {};
+      addedLoans.filter(l => l.loanId === item.loanId).forEach(l => {
+        currentScheduleMap[l.scheduleId] = l.amountToPay;
+      });
+
+      const mappedSchedules = unpaidSchedules.map(sched => {
+        const pendingAmt = parseFloat(sched.amount_due) - parseFloat(sched.amount_paid);
+        const isChecked = currentScheduleMap[sched.id] !== undefined;
+        const initialToPay = isChecked ? currentScheduleMap[sched.id] : pendingAmt;
+        return {
+          ...sched,
+          pendingAmt,
+          checked: isChecked,
+          amountToPay: initialToPay
+        };
+      });
+
+      setSelectedLoanForEMIs({ loan, item });
+      setModalSchedules(mappedSchedules);
+      setShowEmiModal(true);
+    } catch (err) {
+      console.error('Error fetching loan for EMI selection:', err);
+      setEmiModalError(err.message || 'கடன் தவணைகளை ஏற்றுவதில் பிழை.');
+    } finally {
+      setModalLoading(false);
+    }
+  };
+
+  const toggleScheduleCheck = (scheduleId) => {
+    setModalSchedules(prev => prev.map(s => {
+      if (s.id === scheduleId) {
+        const newChecked = !s.checked;
+        return {
+          ...s,
+          checked: newChecked,
+          amountToPay: newChecked ? (s.amountToPay || s.pendingAmt) : 0
+        };
+      }
+      return s;
+    }));
+  };
+
+  const handleModalAmountToPayChange = (scheduleId, val) => {
+    const numericVal = parseFloat(val) || 0;
+    setModalSchedules(prev => prev.map(s => {
+      if (s.id === scheduleId) {
+        return {
+          ...s,
+          checked: numericVal > 0 ? true : s.checked,
+          amountToPay: numericVal
+        };
+      }
+      return s;
+    }));
+  };
+
+  const toggleSelectAllSchedules = () => {
+    const allChecked = modalSchedules.every(s => s.checked);
+    setModalSchedules(prev => prev.map(s => ({
+      ...s,
+      checked: !allChecked,
+      amountToPay: !allChecked ? (s.amountToPay || s.pendingAmt) : 0
+    })));
+  };
+
+  const handleApplySelectedEMIs = () => {
+    if (!selectedLoanForEMIs) return;
+    const checkedSchedules = modalSchedules.filter(s => s.checked);
+    if (checkedSchedules.length === 0) {
+      setEmiModalError(lang === 'ta' ? 'குறைந்தது ஒரு தவணையையேனும் தேர்வு செய்யவும்.' : 'Please select at least one installment.');
+      return;
+    }
+
+    const { loan, item } = selectedLoanForEMIs;
+    const otherLoans = addedLoans.filter(l => l.loanId !== item.loanId);
+
+    const newItemsForLoan = checkedSchedules.map(sched => {
+      const pendingAmt = parseFloat(sched.amount_due) - parseFloat(sched.amount_paid);
+      const toPay = (sched.amountToPay !== undefined && sched.amountToPay !== null && sched.amountToPay > 0) ? parseFloat(sched.amountToPay) : pendingAmt;
+      return {
+        loanId: loan.id,
+        loanCode: loan.loan_code,
+        customerName: loan.customer_name,
+        customerCode: loan.customer_code,
+        mobile: loan.mobile,
+        emiAmount: parseFloat(loan.emi_amount),
+        scheduleId: sched.id,
+        installmentNumber: sched.installment_number,
+        dueDate: sched.due_date,
+        amountDue: parseFloat(sched.amount_due),
+        amountPaid: parseFloat(sched.amount_paid),
+        pendingAmount: pendingAmt,
+        amountToPay: toPay
+      };
+    });
+
+    setAddedLoans([...otherLoans, ...newItemsForLoan]);
+    setShowEmiModal(false);
+    setSelectedLoanForEMIs(null);
+    setSuccessMsg(lang === 'ta' ? `"${loan.customer_name}"-க்கு ${newItemsForLoan.length} தவணைகள் கூடையில் புதுப்பிக்கப்பட்டன.` : `Updated ${newItemsForLoan.length} installments for "${loan.customer_name}" in basket.`);
+  };
 
   const detailsRef = useRef(null);
 
@@ -404,9 +543,45 @@ export default function SpecialCollectionPage() {
     }
   };
 
-  // Remove loan from batch list
-  const removeLoanFromBatch = (scheduleId) => {
-    setAddedLoans(addedLoans.filter(item => item.scheduleId !== scheduleId));
+  // Group addedLoans by loanId for display in Basket Summary (1 row per loan)
+  const groupedBasketLoans = Object.values(
+    addedLoans.reduce((acc, item) => {
+      if (!acc[item.loanId]) {
+        acc[item.loanId] = {
+          loanId: item.loanId,
+          loanCode: item.loanCode,
+          customerName: item.customerName,
+          customerCode: item.customerCode,
+          mobile: item.mobile,
+          emiAmount: item.emiAmount,
+          items: []
+        };
+      }
+      acc[item.loanId].items.push(item);
+      return acc;
+    }, {})
+  ).map(group => {
+    group.items.sort((a, b) => a.installmentNumber - b.installmentNumber);
+    const totalPending = group.items.reduce((sum, i) => sum + i.pendingAmount, 0);
+    const totalPaying = group.items.reduce((sum, i) => sum + i.amountToPay, 0);
+    const firstItem = group.items[0];
+    const lastItem = group.items[group.items.length - 1];
+    const dateRange = group.items.length === 1
+      ? formatDate(firstItem.dueDate)
+      : `${formatDate(firstItem.dueDate)} - ${formatDate(lastItem.dueDate)}`;
+    
+    return {
+      ...group,
+      totalPending,
+      totalPaying,
+      firstItem,
+      dateRange
+    };
+  });
+
+  // Remove loan from batch list (removes all schedules for that loanId)
+  const removeLoanFromBatch = (loanId) => {
+    setAddedLoans(addedLoans.filter(item => item.loanId !== loanId));
   };
 
   // Update amount to pay for a loan
@@ -637,7 +812,8 @@ export default function SpecialCollectionPage() {
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', marginTop: '0.4rem' }}>
           
-          {/* Column 1: Search Individual Loan */}
+          {/* Column 1: Search Individual Loan (Hidden for now) */}
+          {/* 
           <div ref={dropdownRef} style={{ position: 'relative' }}>
             <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem', display: 'block' }}>
               {lang === 'ta' ? 'தனிநபர் தேடல் (கடன்/வாடிக்கையாளர்):' : 'Search Individual (Loan/Customer):'}
@@ -653,12 +829,22 @@ export default function SpecialCollectionPage() {
                   value={searchQuery}
                   onChange={handleSearchChange}
                   onFocus={() => { if (searchResults.length > 0) setShowDropdown(true); }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && searchResults.length > 0) {
+                      e.preventDefault();
+                      setShowDropdown(false);
+                      if (onSelectIndividualLoan) {
+                        onSelectIndividualLoan(searchResults[0]);
+                      } else {
+                        addLoanToBatch(searchResults[0]);
+                      }
+                    }
+                  }}
                 />
               </div>
               {searchLoading && <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite', color: 'var(--primary)' }} />}
             </div>
 
-            {/* Autocomplete Suggestion Dropdown */}
             {showDropdown && searchResults.length > 0 && (
               <div style={{
                 position: 'absolute',
@@ -679,7 +865,14 @@ export default function SpecialCollectionPage() {
                   return (
                     <div
                       key={loan.id}
-                      onClick={() => addLoanToBatch(loan)}
+                      onClick={() => {
+                        setShowDropdown(false);
+                        if (onSelectIndividualLoan) {
+                          onSelectIndividualLoan(loan);
+                        } else {
+                          addLoanToBatch(loan);
+                        }
+                      }}
                       style={{
                         padding: '0.75rem 1rem',
                         cursor: 'pointer',
@@ -712,8 +905,9 @@ export default function SpecialCollectionPage() {
               </div>
             )}
           </div>
+          */}
 
-          {/* Column 2: Load by Nominee */}
+          {/* Column 2: Load by Nominee / Search */}
           <div ref={nomineeDropdownRef} style={{ position: 'relative' }}>
             <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem', display: 'block' }}>
               {t.loadByNominee}
@@ -724,13 +918,9 @@ export default function SpecialCollectionPage() {
                 type="text"
                 className="form-control"
                 style={{ height: '36px' }}
-                placeholder={lang === 'ta' ? 'வாரிசுதாரரைத் தேர்ந்தெடு...' : 'Select Nominee...'}
+                placeholder={lang === 'ta' ? 'பெயர், தொலைபேசி எண், சீட்டு எண் (1000W) மூலமாக தேடவும்...' : 'Search by Name, Mobile, or Chit No (1000W)...'}
                 value={selectedNomineeSearch}
-                onChange={(e) => {
-                  setSelectedNomineeSearch(e.target.value);
-                  setSelectedNomineeId('');
-                  setShowNomineeDropdown(true);
-                }}
+                onChange={(e) => handleNomineeSearchChange(e.target.value)}
                 onFocus={() => setShowNomineeDropdown(true)}
               />
             </div>
@@ -745,19 +935,26 @@ export default function SpecialCollectionPage() {
                 borderRadius: 'var(--border-radius-md)',
                 boxShadow: 'var(--modal-shadow)',
                 zIndex: 200,
-                maxHeight: '250px',
+                maxHeight: '300px',
                 overflowY: 'auto',
                 marginTop: '6px'
               }}>
+                {nomineeSearchLoading && (
+                  <div style={{ padding: '0.75rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                    <RefreshCw size={16} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
+                  </div>
+                )}
+
+                {/* Section 1: Matched Persons / Nominees */}
                 {nomineesList
                   .filter(c => {
                     if (!selectedNomineeSearch.trim()) return true;
-                    const q = selectedNomineeSearch.toLowerCase();
+                    const q = selectedNomineeSearch.toLowerCase().trim();
                     return (c.name && c.name.toLowerCase().includes(q)) || (c.mobile && c.mobile.includes(q)) || (c.customer_code && c.customer_code.toLowerCase().includes(q));
                   })
                   .map(nom => (
                     <div
-                      key={nom.id}
+                      key={`nom-${nom.id}`}
                       onClick={() => handleLoadNomineeLoans(nom)}
                       style={{
                         padding: '0.65rem 0.85rem',
@@ -784,6 +981,43 @@ export default function SpecialCollectionPage() {
                       </div>
                     </div>
                   ))}
+
+                {/* Section 2: Matched Chit Numbers / Loans */}
+                {searchedLoansList.length > 0 && (
+                  <div>
+                    <div style={{ padding: '0.35rem 0.75rem', fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', backgroundColor: 'var(--bg-tertiary)', textTransform: 'uppercase' }}>
+                      {lang === 'ta' ? 'சீட்டு எண் / கடன் கணக்குகள்' : 'Chit Numbers / Loans'}
+                    </div>
+                    {searchedLoansList.map(loan => (
+                      <div
+                        key={`loan-search-${loan.id}`}
+                        onClick={() => {
+                          setShowNomineeDropdown(false);
+                          addLoanToBatch(loan);
+                        }}
+                        style={{
+                          padding: '0.65rem 0.85rem',
+                          cursor: 'pointer',
+                          borderBottom: '1px solid var(--bg-tertiary)'
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'}
+                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <strong style={{ color: 'var(--text-primary)' }}>{loan.customer_name}</strong>
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: '6px' }}>({loan.customer_code})</span>
+                          </div>
+                          <span className="badge badge-info" style={{ fontSize: '0.75rem' }}>{loan.loan_code}</span>
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px', display: 'flex', justifyContent: 'space-between' }}>
+                          <span>{t.mobileNumber}: {loan.mobile || '-'}</span>
+                          <span style={{ color: 'var(--primary)', fontWeight: 600 }}>₹{parseFloat(loan.emi_amount).toLocaleString('en-IN')} / EMI</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -797,7 +1031,7 @@ export default function SpecialCollectionPage() {
           
           {/* Left Side: Added Loans Table */}
           <div className="card" style={{ margin: 0, minHeight: '350px', display: 'flex', flexDirection: 'column' }}>
-            <h3 className="card-title">{t.basketSummary} ({addedLoans.length})</h3>
+            <h3 className="card-title">{t.basketSummary} ({groupedBasketLoans.length})</h3>
             <div className="table-wrapper" style={{ flex: 1, maxHeight: '500px', maxWidth: '100%', overflowX: 'auto' }}>
               <table className="table">
                 <thead>
@@ -807,50 +1041,60 @@ export default function SpecialCollectionPage() {
                     <th>{t.customerName}</th>
                     <th>{t.installmentNoOrDate}</th>
                     <th style={{ textAlign: 'right' }}>{t.outstandingBalance}</th>
-                    <th style={{ textAlign: 'right', width: '130px' }}>{t.payingAmount}</th>
+                    <th style={{ textAlign: 'right', width: '150px' }}>{t.payingAmount}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {addedLoans.map(item => (
-                    <tr key={item.scheduleId}>
+                  {groupedBasketLoans.map(group => (
+                    <tr key={`loan-group-${group.loanId}`}>
                       <td>
                         <button
                           type="button"
                           className="btn btn-danger btn-sm"
                           style={{ padding: '4px 6px', display: 'flex', alignItems: 'center' }}
-                          onClick={() => removeLoanFromBatch(item.scheduleId)}
+                          onClick={() => removeLoanFromBatch(group.loanId)}
                           title={t.delete}
                         >
                           <Trash2 size={14} />
                         </button>
                       </td>
                       <td>
-                        <span className="badge badge-info" style={{ marginBottom: '2px' }}>{item.loanCode}</span>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{item.customerCode}</div>
+                        <span className="badge badge-info" style={{ marginBottom: '2px' }}>{group.loanCode}</span>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{group.customerCode}</div>
                       </td>
                       <td>
-                        <strong>{item.customerName}</strong>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{item.mobile}</div>
+                        <strong>{group.customerName}</strong>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{group.mobile}</div>
                       </td>
                       <td>
-                        <span className="badge badge-warning" style={{ fontSize: '0.75rem', padding: '0.15rem 0.35rem' }}>#{item.installmentNumber}</span>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>{formatDate(item.dueDate)}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                          {group.items.map((item, bIdx) => (
+                            <span key={bIdx} className="badge badge-warning" style={{ fontSize: '0.75rem', padding: '0.15rem 0.35rem' }}>
+                              #{item.installmentNumber}
+                            </span>
+                          ))}
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: '2px 6px', fontSize: '0.7rem', height: '22px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                            onClick={() => openMultiInstallmentModal(group.firstItem)}
+                            title={lang === 'ta' ? 'தவணைகளைத் தேர்ந்தெடு' : 'Select Installments'}
+                          >
+                            <Pencil size={11} /> {lang === 'ta' ? 'மாற்று' : 'Select'}
+                          </button>
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>{group.dateRange}</div>
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--danger)' }}>
-                        ₹{item.pendingAmount.toFixed(2)}
+                        ₹{group.totalPending.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
-                          max={item.pendingAmount + 100000}
-                          className="form-control"
-                          style={{ textAlign: 'right', padding: '0.35rem 0.5rem', fontWeight: '700', color: 'var(--primary)' }}
-                          value={item.amountToPay}
-                          onChange={(e) => handleAmountToPayChange(item.scheduleId, e.target.value)}
-                          required
-                        />
+                        <div className="form-control" style={{
+                          textAlign: 'right', padding: '0.35rem 0.5rem', fontWeight: 700, color: 'var(--primary)',
+                          backgroundColor: 'var(--bg-tertiary)', cursor: 'not-allowed', display: 'inline-block', width: '100%'
+                        }}>
+                          ₹{group.totalPaying.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -900,8 +1144,8 @@ export default function SpecialCollectionPage() {
 
             {paymentMode === 'Split' && (
               <div style={{
-                background: 'var(--bg-tertiary)',
-                padding: '0.85rem',
+                backgroundColor: 'var(--bg-tertiary)',
+                padding: '0.75rem',
                 borderRadius: 'var(--border-radius-md)',
                 marginBottom: '1rem',
                 display: 'flex',
@@ -960,7 +1204,7 @@ export default function SpecialCollectionPage() {
             <div style={{ borderTop: '1px solid var(--border-color)', margin: '1rem 0', paddingTop: '1rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>{t.selectedAccounts}</span>
-                <strong>{addedLoans.length}</strong>
+                <strong>{groupedBasketLoans.length}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>{t.totalCollectionAmount}</span>
@@ -1368,6 +1612,160 @@ export default function SpecialCollectionPage() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Multi-Installment Selection Modal (Full-Screen Overlay) */}
+      {showEmiModal && selectedLoanForEMIs && (
+        <div className="modal-backdrop" style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050, padding: '1rem'
+        }}>
+          <div className="card" style={{
+            width: '95vw', maxWidth: '1200px', height: '90vh', display: 'flex', flexDirection: 'column', padding: '1.5rem', position: 'relative', margin: 0
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>
+              <div>
+                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Calendar className="brand-icon" size={24} />
+                  <strong>{selectedLoanForEMIs.loan.customer_name}</strong>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>({selectedLoanForEMIs.loan.customer_code})</span>
+                </h3>
+                <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '4px', display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                  <span>{lang === 'ta' ? 'கடன் குறியீடு' : 'Loan Code'}: <span className="badge badge-info">{selectedLoanForEMIs.loan.loan_code}</span></span>
+                  <span>{t.mobileNumber}: <strong>{selectedLoanForEMIs.loan.mobile || '-'}</strong></span>
+                  <span>{lang === 'ta' ? 'மாதத் தவணை' : 'EMI Amount'}: <strong style={{ color: 'var(--primary)' }}>₹{parseFloat(selectedLoanForEMIs.loan.emi_amount).toLocaleString('en-IN')}</strong></span>
+                </div>
+              </div>
+              <button onClick={() => setShowEmiModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px' }}>
+                <X size={24} />
+              </button>
+            </div>
+
+            {emiModalError && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}>{emiModalError}</div>}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600, fontSize: '0.9rem' }}>
+                <input
+                  type="checkbox"
+                  checked={modalSchedules.length > 0 && modalSchedules.every(s => s.checked)}
+                  onChange={toggleSelectAllSchedules}
+                  style={{ width: '18px', height: '18px', cursor: 'pointer' }}
+                />
+                {lang === 'ta' ? 'அனைத்து தவணைகளையும் தேர்ந்தெடு' : 'Select All Installments'}
+              </label>
+              <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                {lang === 'ta'
+                  ? `தேர்ந்தெடுக்கப்பட்டது: ${modalSchedules.filter(s => s.checked).length} / ${modalSchedules.length} தவணைகள்`
+                  : `Selected: ${modalSchedules.filter(s => s.checked).length} of ${modalSchedules.length} Installment(s)`}
+              </span>
+            </div>
+
+            <div className="table-wrapper" style={{ flex: 1, overflowY: 'auto', marginBottom: '1rem', border: '1px solid var(--border-color)', borderRadius: 'var(--border-radius-md)' }}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '40px', textAlign: 'center' }}>#</th>
+                    <th>{lang === 'ta' ? 'தவணை எண்' : 'Installment #'}</th>
+                    <th>{lang === 'ta' ? 'செலுத்த வேண்டிய தேதி' : 'Due Date'}</th>
+                    <th style={{ textAlign: 'right' }}>{lang === 'ta' ? 'தவணை தொகை' : 'Amount Due'}</th>
+                    <th style={{ textAlign: 'right' }}>{lang === 'ta' ? 'செலுத்தப்பட்ட தொகை' : 'Amount Paid'}</th>
+                    <th style={{ textAlign: 'right' }}>{lang === 'ta' ? 'நிலுவை தொகை' : 'Pending Amount'}</th>
+                    <th style={{ textAlign: 'right', width: '160px' }}>{lang === 'ta' ? 'செலுத்தும் தொகை (₹)' : 'Paying Amount (₹)'}</th>
+                    <th style={{ textAlign: 'center' }}>{lang === 'ta' ? 'நிலை' : 'Status'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {modalLoading ? (
+                    <tr>
+                      <td colSpan="8" style={{ textAlign: 'center', padding: '3rem' }}>
+                        <RefreshCw size={24} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
+                      </td>
+                    </tr>
+                  ) : modalSchedules.length === 0 ? (
+                    <tr>
+                      <td colSpan="8" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
+                        {lang === 'ta' ? 'நிலுவை தவணைகள் எதுவுமில்லை' : 'No unpaid installments found.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    modalSchedules.map(sched => {
+                      const dueAmt = parseFloat(sched.amount_due || 0);
+                      const paidAmt = parseFloat(sched.amount_paid || 0);
+                      const pendingAmt = dueAmt - paidAmt;
+                      return (
+                        <tr
+                          key={sched.id}
+                          style={{ backgroundColor: sched.checked ? 'var(--bg-tertiary)' : 'transparent' }}
+                        >
+                          <td style={{ textAlign: 'center' }}>
+                            <input
+                              type="checkbox"
+                              checked={sched.checked}
+                              onChange={() => toggleScheduleCheck(sched.id)}
+                              style={{ width: '18px', height: '18px', cursor: 'pointer' }}
+                            />
+                          </td>
+                          <td>
+                            <span className="badge badge-warning" style={{ fontSize: '0.85rem' }}>#{sched.installment_number}</span>
+                          </td>
+                          <td>{formatDate(sched.due_date)}</td>
+                          <td style={{ textAlign: 'right' }}>₹{dueAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                          <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>₹{paidAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger)' }}>
+                            ₹{pendingAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              max={pendingAmt + 100000}
+                              className="form-control"
+                              style={{ textAlign: 'right', padding: '0.35rem 0.5rem', fontWeight: 700, color: 'var(--primary)' }}
+                              value={sched.amountToPay}
+                              onChange={(e) => handleModalAmountToPayChange(sched.id, e.target.value)}
+                            />
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <span className={`badge badge-${sched.status === 'partial' ? 'warning' : 'info'}`} style={{ fontSize: '0.75rem' }}>
+                              {sched.status}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  {lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த வசூல் தொகை' : 'Total Selected Collection Amount'}
+                </div>
+                <strong style={{ fontSize: '1.4rem', color: 'var(--primary)' }}>
+                  ₹{modalSchedules.filter(s => s.checked).reduce((sum, s) => sum + (parseFloat(s.amountToPay) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </strong>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowEmiModal(false)} style={{ padding: '0.5rem 1.25rem' }}>
+                  {t.cancel}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleApplySelectedEMIs}
+                  disabled={modalLoading || modalSchedules.filter(s => s.checked).length === 0}
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1.25rem', fontWeight: 600 }}
+                >
+                  <CheckCircle2 size={18} /> {lang === 'ta' ? 'உறுதிசெய் (Apply Selected EMIs)' : 'Apply Selected EMIs'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

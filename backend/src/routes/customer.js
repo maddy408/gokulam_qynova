@@ -31,17 +31,23 @@ router.post('/', auth, async (req, res) => {
         const nId = lastNom.length > 0 ? lastNom[0].id + 1 : 1;
         const nCode = `GFCUST${String(nId).padStart(4, '0')}`;
         const [insNom] = await db.query(
-          'INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, "", "default", ?)',
+          'INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, "", "special", ?)',
           [nCode, finalNomineeName, req.userId]
         );
         finalNomineeId = insNom.insertId;
       }
     }
 
+    if (finalNomineeId) {
+      await db.query('UPDATE customers SET customer_type = "special" WHERE id = ?', [finalNomineeId]);
+    }
+
+    const finalCustomerType = (customer_type === 'special') ? 'special' : 'normal';
+
     const [result] = await db.query(
       `INSERT INTO customers (customer_code, name, mobile, address, check_numbers, customer_type, nominee_id, nominee_name, aadhaar_number, created_by) 
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [customer_code, name, mobile || '', address || null, check_numbers || null, customer_type, finalNomineeId, finalNomineeName, aadhaar_number || null, req.userId]
+      [customer_code, name, mobile || '', address || null, check_numbers || null, finalCustomerType, finalNomineeId, finalNomineeName, aadhaar_number || null, req.userId]
     );
 
     // Write to audit log
@@ -49,7 +55,7 @@ router.post('/', auth, async (req, res) => {
       db,
       req.userId,
       'Customer Registered',
-      `Registered customer ${name} (${customer_code}) as ${customer_type} customer`
+      `Registered customer ${name} (${customer_code}) as ${finalCustomerType} customer`
     );
 
     res.json({
@@ -61,9 +67,9 @@ router.post('/', auth, async (req, res) => {
         mobile,
         address,
         check_numbers,
-        customer_type,
-        nominee_id: nominee_id || null,
-        nominee_name: nominee_name || null,
+        customer_type: finalCustomerType,
+        nominee_id: finalNomineeId,
+        nominee_name: finalNomineeName,
         aadhaar_number: aadhaar_number || null
       }
     });
@@ -169,18 +175,24 @@ router.put('/:id', auth, async (req, res) => {
         const nId = lastNom.length > 0 ? lastNom[0].id + 1 : 1;
         const nCode = `GFCUST${String(nId).padStart(4, '0')}`;
         const [insNom] = await db.query(
-          'INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, "", "default", ?)',
+          'INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, "", "special", ?)',
           [nCode, finalNomineeName, req.userId]
         );
         finalNomineeId = insNom.insertId;
       }
     }
 
+    if (finalNomineeId) {
+      await db.query('UPDATE customers SET customer_type = "special" WHERE id = ?', [finalNomineeId]);
+    }
+
+    const finalCustomerType = (customer_type === 'special' || existing[0].customer_type === 'special') ? 'special' : 'normal';
+
     await db.query(
       `UPDATE customers 
        SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, nominee_id = ?, nominee_name = ?, aadhaar_number = ?, updated_by = ?
        WHERE id = ?`,
-      [name, mobile || '', address || null, check_numbers || null, customer_type || 'default', finalNomineeId, finalNomineeName, aadhaar_number || null, req.userId, id]
+      [name, mobile || '', address || null, check_numbers || null, finalCustomerType, finalNomineeId, finalNomineeName, aadhaar_number || null, req.userId, id]
     );
 
     // Audit Log

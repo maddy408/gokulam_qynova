@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { UserCheck, Users, Search, RefreshCw, Eye, ArrowLeft, ShieldCheck, Briefcase } from 'lucide-react';
-import DataTablePagination from '../components/DataTablePagination';
+import { UserCheck, Users, Search, RefreshCw, Eye, ArrowLeft, ShieldCheck, UserPlus, Pencil, Trash2, X, CheckCircle2, AlertCircle } from 'lucide-react';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
 
 export default function NomineePage() {
@@ -11,6 +10,7 @@ export default function NomineePage() {
   const [nominees, setNominees] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [summary, setSummary] = useState({ totalNominees: 0, totalLinkedCustomers: 0 });
 
   // Search & Filter
@@ -18,44 +18,100 @@ export default function NomineePage() {
   const [sortField, setSortField] = useState('linked_customer_count');
   const [sortOrder, setSortOrder] = useState('desc');
 
-  // Pagination
+  // Pagination & Infinite Scroll State
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [totalItems, setTotalItems] = useState(0);
+  const [pageSize] = useState(20);
 
-  // Selected Nominee Details state
+  // Selected Person Details state
   const [selectedNominee, setSelectedNominee] = useState(null);
   const [linkedCustomers, setLinkedCustomers] = useState([]);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState('');
   const detailsRef = useRef(null);
 
-  const fetchNominees = async () => {
+  // Modal 1: Add Linked Customer State
+  const [showAddLinkedModal, setShowAddLinkedModal] = useState(false);
+  const [linkedForm, setLinkedForm] = useState({ name: '', mobile: '', aadhaar_number: '', address: '' });
+  const [linkedFormLoading, setLinkedFormLoading] = useState(false);
+  const [linkedFormError, setLinkedFormError] = useState('');
+
+  // Modal 2: Edit Linked Customer State
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState(null);
+  const [editForm, setEditForm] = useState({ name: '', mobile: '', aadhaar_number: '', address: '' });
+  const [editFormLoading, setEditFormLoading] = useState(false);
+  const [editFormError, setEditFormError] = useState('');
+
+  // Modal 3: Delete Linked Customer State
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deletingCustomer, setDeletingCustomer] = useState(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+
+  const fetchNominees = async (overrideParams = {}) => {
     setLoading(true);
     setError('');
+    const p = overrideParams.page !== undefined ? overrideParams.page : currentPage;
+    const s = overrideParams.search !== undefined ? overrideParams.search : searchQuery;
+
     try {
-      const res = await api.getNominees({ search: searchQuery });
-      const fetchedData = res.data || (Array.isArray(res) ? res : []);
-      setNominees(fetchedData);
-      setSummary(res.summary || {
-        totalNominees: fetchedData.length,
-        totalLinkedCustomers: fetchedData.reduce((acc, curr) => acc + (parseInt(curr.linked_customer_count) || 0), 0)
+      const res = await api.getNominees({
+        page: p,
+        limit: pageSize,
+        search: s
       });
+      const fetchedData = res.data || (Array.isArray(res) ? res : []);
+      
+      setNominees(prev => {
+        if (p === 1) return fetchedData;
+        const existingKeys = new Set(prev.map(c => c.nominee_key));
+        const newItems = fetchedData.filter(c => !existingKeys.has(c.nominee_key));
+        return [...prev, ...newItems];
+      });
+
+      const totalCount = res.total !== undefined ? res.total : (Array.isArray(res) ? res.length : fetchedData.length);
+      setTotalItems(totalCount);
+
+      if (res.summary) {
+        setSummary(res.summary);
+      } else if (p === 1) {
+        setSummary({
+          totalNominees: totalCount,
+          totalLinkedCustomers: fetchedData.reduce((acc, curr) => acc + (parseInt(curr.linked_customer_count) || 0), 0)
+        });
+      }
     } catch (err) {
       console.error('Fetch nominees error:', err);
-      setError(err.message || 'Error loading nominees directory.');
+      setError(err.message || (lang === 'ta' ? 'வாடிக்கையாளர்களைப் பெறுவதில் பிழை ஏற்பட்டது.' : 'Error loading customers directory.'));
     } finally {
       setLoading(false);
     }
   };
 
+  const handleTableScroll = (e) => {
+    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+    if (scrollHeight - scrollTop - clientHeight < 60) {
+      if (!loading && nominees.length < totalItems) {
+        const nextPage = currentPage + 1;
+        setCurrentPage(nextPage);
+      }
+    }
+  };
+
   useEffect(() => {
-    fetchNominees();
+    fetchNominees({ page: 1 });
   }, []);
+
+  useEffect(() => {
+    if (currentPage > 1) {
+      fetchNominees({ page: currentPage });
+    }
+  }, [currentPage]);
 
   const handleSearchSubmit = (e) => {
     if (e) e.preventDefault();
     setCurrentPage(1);
-    fetchNominees();
+    fetchNominees({ page: 1 });
   };
 
   const handleSelectNominee = async (nominee) => {
@@ -79,9 +135,132 @@ export default function NomineePage() {
       }, 100);
     } catch (err) {
       console.error('Fetch nominee customers error:', err);
-      setDetailsError(err.message || 'Error loading linked customers.');
+      setDetailsError(err.message || (lang === 'ta' ? 'இணைக்கப்பட்ட வாடிக்கையாளர்களைப் பெறுவதில் பிழை.' : 'Error loading linked customers.'));
     } finally {
       setDetailsLoading(false);
+    }
+  };
+
+  // Create Normal Customer Under Selected Person
+  const handleCreateLinkedCustomer = async (e) => {
+    e.preventDefault();
+    setLinkedFormError('');
+    if (!linkedForm.name.trim()) {
+      setLinkedFormError(lang === 'ta' ? 'பெயர் கட்டாயமானது' : 'Name is required');
+      return;
+    }
+
+    if (!selectedNominee) return;
+
+    setLinkedFormLoading(true);
+    try {
+      await api.createCustomer({
+        name: linkedForm.name.trim(),
+        mobile: linkedForm.mobile.trim(),
+        aadhaar_number: linkedForm.aadhaar_number.trim() || null,
+        address: linkedForm.address.trim() || null,
+        customer_type: 'normal',
+        nominee_id: selectedNominee.nominee_id || null,
+        nominee_name: selectedNominee.nominee_name || null
+      });
+
+      setSuccessMsg(lang === 'ta' ? `வாடிக்கையாளர் "${linkedForm.name}" ${selectedNominee.nominee_name}-க்கு கீழ் சேர்க்கப்பட்டார்.` : `Customer "${linkedForm.name}" added under ${selectedNominee.nominee_name}.`);
+      setShowAddLinkedModal(false);
+      setLinkedForm({ name: '', mobile: '', aadhaar_number: '', address: '' });
+      
+      // Refresh list & summary
+      handleSelectNominee(selectedNominee);
+      setCurrentPage(1);
+      fetchNominees({ page: 1 });
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err) {
+      setLinkedFormError(err.message || (lang === 'ta' ? 'சேர்ப்பதில் பிழை ஏற்பட்டது' : 'Failed to create customer'));
+    } finally {
+      setLinkedFormLoading(false);
+    }
+  };
+
+  // Open Edit Linked Customer Modal
+  const openEditLinkedCustomer = (cust) => {
+    setEditingCustomer(cust);
+    setEditForm({
+      name: cust.customer_name || cust.name || '',
+      mobile: cust.mobile || '',
+      aadhaar_number: cust.aadhaar_number || '',
+      address: cust.address || ''
+    });
+    setEditFormError('');
+    setShowEditModal(true);
+  };
+
+  // Submit Update for Linked Customer
+  const handleUpdateLinkedCustomer = async (e) => {
+    e.preventDefault();
+    if (!editingCustomer) return;
+    setEditFormError('');
+
+    if (!editForm.name.trim()) {
+      setEditFormError(lang === 'ta' ? 'பெயர் கட்டாயமானது' : 'Name is required');
+      return;
+    }
+
+    setEditFormLoading(true);
+    try {
+      await api.updateCustomer(editingCustomer.id, {
+        name: editForm.name.trim(),
+        mobile: editForm.mobile.trim(),
+        aadhaar_number: editForm.aadhaar_number.trim() || null,
+        address: editForm.address.trim() || null,
+        customer_type: editingCustomer.customer_type || 'normal',
+        nominee_id: selectedNominee ? (selectedNominee.nominee_id || null) : null,
+        nominee_name: selectedNominee ? (selectedNominee.nominee_name || null) : null
+      });
+
+      setSuccessMsg(lang === 'ta' ? `வாடிக்கையாளர் "${editForm.name}" விவரங்கள் புதுப்பிக்கப்பட்டன.` : `Customer "${editForm.name}" updated successfully.`);
+      setShowEditModal(false);
+      setEditingCustomer(null);
+
+      // Refresh list
+      if (selectedNominee) {
+        handleSelectNominee(selectedNominee);
+      }
+      setCurrentPage(1);
+      fetchNominees({ page: 1 });
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err) {
+      setEditFormError(err.message || (lang === 'ta' ? 'புதுப்பிப்பதில் பிழை ஏற்பட்டது' : 'Failed to update customer'));
+    } finally {
+      setEditFormLoading(false);
+    }
+  };
+
+  // Open Delete Linked Customer Confirm Modal
+  const openDeleteLinkedCustomer = (cust) => {
+    setDeletingCustomer(cust);
+    setShowDeleteModal(true);
+  };
+
+  // Submit Delete Linked Customer
+  const handleDeleteLinkedCustomer = async (cascade = false) => {
+    if (!deletingCustomer) return;
+    setDeleteLoading(true);
+    try {
+      await api.deleteCustomer(deletingCustomer.id, cascade);
+      setSuccessMsg(lang === 'ta' ? `வாடிக்கையாளர் நீக்கப்பட்டார்.` : `Customer deleted successfully.`);
+      setShowDeleteModal(false);
+      setDeletingCustomer(null);
+
+      // Refresh list
+      if (selectedNominee) {
+        handleSelectNominee(selectedNominee);
+      }
+      setCurrentPage(1);
+      fetchNominees({ page: 1 });
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err) {
+      setError(err.message || (lang === 'ta' ? 'நீக்குவதில் பிழை ஏற்பட்டது' : 'Failed to delete customer'));
+    } finally {
+      setDeleteLoading(false);
     }
   };
 
@@ -95,186 +274,206 @@ export default function NomineePage() {
   };
 
   const sortedNominees = sortTableData(nominees, sortField, sortOrder);
-  const totalItems = sortedNominees.length;
-  const numPageSize = pageSize === 'all' ? (totalItems || 1) : Number(pageSize || 20);
-  const startIndex = (currentPage - 1) * numPageSize;
-  const paginatedNominees = sortedNominees.slice(startIndex, startIndex + numPageSize);
 
   return (
     <div>
       {/* Page Header */}
-      <div className="page-header">
-        <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
           <UserCheck className="brand-icon" size={28} />
-          {lang === 'ta' ? 'வாரிசுதாரர்கள் அடைவு' : 'Nominees Directory'}
+          {lang === 'ta' ? 'வாடிக்கையாளர்கள் & வாரிசுதாரர்கள் அடைவு' : 'Customers & Nominees Directory'}
         </h1>
-        <button className="btn btn-secondary btn-sm" onClick={fetchNominees} disabled={loading}>
+        <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchNominees({ page: 1 }); }} disabled={loading} style={{ gap: '0.4rem' }}>
           <RefreshCw size={16} className={loading ? 'spin-icon' : ''} /> {t.refresh}
         </button>
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
+      {successMsg && <div className="alert alert-success" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={18} /> {successMsg}</div>}
 
+      {/* Dashboard Summary Cards */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+        gap: '1rem',
+        marginBottom: '1.5rem'
+      }}>
+        <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+            {lang === 'ta' ? 'மொத்த வாடிக்கையாளர்கள்' : 'Total Customers'}
+          </span>
+          <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{summary.totalNominees || 0}</strong>
+        </div>
+        <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+            {lang === 'ta' ? 'இணைக்கப்பட்ட வாடிக்கையாளர்கள்' : 'Total Linked Customers'}
+          </span>
+          <strong style={{ fontSize: '1.5rem', color: 'var(--success)' }}>{summary.totalLinkedCustomers || 0}</strong>
+        </div>
+      </div>
+
+      {/* Full Width Main Layout */}
       {!selectedNominee ? (
-        <>
-          {/* Financial Summary Dashboard Cards */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-            gap: '1rem',
-            marginBottom: '1.5rem'
-          }}>
-            <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-                {lang === 'ta' ? 'மொத்த வாரிசுதாரர்கள்' : 'Total Nominees'}
-              </span>
-              <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{summary.totalNominees || 0}</strong>
-            </div>
-            <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-                {lang === 'ta' ? 'இணைக்கப்பட்டுள்ள வாடிக்கையாளர்கள்' : 'Total Linked Customers'}
-              </span>
-              <strong style={{ fontSize: '1.5rem', color: 'var(--success)' }}>{summary.totalLinkedCustomers || 0}</strong>
-            </div>
+        /* Full Width Main Directory List */
+        <div className="card" style={{ margin: 0, padding: '1rem' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+            <h3 className="card-title" style={{ margin: 0 }}>
+              <Users size={18} className="brand-icon" /> {lang === 'ta' ? 'வாடிக்கையாளர்கள் பட்டியல்' : 'Customers List'}
+            </h3>
+            <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '0.5rem', flex: 1, maxWidth: '400px' }}>
+              <input
+                type="text"
+                className="form-control"
+                placeholder={lang === 'ta' ? 'பெயர், மொபைல் அல்லது குறியீடு மூலம் தேடுக...' : 'Search by name, mobile, or code...'}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{ fontSize: '0.85rem' }}
+              />
+              <button type="submit" className="btn btn-primary btn-sm" style={{ padding: '0 1rem' }}>
+                <Search size={16} />
+              </button>
+            </form>
           </div>
 
-          {/* Main Nominees Directory List */}
-          <div className="card" style={{ margin: 0, marginBottom: '1.5rem', padding: '1rem' }}>
-            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
-              <h3 className="card-title" style={{ margin: 0 }}>
-                <Users size={18} className="brand-icon" /> {lang === 'ta' ? 'வாரிசுதாரர்கள் பட்டியல்' : 'Nominees List'}
-              </h3>
-              <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '0.5rem', flex: 1, maxWidth: '400px' }}>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder={lang === 'ta' ? 'வாரிசுதாரர் பெயர் அல்லது மொபைல் மூலம் தேடுக...' : 'Search by nominee name or mobile...'}
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{ fontSize: '0.85rem' }}
-                />
-                <button type="submit" className="btn btn-primary btn-sm" style={{ padding: '0 1rem' }}>
-                  <Search size={16} />
-                </button>
-              </form>
-            </div>
-
-            <div className="table-wrapper">
-              <table className="table">
-                <thead>
+          <div
+            className="table-wrapper"
+            onScroll={handleTableScroll}
+            style={{ maxHeight: '650px', overflowY: 'auto' }}
+          >
+            <table className="table">
+              <thead>
+                <tr>
+                  <th style={{ width: '60px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
+                  <SortableHeader
+                    label={lang === 'ta' ? 'வாடிக்கையாளர் பெயர்' : 'Customer Name'}
+                    field="nominee_name"
+                    currentSortField={sortField}
+                    currentSortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label={t.mobileNumber}
+                    field="nominee_mobile"
+                    currentSortField={sortField}
+                    currentSortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label={lang === 'ta' ? 'இணைக்கப்பட்ட வாடிக்கையாளர்கள்' : 'Linked Customers Count'}
+                    field="linked_customer_count"
+                    currentSortField={sortField}
+                    currentSortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                  <th style={{ textAlign: 'right' }}>{t.actions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedNominees.length === 0 && loading ? (
                   <tr>
-                    <th style={{ width: '60px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
-                    <SortableHeader
-                      label={lang === 'ta' ? 'வாரிசுதாரர் பெயர்' : 'Nominee Name'}
-                      field="nominee_name"
-                      currentSortField={sortField}
-                      currentSortOrder={sortOrder}
-                      onSort={handleSort}
-                    />
-                    <SortableHeader
-                      label={t.mobileNumber}
-                      field="nominee_mobile"
-                      currentSortField={sortField}
-                      currentSortOrder={sortOrder}
-                      onSort={handleSort}
-                    />
-                    <SortableHeader
-                      label={lang === 'ta' ? 'வாடிக்கையாளர்கள் எண்ணிக்கை' : 'Linked Customers Count'}
-                      field="linked_customer_count"
-                      currentSortField={sortField}
-                      currentSortOrder={sortOrder}
-                      onSort={handleSort}
-                    />
-                    <th style={{ textAlign: 'right' }}>{t.actions}</th>
+                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                      <RefreshCw size={20} className="spin-icon" /> {t.loading}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
-                    <tr>
-                      <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                        <RefreshCw size={20} className="spin-icon" /> {t.loading}
-                      </td>
-                    </tr>
-                  ) : paginatedNominees.length === 0 ? (
-                    <tr>
-                      <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                        {lang === 'ta' ? 'வாரிசுதாரர் பதிவுகள் எதுவுமில்லை' : 'No nominee records found'}
-                      </td>
-                    </tr>
-                  ) : (
-                    paginatedNominees.map((nom, idx) => {
-                      const sNo = (currentPage - 1) * numPageSize + idx + 1;
-                      const isSelected = selectedNominee && selectedNominee.nominee_key === nom.nominee_key;
+                ) : sortedNominees.length === 0 ? (
+                  <tr>
+                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                      {lang === 'ta' ? 'வாடிக்கையாளர் பதிவுகள் எதுவுமில்லை' : 'No customer records found'}
+                    </td>
+                  </tr>
+                ) : (
+                  sortedNominees.map((nom, idx) => {
+                    const isSelected = selectedNominee && selectedNominee.nominee_key === nom.nominee_key;
 
-                      return (
-                        <tr key={nom.nominee_key} style={{ backgroundColor: isSelected ? 'var(--bg-tertiary)' : 'transparent' }}>
-                          <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{sNo}</td>
-                          <td>
-                            <strong>{nom.nominee_name}</strong>
-                            {nom.nominee_customer_code && (
-                              <span className="badge badge-info" style={{ marginLeft: '8px', fontSize: '0.7rem' }}>
-                                {nom.nominee_customer_code}
-                              </span>
-                            )}
-                          </td>
-                          <td>{nom.nominee_mobile || '-'}</td>
-                          <td>
+                    return (
+                      <tr key={nom.nominee_key} style={{ backgroundColor: isSelected ? 'var(--bg-tertiary)' : 'transparent' }}>
+                        <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{idx + 1}</td>
+                        <td>
+                          <strong>{nom.nominee_name}</strong>
+                          {nom.nominee_customer_code && (
+                            <span className="badge badge-info" style={{ marginLeft: '8px', fontSize: '0.7rem' }}>
+                              {nom.nominee_customer_code}
+                            </span>
+                          )}
+                        </td>
+                        <td>{nom.nominee_mobile || '-'}</td>
+                        <td>
+                          {nom.linked_customer_count > 0 ? (
                             <span className="badge badge-primary" style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}>
                               {nom.linked_customer_count} {lang === 'ta' ? 'வாடிக்கையாளர்கள்' : 'Customers'}
                             </span>
-                          </td>
-                          <td style={{ textAlign: 'right' }}>
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleSelectNominee(nom)}
-                              style={{ gap: '0.35rem' }}
-                            >
-                              <Eye size={14} /> {lang === 'ta' ? 'விவரங்கள்' : 'View Customers'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <DataTablePagination
-              currentPage={currentPage}
-              totalItems={totalItems}
-              pageSize={pageSize}
-              onPageChange={setCurrentPage}
-              onPageSizeChange={(newSize) => { setPageSize(newSize); setCurrentPage(1); }}
-            />
+                          ) : (
+                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>0</span>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleSelectNominee(nom)}
+                            style={{ gap: '0.35rem' }}
+                          >
+                            <Eye size={14} /> {lang === 'ta' ? 'வாடிக்கையாளர்களைக் காண்' : 'View Customers'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+                {loading && sortedNominees.length > 0 && (
+                  <tr>
+                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                      <RefreshCw size={18} className="spin-icon" /> {t.loading}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
-        </>
+
+          <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'right' }}>
+            {lang === 'ta'
+              ? `காண்பிக்கப்படுவது ${sortedNominees.length} / ${totalItems} பதிவுகள் (மேலும் காண கீழே உருட்டவும்)`
+              : `Showing ${sortedNominees.length} of ${totalItems} entries (Scroll down to load more)`}
+          </div>
+        </div>
       ) : (
-        /* Selected Nominee Linked Customers Breakdown Card */
+        /* Full Width Selected Customer Breakdown & Linked Management */
         <div ref={detailsRef} className="card" style={{ margin: 0, padding: '1.25rem', borderLeft: '4px solid var(--primary)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.25rem' }}>
             <div>
               <h3 className="card-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <ShieldCheck size={20} className="brand-icon" />
+                <ShieldCheck size={22} className="brand-icon" />
                 <strong>{selectedNominee.nominee_name}</strong>
-                <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: 400 }}>
-                  ({lang === 'ta' ? 'வாரிசுதாரராக உள்ள வாடிக்கையாளர்கள்' : 'Customers for whom this person is Nominee'})
-                </span>
+                {selectedNominee.nominee_customer_code && (
+                  <span className="badge badge-info" style={{ fontSize: '0.8rem' }}>{selectedNominee.nominee_customer_code}</span>
+                )}
               </h3>
-              {selectedNominee.nominee_mobile && (
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  {t.mobileNumber}: {selectedNominee.nominee_mobile}
-                </div>
-              )}
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                {lang === 'ta' ? 'இவருக்குக் கீழ் உள்ள வாடிக்கையாளர்கள்' : 'Customers linked under this person'}
+                {selectedNominee.nominee_mobile && ` | ${t.mobileNumber}: ${selectedNominee.nominee_mobile}`}
+              </div>
             </div>
 
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={() => setSelectedNominee(null)}
-              style={{ gap: '0.4rem', fontWeight: 600 }}
-            >
-              <ArrowLeft size={16} /> {lang === 'ta' ? 'திரும்பிச் செல்' : 'Back to Nominees'}
-            </button>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setLinkedForm({ name: '', mobile: '', aadhaar_number: '', address: '' });
+                  setLinkedFormError('');
+                  setShowAddLinkedModal(true);
+                }}
+                style={{ gap: '0.4rem', fontWeight: 600 }}
+              >
+                <UserPlus size={16} /> {lang === 'ta' ? 'இவருக்கு கீழ் வாடிக்கையாளர் சேர்' : 'Add Customer Under This Person'}
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSelectedNominee(null)}
+                style={{ gap: '0.4rem', fontWeight: 600 }}
+              >
+                <ArrowLeft size={16} /> {lang === 'ta' ? 'திரும்பிச் செல்' : 'Back to Directory'}
+              </button>
+            </div>
           </div>
 
           {detailsError && <div className="alert alert-danger">{detailsError}</div>}
@@ -290,19 +489,20 @@ export default function NomineePage() {
                   <th>{t.aadhaarNumber || 'ஆதார் எண்'}</th>
                   <th>{t.address}</th>
                   <th>{lang === 'ta' ? 'செயலில் உள்ள கடன்கள்' : 'Active Loans'}</th>
+                  <th style={{ textAlign: 'right' }}>{t.actions}</th>
                 </tr>
               </thead>
               <tbody>
                 {detailsLoading ? (
                   <tr>
-                    <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                    <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                       <RefreshCw size={20} className="spin-icon" /> {t.loading}
                     </td>
                   </tr>
                 ) : linkedCustomers.length === 0 ? (
                   <tr>
-                    <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                      {lang === 'ta' ? 'இணைக்கப்பட்ட வாடிக்கையாளர்கள் எவரும் இல்லை' : 'No linked customers found'}
+                    <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                      {lang === 'ta' ? 'இணைக்கப்பட்ட வாடிக்கையாளர்கள் எவரும் இல்லை' : 'No linked customers found under this person.'}
                     </td>
                   </tr>
                 ) : (
@@ -310,7 +510,7 @@ export default function NomineePage() {
                     <tr key={cust.id}>
                       <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{idx + 1}</td>
                       <td><span className="badge badge-info">{cust.customer_code}</span></td>
-                      <td><strong>{cust.customer_name}</strong></td>
+                      <td><strong>{cust.customer_name || cust.name}</strong></td>
                       <td>{cust.mobile || '-'}</td>
                       <td>{cust.aadhaar_number || '-'}</td>
                       <td style={{ fontSize: '0.8rem', maxWidth: '200px' }}>{cust.address || '-'}</td>
@@ -319,18 +519,276 @@ export default function NomineePage() {
                           <div>
                             <span className="badge badge-primary">💳 {cust.active_loan_codes}</span>
                             <div style={{ fontSize: '0.75rem', color: 'var(--success)', fontWeight: 600, marginTop: '2px' }}>
-                              ₹{cust.total_loan_amount.toLocaleString('en-IN')}
+                              ₹{(cust.total_loan_amount || 0).toLocaleString('en-IN')}
                             </div>
                           </div>
                         ) : (
                           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>-</span>
                         )}
                       </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => openEditLinkedCustomer(cust)}
+                            title={t.edit}
+                            style={{ padding: '0.25rem 0.45rem' }}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            className="btn btn-danger btn-sm"
+                            onClick={() => openDeleteLinkedCustomer(cust)}
+                            title={t.delete}
+                            style={{ padding: '0.25rem 0.45rem' }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 1: Create Normal Customer under Selected Person */}
+      {showAddLinkedModal && selectedNominee && (
+        <div className="modal-backdrop" style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
+        }}>
+          <div className="card" style={{ width: '100%', maxWidth: '500px', margin: '1rem', padding: '1.5rem', position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <UserPlus className="brand-icon" size={22} />
+                {lang === 'ta' ? `${selectedNominee.nominee_name}-க்கு கீழ் புதிய வாடிக்கையாளர்` : `Add Customer under ${selectedNominee.nominee_name}`}
+              </h3>
+              <button onClick={() => setShowAddLinkedModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            {linkedFormError && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}>{linkedFormError}</div>}
+
+            <form onSubmit={handleCreateLinkedCustomer} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                  {lang === 'ta' ? 'அறிமுகப்படுத்தியவர் / வாரிசுதாரர்' : 'Parent / Nominee Person'}
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={`${selectedNominee.nominee_name} ${selectedNominee.nominee_mobile ? `(${selectedNominee.nominee_mobile})` : ''}`}
+                  disabled
+                  style={{ backgroundColor: 'var(--bg-tertiary)', fontWeight: 600 }}
+                />
+              </div>
+
+              <div>
+                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                  {t.fullName} <span style={{ color: 'red' }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder={t.placeholderName}
+                  value={linkedForm.name}
+                  onChange={(e) => setLinkedForm({ ...linkedForm, name: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                  {t.mobileNumber}
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder={t.placeholderMobile}
+                  value={linkedForm.mobile}
+                  onChange={(e) => setLinkedForm({ ...linkedForm, mobile: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                  {t.aadhaarNumber}
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder={t.placeholderAadhaar}
+                  value={linkedForm.aadhaar_number}
+                  onChange={(e) => setLinkedForm({ ...linkedForm, aadhaar_number: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                  {t.address}
+                </label>
+                <textarea
+                  className="form-control"
+                  rows="2"
+                  placeholder={t.placeholderAddress}
+                  value={linkedForm.address}
+                  onChange={(e) => setLinkedForm({ ...linkedForm, address: e.target.value })}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowAddLinkedModal(false)} disabled={linkedFormLoading}>
+                  {t.cancel}
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={linkedFormLoading}>
+                  {linkedFormLoading ? t.loading : (lang === 'ta' ? 'பதிவு செய்' : 'Register')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Edit Linked Customer */}
+      {showEditModal && editingCustomer && (
+        <div className="modal-backdrop" style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
+        }}>
+          <div className="card" style={{ width: '100%', maxWidth: '500px', margin: '1rem', padding: '1.5rem', position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Pencil className="brand-icon" size={20} />
+                {lang === 'ta' ? 'வாடிக்கையாளர் விவரங்களைத் திருத்து' : 'Edit Customer Details'}
+              </h3>
+              <button onClick={() => setShowEditModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            {editFormError && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}>{editFormError}</div>}
+
+            <form onSubmit={handleUpdateLinkedCustomer} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                  {t.fullName} <span style={{ color: 'red' }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder={t.placeholderName}
+                  value={editForm.name}
+                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                  {t.mobileNumber}
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder={t.placeholderMobile}
+                  value={editForm.mobile}
+                  onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                  {t.aadhaarNumber}
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder={t.placeholderAadhaar}
+                  value={editForm.aadhaar_number}
+                  onChange={(e) => setEditForm({ ...editForm, aadhaar_number: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                  {t.address}
+                </label>
+                <textarea
+                  className="form-control"
+                  rows="2"
+                  placeholder={t.placeholderAddress}
+                  value={editForm.address}
+                  onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowEditModal(false)} disabled={editFormLoading}>
+                  {t.cancel}
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={editFormLoading}>
+                  {editFormLoading ? t.loading : (lang === 'ta' ? 'புதுப்பிக்க' : 'Update')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 3: Delete Linked Customer Confirmation */}
+      {showDeleteModal && deletingCustomer && (
+        <div className="modal-backdrop" style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
+        }}>
+          <div className="card" style={{ width: '100%', maxWidth: '450px', margin: '1rem', padding: '1.5rem', position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 style={{ margin: 0, color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Trash2 size={20} />
+                {lang === 'ta' ? 'வாடிக்கையாளரை நீக்குதலை உறுதிசெய்' : 'Confirm Delete Customer'}
+              </h3>
+              <button onClick={() => setShowDeleteModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
+              {lang === 'ta'
+                ? `"${deletingCustomer.customer_name || deletingCustomer.name}" என்ற வாடிக்கையாளரை நீக்க விரும்புகிறீர்களா?`
+                : `Are you sure you want to delete customer "${deletingCustomer.customer_name || deletingCustomer.name}"?`}
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <button
+                className="btn btn-danger"
+                onClick={() => handleDeleteLinkedCustomer(false)}
+                disabled={deleteLoading}
+                style={{ justifyContent: 'center' }}
+              >
+                {deleteLoading ? t.loading : (lang === 'ta' ? 'வாடிக்கையாளரை மட்டும் நீக்கு' : 'Delete Only Customer')}
+              </button>
+              <button
+                className="btn btn-secondary"
+                onClick={() => handleDeleteLinkedCustomer(true)}
+                disabled={deleteLoading}
+                style={{ justifyContent: 'center' }}
+              >
+                {deleteLoading ? t.loading : (lang === 'ta' ? 'கடன் விவரங்களுடன் நீக்கு' : 'Delete Customer & Associated Loans')}
+              </button>
+              <button
+                className="btn btn-secondary"
+                onClick={() => setShowDeleteModal(false)}
+                disabled={deleteLoading}
+                style={{ justifyContent: 'center', marginTop: '0.25rem' }}
+              >
+                {t.cancel}
+              </button>
+            </div>
           </div>
         </div>
       )}

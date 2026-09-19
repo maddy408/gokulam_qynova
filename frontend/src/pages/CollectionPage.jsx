@@ -7,7 +7,7 @@ import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
 
-export default function CollectionPage({ customerType = 'default' }) {
+export default function CollectionPage({ customerType = 'default', initialLoan = null, onClearInitialLoan = null }) {
   const { lang, t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [loans, setLoans] = useState([]);
@@ -150,6 +150,19 @@ export default function CollectionPage({ customerType = 'default' }) {
   }, [customerType]);
 
   useEffect(() => {
+    if (initialLoan) {
+      if (typeof initialLoan === 'object' && initialLoan.id) {
+        selectLoan(initialLoan);
+      } else if (typeof initialLoan === 'string' || typeof initialLoan === 'number') {
+        selectLoan({ id: initialLoan });
+      }
+      if (onClearInitialLoan) {
+        onClearInitialLoan();
+      }
+    }
+  }, [initialLoan]);
+
+  useEffect(() => {
     if (currentPage > 1) {
       fetchRecentLoans({ page: currentPage });
     }
@@ -168,7 +181,7 @@ export default function CollectionPage({ customerType = 'default' }) {
     setSelectedInstIds([]);
 
     try {
-      const data = await api.searchLoans(searchQuery, customerType);
+      const data = await api.searchLoans(searchQuery);
       setLoans(data);
       if (data.length === 1) {
         await selectLoan(data[0]);

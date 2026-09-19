@@ -33,10 +33,13 @@ function getDbConnection() {
             ];
             $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
             $pdo->exec("SET NAMES utf8mb4");
+            
+            // Set aggressive session timeout so idle/stale connections are automatically closed by MySQL within 30s
             try {
-                $pdo->exec("ALTER TABLE collections ADD COLUMN paid_by_nominee_id INT NULL, ADD COLUMN paid_by_nominee_name VARCHAR(255) NULL");
-            } catch (Throwable $ex) {
-                // Ignore if columns exist
+                $pdo->exec("SET SESSION wait_timeout = 30");
+                $pdo->exec("SET SESSION interactive_timeout = 30");
+            } catch (Throwable $t) {
+                // Ignore if session variable set fails
             }
         } catch (PDOException $e) {
             http_response_code(500);

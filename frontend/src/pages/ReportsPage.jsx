@@ -24,6 +24,7 @@ export default function ReportsPage() {
   const [startDate, setStartDate] = useState(getTodayDateString());
   const [endDate, setEndDate] = useState(getTodayDateString());
   const [loanType, setLoanType] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all', 'created', 'updated', 'deleted'
 
   // Customer filter states
   const [customers, setCustomers] = useState([]);
@@ -45,6 +46,7 @@ export default function ReportsPage() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [reportSummary, setReportSummary] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [scrollLoading, setScrollLoading] = useState(false);
   const [error, setError] = useState('');
   const [isPrinting, setIsPrinting] = useState(false);
   const [fullPrintData, setFullPrintData] = useState([]);
@@ -110,52 +112,93 @@ export default function ReportsPage() {
 
   // Fetch report data based on active tab and filters
   const fetchReportData = async (pageNumber = currentPage, overrideParams = {}) => {
-    setLoading(true);
-    setError('');
     const page = typeof pageNumber === 'number' ? pageNumber : 1;
+    if (page === 1) {
+      setLoading(true);
+    } else {
+      setScrollLoading(true);
+    }
+    setError('');
     const sb = overrideParams.sortBy !== undefined ? overrideParams.sortBy : sortField;
     const so = overrideParams.sortOrder !== undefined ? overrideParams.sortOrder : sortOrder;
 
     const filters = {
       ...(startDate ? { startDate } : {}),
       ...(endDate ? { endDate } : {}),
+      ...(activeTab === 'logs' && statusFilter ? { status: statusFilter } : {}),
       loanType,
       page: page,
       limit: pageSize,
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
-      ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {}),
+      ...(selectedStaffId ? { staffId: selectedStaffId } : {}),
       ...(sb ? { sortBy: sb, sortOrder: so } : {})
     };
 
     try {
       if (activeTab === 'collected') {
         const res = await api.getCollectedReport(filters);
-        setCollectedData(res.data || []);
+        const fetchedData = res.data || [];
+        setCollectedData(prev => {
+          if (page === 1) return fetchedData;
+          const existingIds = new Set(prev.map(c => c.id));
+          const newItems = fetchedData.filter(c => !existingIds.has(c.id));
+          return [...prev, ...newItems];
+        });
         setTotalItems(res.total || 0);
         setReportSummary(res.summary || null);
       } else if (activeTab === 'customer_collected') {
         const res = await api.getCustomerCollectedReport(filters);
-        setCustomerCollectedData(res.data || []);
+        const fetchedData = res.data || [];
+        setCustomerCollectedData(prev => {
+          if (page === 1) return fetchedData;
+          const existingIds = new Set(prev.map(c => c.customer_id));
+          const newItems = fetchedData.filter(c => !existingIds.has(c.customer_id));
+          return [...prev, ...newItems];
+        });
         setTotalItems(res.total || 0);
         setReportSummary(res.summary || null);
       } else if (activeTab === 'nominee_collected') {
         const res = await api.getNomineeCollectedReport(filters);
-        setNomineeCollectedData(res.data || []);
+        const fetchedData = res.data || [];
+        setNomineeCollectedData(prev => {
+          if (page === 1) return fetchedData;
+          const existingIds = new Set(prev.map(c => c.nominee_key || c.nominee_name));
+          const newItems = fetchedData.filter(c => !existingIds.has(c.nominee_key || c.nominee_name));
+          return [...prev, ...newItems];
+        });
         setTotalItems(res.total || 0);
         setReportSummary(res.summary || null);
       } else if (activeTab === 'pending') {
         const res = await api.getPendingReport(filters);
-        setPendingData(res.data || []);
+        const fetchedData = res.data || [];
+        setPendingData(prev => {
+          if (page === 1) return fetchedData;
+          const existingIds = new Set(prev.map(c => c.id));
+          const newItems = fetchedData.filter(c => !existingIds.has(c.id));
+          return [...prev, ...newItems];
+        });
         setTotalItems(res.total || 0);
         setReportSummary(res.summary || null);
       } else if (activeTab === 'pending_summary') {
         const res = await api.getPendingSummaryReport(filters);
-        setPendingSummaryData(res.data || []);
+        const fetchedData = res.data || [];
+        setPendingSummaryData(prev => {
+          if (page === 1) return fetchedData;
+          const existingIds = new Set(prev.map(c => `${c.customer_id}-${c.loan_id}`));
+          const newItems = fetchedData.filter(c => !existingIds.has(`${c.customer_id}-${c.loan_id}`));
+          return [...prev, ...newItems];
+        });
         setTotalItems(res.total || 0);
         setReportSummary(res.summary || null);
       } else {
-        const res = await api.getAuditLogs({ page: page, limit: pageSize, sortBy: sb, sortOrder: so });
-        setAuditLogs(res.data || []);
+        const res = await api.getAuditLogs(filters);
+        const fetchedData = res.data || [];
+        setAuditLogs(prev => {
+          if (page === 1) return fetchedData;
+          const existingKeys = new Set(prev.map(c => `${c.action_type}-${c.action_date}-${c.details}`));
+          const newItems = fetchedData.filter(c => !existingKeys.has(`${c.action_type}-${c.action_date}-${c.details}`));
+          return [...prev, ...newItems];
+        });
         setTotalItems(res.total || 0);
         setReportSummary(null);
       }
@@ -163,21 +206,42 @@ export default function ReportsPage() {
       setError(err.message || 'Error fetching report.');
     } finally {
       setLoading(false);
+      setScrollLoading(false);
+    }
+  };
+
+  const handleTableScroll = (e) => {
+    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+    if (scrollHeight - scrollTop - clientHeight < 100) {
+      if (loading || scrollLoading) return;
+
+      let currentList = [];
+      if (activeTab === 'customer_collected') currentList = customerCollectedData;
+      else if (activeTab === 'collected') currentList = collectedData;
+      else if (activeTab === 'nominee_collected') currentList = nomineeCollectedData;
+      else if (activeTab === 'pending') currentList = pendingData;
+      else if (activeTab === 'pending_summary') currentList = pendingSummaryData;
+      else if (activeTab === 'logs') currentList = auditLogs;
+
+      if (currentList.length > 0 && currentList.length < totalItems) {
+        const nextPage = Math.floor(currentList.length / pageSize) + 1;
+        setCurrentPage(nextPage);
+      }
     }
   };
 
   // Reset currentPage to 1 when tab or filters change
   useEffect(() => {
     setCurrentPage(1);
-    if (currentPage === 1) {
-      fetchReportData(1);
-    }
-  }, [activeTab, startDate, endDate, loanType, selectedCustomerId, selectedStaffId]);
+    fetchReportData(1);
+  }, [activeTab, startDate, endDate, statusFilter, loanType, selectedCustomerId, selectedStaffId, sortField, sortOrder]);
 
-  // Fetch when page or page size changes
+  // Fetch when page changes (> 1)
   useEffect(() => {
-    fetchReportData(currentPage);
-  }, [currentPage, pageSize]);
+    if (currentPage > 1) {
+      fetchReportData(currentPage);
+    }
+  }, [currentPage]);
 
   // Helper for CSV escaping
   const escapeCSV = (val) => {
@@ -230,10 +294,11 @@ export default function ReportsPage() {
       } else if (activeTab === 'customer_collected') {
         const fullRes = await api.getCustomerCollectedReport(filters);
         const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [sNoLabel, t.customerCode, t.fullName, t.mobileNumber, t.nominee, t.totalCollectionAmount, t.cashPortion, t.upiPortion, t.paidDate];
+        headers = [sNoLabel, t.customerCode, t.loanCode, t.fullName, t.mobileNumber, t.nominee, t.totalCollectionAmount, t.cashPortion, t.upiPortion, t.paidDate];
         rows = fullData.map((c, i) => [
           i + 1,
           c.customer_code,
+          c.loan_code || '',
           c.customer_name,
           c.mobile,
           c.nominee_name || '',
@@ -261,13 +326,14 @@ export default function ReportsPage() {
       } else if (activeTab === 'pending') {
         const fullRes = await api.getPendingReport(filters);
         const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [sNoLabel, t.dueDate, t.fullName, t.customerCode, t.mobileNumber, t.loanCode, t.loanType, t.emiAmount, t.paidAmount, t.outstandingAmount, t.installmentNo, t.disbursedBy];
+        headers = [sNoLabel, t.dueDate, t.fullName, t.mobileNumber, t.nominee, t.customerCode, t.loanCode, t.loanType, t.emiAmount, t.paidAmount, t.outstandingAmount, t.installmentNo, t.disbursedBy];
         rows = fullData.map((p, i) => [
           i + 1,
           p.due_date ? p.due_date.split(/[T ]/)[0] : '',
           p.customer_name,
+          p.mobile || '',
+          p.nominee_name || '',
           p.customer_code,
-          p.mobile,
           p.loan_code,
           p.loan_type,
           p.amount_due,
@@ -297,13 +363,13 @@ export default function ReportsPage() {
         ]);
         filename = `Pending_Collections_By_Customer_All_${new Date().toISOString().split('T')[0]}.csv`;
       } else {
-        const fullRes = await api.getAuditLogs();
+        const fullRes = await api.getAuditLogs(filters);
         const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
         headers = [sNoLabel, t.auditAction, t.auditDateTime, t.auditUser, t.auditDetails];
         rows = fullData.map((l, i) => [
           i + 1,
           l.action_type,
-          new Date(l.action_date).toLocaleString('en-IN'),
+          l.action_date ? new Date(l.action_date).toLocaleString('en-IN') : '',
           l.staff_name,
           l.details
         ]);
@@ -388,6 +454,8 @@ export default function ReportsPage() {
             <div className="print-doc-title">
               {activeTab === 'collected'
                 ? (lang === 'ta' ? 'வசூல் அறிக்கை' : 'COLLECTION REPORT STATEMENT')
+                : activeTab === 'customer_collected'
+                ? (lang === 'ta' ? 'வாடிக்கையாளர் வசூல் சுருக்கம் (கடன் வாரியாக)' : 'CUSTOMER COLLECTION SUMMARY (LOAN-WISE)')
                 : activeTab === 'pending'
                 ? (lang === 'ta' ? 'நிலுவை அறிக்கை' : 'PENDING SCHEDULE REPORT')
                 : activeTab === 'pending_summary'
@@ -402,7 +470,7 @@ export default function ReportsPage() {
 
         <div className="print-meta-grid">
           <div className="print-meta-item">
-            <strong>{t.loanType}:</strong> {loanType.toUpperCase()}
+            <strong>{t.loanType}:</strong> {loanType === 'weekly_80' ? (lang === 'ta' ? '80 வார சீட்டு' : '80 WEEK CHIT') : loanType.toUpperCase()}
           </div>
           {activeTab !== 'pending_summary' && (
             <div className="print-meta-item">
@@ -470,204 +538,225 @@ export default function ReportsPage() {
           className={`tab ${activeTab === 'logs' ? 'active' : ''}`}
           onClick={() => setActiveTab('logs')}
         >
-          {t.auditLogs}
+          📋 {t.auditLogs}
         </button>
       </div>
 
       {/* Filters Card */}
-      {activeTab !== 'logs' && (
-        <div className="card no-print" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            {activeTab === 'customer_collected' || activeTab === 'nominee_collected' ? (
+      <div className="card no-print" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          {activeTab === 'customer_collected' || activeTab === 'nominee_collected' ? (
+            <div className="filter-group">
+              <span className="filter-label"><Calendar size={16} /> {t.date || (lang === 'ta' ? 'தேதி' : 'Date')}:</span>
+              <FormattedDateInput
+                className="form-control"
+                style={{ padding: '0.4rem 0.65rem' }}
+                value={startDate}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setEndDate(e.target.value);
+                }}
+              />
+            </div>
+          ) : activeTab !== 'pending_summary' && (
+            <>
               <div className="filter-group">
-                <span className="filter-label"><Calendar size={16} /> {t.date || (lang === 'ta' ? 'தேதி' : 'Date')}:</span>
+                <span className="filter-label"><Calendar size={16} /> {t.fromDate}:</span>
                 <FormattedDateInput
                   className="form-control"
                   style={{ padding: '0.4rem 0.65rem' }}
                   value={startDate}
-                  onChange={(e) => {
-                    setStartDate(e.target.value);
-                    setEndDate(e.target.value);
-                  }}
+                  onChange={(e) => setStartDate(e.target.value)}
                 />
               </div>
-            ) : activeTab !== 'pending_summary' && (
-              <>
-                <div className="filter-group">
-                  <span className="filter-label"><Calendar size={16} /> {t.fromDate}:</span>
-                  <FormattedDateInput
-                    className="form-control"
-                    style={{ padding: '0.4rem 0.65rem' }}
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                  />
-                </div>
-                <div className="filter-group">
-                  <span className="filter-label"><Calendar size={16} /> {t.endDate}:</span>
-                  <FormattedDateInput
-                    className="form-control"
-                    style={{ padding: '0.4rem 0.65rem' }}
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                  />
-                </div>
-              </>
-            )}
+              <div className="filter-group">
+                <span className="filter-label"><Calendar size={16} /> {t.endDate}:</span>
+                <FormattedDateInput
+                  className="form-control"
+                  style={{ padding: '0.4rem 0.65rem' }}
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                />
+              </div>
+            </>
+          )}
+
+          {activeTab === 'logs' && (
             <div className="filter-group">
-              <span className="filter-label"><Filter size={16} /> {t.loanType}:</span>
+              <span className="filter-label"><Filter size={16} /> {lang === 'ta' ? 'செயல் நிலை / வகை' : 'Action Status'}:</span>
               <select
                 className="form-control"
                 style={{ padding: '0.4rem 0.65rem' }}
-                value={loanType}
-                onChange={(e) => setLoanType(e.target.value)}
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
               >
-                <option value="all">{t.allChits}</option>
-                <option value="weekly">{t.weekly}</option>
-                <option value="monthly">{t.monthly}</option>
+                <option value="all">{t.allStatuses || (lang === 'ta' ? 'அனைத்தும்' : 'All')}</option>
+                <option value="created">{lang === 'ta' ? 'உருவாக்கப்பட்டது (Created)' : 'Created'}</option>
+                <option value="updated">{lang === 'ta' ? 'புதுப்பிக்கப்பட்டது (Updated)' : 'Updated'}</option>
+                <option value="deleted">{lang === 'ta' ? 'நீக்கப்பட்டது (Deleted)' : 'Deleted'}</option>
               </select>
             </div>
+          )}
 
-            {/* Customer Search Filter */}
-            <div className="filter-group" style={{ position: 'relative', minWidth: '220px' }}>
-              <span className="filter-label"><User size={16} /> {t.navCustomers}:</span>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center', width: '100%' }}>
-                <input
-                  type="text"
-                  className="form-control"
-                  style={{ padding: '0.4rem 2rem 0.4rem 0.65rem', fontSize: '0.85rem' }}
-                  placeholder={t.allCustomers}
-                  value={showCustDropdown ? customerSearch : (selectedCustomerText || t.allCustomers)}
-                  onFocus={() => {
-                    setCustomerSearch('');
-                    setShowCustDropdown(true);
-                  }}
-                  onChange={(e) => {
-                    if (!showCustDropdown) setShowCustDropdown(true);
-                    setCustomerSearch(e.target.value);
-                  }}
-                  onBlur={() => {
-                    setTimeout(() => setShowCustDropdown(false), 200);
-                  }}
-                />
-                {selectedCustomerId ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCustomerId('');
-                      setSelectedCustomerText('');
-                      setCustomerSearch('');
-                    }}
-                    style={{
-                      position: 'absolute',
-                      right: '8px',
-                      background: 'transparent',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '1rem',
-                      color: 'var(--text-muted)'
-                    }}
-                  >
-                    &times;
-                  </button>
-                ) : (
-                  <span style={{ position: 'absolute', right: '10px', pointerEvents: 'none', fontSize: '0.65rem', color: 'var(--text-muted)' }}>
-                    &#9662;
-                  </span>
-                )}
-              </div>
-
-              {showCustDropdown && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '100%',
-                    left: 0,
-                    right: 0,
-                    backgroundColor: 'var(--bg-secondary)',
-                    border: '1px solid var(--border-color)',
-                    borderRadius: 'var(--border-radius-sm)',
-                    boxShadow: 'var(--card-shadow)',
-                    zIndex: 200,
-                    maxHeight: '180px',
-                    overflowY: 'auto',
-                    marginTop: '4px'
-                  }}
-                >
-                  <div
-                    onClick={() => {
-                      setSelectedCustomerId('');
-                      setSelectedCustomerText('');
-                      setShowCustDropdown(false);
-                    }}
-                    style={{
-                      padding: '0.5rem 0.75rem',
-                      cursor: 'pointer',
-                      borderBottom: '1px solid var(--bg-tertiary)',
-                      fontSize: '0.85rem',
-                      fontWeight: 600,
-                      color: 'var(--primary)'
-                    }}
-                    onMouseDown={(e) => e.preventDefault()}
-                  >
-                    [{t.allCustomers}]
-                  </div>
-                  {filteredCustomers.length === 0 ? (
-                    <div style={{ padding: '0.5rem 0.75rem', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
-                      {t.noCustomersFound}
-                    </div>
-                  ) : (
-                    filteredCustomers.map(c => (
-                      <div
-                        key={c.id}
-                        onClick={() => {
-                          setSelectedCustomerId(c.id.toString());
-                          setSelectedCustomerText(`${c.name} (${c.customer_code})`);
-                          setShowCustDropdown(false);
-                        }}
-                        style={{
-                          padding: '0.5rem 0.75rem',
-                          cursor: 'pointer',
-                          borderBottom: '1px solid var(--bg-tertiary)',
-                          fontSize: '0.85rem'
-                        }}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onMouseEnter={(e) => e.target.style.backgroundColor = 'var(--bg-tertiary)'}
-                        onMouseLeave={(e) => e.target.style.backgroundColor = 'transparent'}
-                      >
-                        <strong>{c.name}</strong> <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>({c.customer_code})</span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Member Filter */}
-            {activeTab !== 'customer_collected' && activeTab !== 'nominee_collected' && (
+          {activeTab !== 'logs' && (
+            <>
               <div className="filter-group">
-                <span className="filter-label"><User size={16} /> {t.userLabel}</span>
+                <span className="filter-label"><Filter size={16} /> {t.loanType}:</span>
                 <select
                   className="form-control"
-                  style={{ padding: '0.4rem 0.65rem', minWidth: '150px' }}
-                  value={selectedStaffId}
-                  onChange={(e) => setSelectedStaffId(e.target.value)}
+                  style={{ padding: '0.4rem 0.65rem' }}
+                  value={loanType}
+                  onChange={(e) => setLoanType(e.target.value)}
                 >
-                  <option value="">{t.allUsers}</option>
-                  {employees.map(emp => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({(emp.role?.toLowerCase() === 'employee' || emp.role?.toLowerCase() === 'staff') ? t.member : emp.role})
-                    </option>
-                  ))}
+                  <option value="all">{t.allChits}</option>
+                  <option value="weekly">{t.weekly}</option>
+                  <option value="weekly_80">{lang === 'ta' ? '80 வார சீட்டு' : '80 Week Chit'}</option>
+                  <option value="monthly">{t.monthly}</option>
                 </select>
               </div>
-            )}
-          </div>
 
-          <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchReportData(1); }} disabled={loading}>
-            {loading ? <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> : t.applyFilters}
-          </button>
+              {/* Customer Search Filter */}
+              <div className="filter-group" style={{ position: 'relative', minWidth: '220px' }}>
+                <span className="filter-label"><User size={16} /> {t.navCustomers}:</span>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', width: '100%' }}>
+                  <input
+                    type="text"
+                    className="form-control"
+                    style={{ padding: '0.4rem 2rem 0.4rem 0.65rem', fontSize: '0.85rem' }}
+                    placeholder={t.allCustomers}
+                    value={showCustDropdown ? customerSearch : (selectedCustomerText || t.allCustomers)}
+                    onFocus={() => {
+                      setCustomerSearch('');
+                      setShowCustDropdown(true);
+                    }}
+                    onChange={(e) => {
+                      if (!showCustDropdown) setShowCustDropdown(true);
+                      setCustomerSearch(e.target.value);
+                    }}
+                    onBlur={() => {
+                      setTimeout(() => setShowCustDropdown(false), 200);
+                    }}
+                  />
+                  {selectedCustomerId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCustomerId('');
+                        setSelectedCustomerText('');
+                        setCustomerSearch('');
+                      }}
+                      style={{
+                        position: 'absolute',
+                        right: '8px',
+                        background: 'transparent',
+                        border: 'none',
+                        cursor: 'pointer',
+                        fontSize: '1rem',
+                        color: 'var(--text-muted)'
+                      }}
+                    >
+                      &times;
+                    </button>
+                  ) : (
+                    <span style={{ position: 'absolute', right: '10px', pointerEvents: 'none', fontSize: '0.65rem', color: 'var(--text-muted)' }}>
+                      &#9662;
+                    </span>
+                  )}
+                </div>
+
+                {showCustDropdown && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      backgroundColor: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 'var(--border-radius-sm)',
+                      boxShadow: 'var(--card-shadow)',
+                      zIndex: 200,
+                      maxHeight: '180px',
+                      overflowY: 'auto',
+                      marginTop: '4px'
+                    }}
+                  >
+                    <div
+                      onClick={() => {
+                        setSelectedCustomerId('');
+                        setSelectedCustomerText('');
+                        setShowCustDropdown(false);
+                      }}
+                      style={{
+                        padding: '0.5rem 0.75rem',
+                        cursor: 'pointer',
+                        borderBottom: '1px solid var(--bg-tertiary)',
+                        fontSize: '0.85rem',
+                        fontWeight: 600,
+                        color: 'var(--primary)'
+                      }}
+                      onMouseDown={(e) => e.preventDefault()}
+                    >
+                      [{t.allCustomers}]
+                    </div>
+                    {filteredCustomers.length === 0 ? (
+                      <div style={{ padding: '0.5rem 0.75rem', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                        {t.noCustomersFound}
+                      </div>
+                    ) : (
+                      filteredCustomers.map(c => (
+                        <div
+                          key={c.id}
+                          onClick={() => {
+                            setSelectedCustomerId(c.id.toString());
+                            setSelectedCustomerText(`${c.name} (${c.customer_code})`);
+                            setShowCustDropdown(false);
+                          }}
+                          style={{
+                            padding: '0.5rem 0.75rem',
+                            cursor: 'pointer',
+                            borderBottom: '1px solid var(--bg-tertiary)',
+                            fontSize: '0.85rem'
+                          }}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onMouseEnter={(e) => e.target.style.backgroundColor = 'var(--bg-tertiary)'}
+                          onMouseLeave={(e) => e.target.style.backgroundColor = 'transparent'}
+                        >
+                          <strong>{c.name}</strong> <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>({c.customer_code})</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* Member Filter */}
+          {activeTab !== 'customer_collected' && activeTab !== 'nominee_collected' && (
+            <div className="filter-group">
+              <span className="filter-label"><User size={16} /> {t.userLabel}</span>
+              <select
+                className="form-control"
+                style={{ padding: '0.4rem 0.65rem', minWidth: '150px' }}
+                value={selectedStaffId}
+                onChange={(e) => setSelectedStaffId(e.target.value)}
+              >
+                <option value="">{t.allUsers}</option>
+                {employees.map(emp => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.name} ({(emp.role?.toLowerCase() === 'employee' || emp.role?.toLowerCase() === 'staff') ? t.member : emp.role})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
-      )}
+
+        <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchReportData(1); }} disabled={loading}>
+          {loading ? <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> : t.applyFilters}
+        </button>
+      </div>
 
       {error && <div className="alert alert-danger no-print">{error}</div>}
 
@@ -698,7 +787,14 @@ export default function ReportsPage() {
             <>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalPayingCustomers}</span>
-                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{reportSummary.totalPaidCustomers || 0}</strong>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
+                  <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{reportSummary.totalPaidLoans || reportSummary.totalPaidCustomers || 0}</strong>
+                  {reportSummary.totalPaidCustomers && reportSummary.totalPaidCustomers !== reportSummary.totalPaidLoans && (
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      ({reportSummary.totalPaidCustomers} {lang === 'ta' ? 'வாடிக்கையாளர்கள்' : 'Customers'})
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollectionAmount}</span>
@@ -784,7 +880,7 @@ export default function ReportsPage() {
         const activeData = getActiveData();
         const paginatedData = isPrinting ? fullPrintData : activeData;
         const numPageSize = pageSize === 'all' ? paginatedData.length : Number(pageSize || 20);
-        const getSNo = (idx) => isPrinting ? idx + 1 : (currentPage - 1) * numPageSize + idx + 1;
+        const getSNo = (idx) => idx + 1;
 
         return (
           <>
@@ -796,13 +892,18 @@ export default function ReportsPage() {
             ) : activeTab === 'collected' ? (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
                 <h3 className="card-title print-only">{t.collectedPaymentsLedger}</h3>
-                <div className="table-wrapper">
+                <div
+                  className="table-wrapper"
+                  onScroll={handleTableScroll}
+                  style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', overflowY: 'auto' }}
+                >
                   <table className="table">
                     <thead>
                       <tr>
                         <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                         <SortableHeader label={t.date} field="payment_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.mobileNumber} field="mobile" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.loanCode} field="loan_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
@@ -816,18 +917,19 @@ export default function ReportsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {paginatedData.length === 0 ? (
+                      {collectedData.length === 0 && !loading && !scrollLoading ? (
                         <tr>
-                          <td colSpan="13" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                          <td colSpan="14" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                             {t.noCollectionRecords}
                           </td>
                         </tr>
                       ) : (
-                        paginatedData.map((c, idx) => (
-                          <tr key={c.id}>
+                        collectedData.map((c, idx) => (
+                          <tr key={`col-${c.id}-${idx}`}>
                             <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
                             <td>{formatDate(c.payment_date)}</td>
                             <td><strong>{c.customer_name}</strong></td>
+                            <td>{c.mobile || '-'}</td>
                             <td>{c.nominee_name || '-'}</td>
                             <td><span className="badge badge-info">{c.customer_code}</span></td>
                             <td><span className="badge badge-info">{c.loan_code}</span></td>
@@ -856,17 +958,22 @@ export default function ReportsPage() {
                           </tr>
                         ))
                       )}
+                      {(loading || scrollLoading) && (
+                        <tr>
+                          <td colSpan="14" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                            <RefreshCw size={18} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
 
-                <DataTablePagination
-                  currentPage={currentPage}
-                  totalItems={totalItems}
-                  pageSize={pageSize}
-                  onPageChange={setCurrentPage}
-                  onPageSizeChange={handlePageSizeChange}
-                />
+                <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'right' }}>
+                  {lang === 'ta'
+                    ? `காண்பிக்கப்படுவது ${collectedData.length} / ${totalItems} பதிவுகள் (மேலும் காண கீழே உருட்டவும்)`
+                    : `Showing ${collectedData.length} of ${totalItems} entries (Scroll down to load more)`}
+                </div>
               </div>
             ) : activeTab === 'customer_collected' ? (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
@@ -875,17 +982,26 @@ export default function ReportsPage() {
                     {t.customerCollectedReport}
                     {loanType !== 'all' && (
                       <span className="badge badge-primary" style={{ marginLeft: '10px', fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}>
-                        {loanType === 'weekly' ? (lang === 'ta' ? 'வாராந்திரம் மட்டும்' : 'Weekly Only') : (lang === 'ta' ? 'மாதாந்திரம் மட்டும்' : 'Monthly Only')}
+                        {loanType === 'weekly' 
+                          ? (lang === 'ta' ? 'வாராந்திரம் மட்டும்' : 'Weekly Only') 
+                          : (loanType === 'weekly_80' 
+                            ? (lang === 'ta' ? '80 வார சீட்டு மட்டும்' : '80 Week Chit Only') 
+                            : (lang === 'ta' ? 'மாதாந்திரம் மட்டும்' : 'Monthly Only'))}
                       </span>
                     )}
                   </h3>
                 </div>
-                <div className="table-wrapper">
+                <div
+                  className="table-wrapper"
+                  onScroll={handleTableScroll}
+                  style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', overflowY: 'auto' }}
+                >
                   <table className="table">
                     <thead>
                       <tr>
                         <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                         <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.loanCode} field="loan_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.mobileNumber} field="mobile" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
@@ -896,115 +1012,70 @@ export default function ReportsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {paginatedData.length === 0 ? (
+                      {customerCollectedData.length === 0 && !loading && !scrollLoading ? (
                         <tr>
-                          <td colSpan="9" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                          <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                             {t.noCollectionRecords}
                           </td>
                         </tr>
                       ) : (
-                        paginatedData.map((c, idx) => (
-                          <tr key={c.customer_id}>
-                            <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
+                        customerCollectedData.map((c, idx) => (
+                          <tr key={`cust-${c.customer_id}-${idx}`}>
+                            <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{idx + 1}</td>
                             <td><span className="badge badge-info">{c.customer_code}</span></td>
+                            <td>
+                              {c.loan_code ? (
+                                String(c.loan_code).split(',').map((code, bIdx) => (
+                                  <span key={bIdx} className="badge badge-warning" style={{ marginRight: '4px', marginBottom: '2px', display: 'inline-block' }}>
+                                    {code.trim()}
+                                  </span>
+                                ))
+                              ) : (
+                                '-'
+                              )}
+                            </td>
                             <td><strong>{c.customer_name}</strong></td>
                             <td>{c.mobile || '-'}</td>
                             <td>{c.nominee_name || '-'}</td>
-                            <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{c.total_amount_paid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                            <td>₹{c.total_cash.toLocaleString('en-IN')}</td>
-                            <td>₹{c.total_upi.toLocaleString('en-IN')}</td>
+                            <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{(c.total_amount_paid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                            <td>₹{(c.total_cash || 0).toLocaleString('en-IN')}</td>
+                            <td>₹{(c.total_upi || 0).toLocaleString('en-IN')}</td>
                             <td>{formatDate(c.last_payment_date)}</td>
                           </tr>
                         ))
                       )}
-                    </tbody>
-                  </table>
-                </div>
-
-                <DataTablePagination
-                  currentPage={currentPage}
-                  totalItems={totalItems}
-                  pageSize={pageSize}
-                  onPageChange={setCurrentPage}
-                  onPageSizeChange={handlePageSizeChange}
-                />
-              </div>
-            ) : activeTab === 'nominee_collected' ? (
-              <div className="card" style={{ margin: 0, padding: '1rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                  <h3 className="card-title" style={{ margin: 0 }}>
-                    {t.nomineeCollectedReport}
-                    {loanType !== 'all' && (
-                      <span className="badge badge-primary" style={{ marginLeft: '10px', fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}>
-                        {loanType === 'weekly' ? (lang === 'ta' ? 'வாராந்திரம் மட்டும்' : 'Weekly Only') : (lang === 'ta' ? 'மாதாந்திரம் மட்டும்' : 'Monthly Only')}
-                      </span>
-                    )}
-                  </h3>
-                </div>
-                <div className="table-wrapper">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
-                        <SortableHeader label={lang === 'ta' ? 'வாரிசுதாரர் பெயர்' : 'Nominee Name'} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <SortableHeader label={t.mobileNumber} field="nominee_mobile" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <SortableHeader label={lang === 'ta' ? 'செலுத்திய வாடிக்கையாளர்கள்' : 'Customers Paid'} field="total_customers_paid" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <SortableHeader label={t.totalCollectionAmount} field="total_amount_paid" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <th>{t.cashPortion}</th>
-                        <th>{t.upiPortion}</th>
-                        <SortableHeader label={t.paidDate} field="last_payment_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {paginatedData.length === 0 ? (
+                      {(loading || scrollLoading) && (
                         <tr>
-                          <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                            {t.noCollectionRecords}
+                          <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                            <RefreshCw size={18} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
                           </td>
                         </tr>
-                      ) : (
-                        paginatedData.map((n, idx) => (
-                          <tr key={n.nominee_key}>
-                            <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
-                            <td>
-                              <strong>{n.nominee_name}</strong>
-                              {n.nominee_code && <span className="badge badge-info" style={{ marginLeft: '6px', fontSize: '0.7rem' }}>{n.nominee_code}</span>}
-                            </td>
-                            <td>{n.nominee_mobile || '-'}</td>
-                            <td>
-                              <span className="badge badge-primary">
-                                {n.total_customers_paid} {lang === 'ta' ? 'வாடிக்கையாளர்கள்' : 'Customers'}
-                              </span>
-                            </td>
-                            <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{n.total_amount_paid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                            <td>₹{n.total_cash.toLocaleString('en-IN')}</td>
-                            <td>₹{n.total_upi.toLocaleString('en-IN')}</td>
-                            <td>{formatDate(n.last_payment_date)}</td>
-                          </tr>
-                        ))
                       )}
                     </tbody>
                   </table>
                 </div>
 
-                <DataTablePagination
-                  currentPage={currentPage}
-                  totalItems={totalItems}
-                  pageSize={pageSize}
-                  onPageChange={setCurrentPage}
-                  onPageSizeChange={handlePageSizeChange}
-                />
+                <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'right' }}>
+                  {lang === 'ta'
+                    ? `காண்பிக்கப்படுவது ${customerCollectedData.length} / ${totalItems} பதிவுகள் (மேலும் காண கீழே உருட்டவும்)`
+                    : `Showing ${customerCollectedData.length} of ${totalItems} entries (Scroll down to load more)`}
+                </div>
               </div>
             ) : activeTab === 'pending' ? (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
                 <h3 className="card-title print-only">{t.pendingDuesLedger}</h3>
-                <div className="table-wrapper">
+                <div
+                  className="table-wrapper"
+                  onScroll={handleTableScroll}
+                  style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', overflowY: 'auto' }}
+                >
                   <table className="table">
                     <thead>
                       <tr>
                         <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                         <SortableHeader label={t.dueDate} field="due_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.mobileNumber} field="mobile" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.loanCode} field="loan_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
@@ -1017,20 +1088,21 @@ export default function ReportsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {paginatedData.length === 0 ? (
+                      {pendingData.length === 0 && !loading && !scrollLoading ? (
                         <tr>
-                          <td colSpan="12" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                          <td colSpan="13" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                             {t.noPendingRecords}
                           </td>
                         </tr>
                       ) : (
-                        paginatedData.map((p, idx) => {
+                        pendingData.map((p, idx) => {
                           const outstanding = parseFloat(p.amount_due) - parseFloat(p.amount_paid);
                           return (
-                            <tr key={p.id}>
+                            <tr key={`pend-${p.id}-${idx}`}>
                               <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
                               <td>{formatDate(p.due_date)}</td>
                               <td><strong>{p.customer_name}</strong></td>
+                              <td>{p.mobile || '-'}</td>
                               <td>{p.nominee_name || '-'}</td>
                               <td><span className="badge badge-info">{p.customer_code}</span></td>
                               <td><span className="badge badge-info">{p.loan_code}</span></td>
@@ -1044,17 +1116,22 @@ export default function ReportsPage() {
                           );
                         })
                       )}
+                      {(loading || scrollLoading) && (
+                        <tr>
+                          <td colSpan="13" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                            <RefreshCw size={18} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
 
-                <DataTablePagination
-                  currentPage={currentPage}
-                  totalItems={totalItems}
-                  pageSize={pageSize}
-                  onPageChange={setCurrentPage}
-                  onPageSizeChange={handlePageSizeChange}
-                />
+                <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'right' }}>
+                  {lang === 'ta'
+                    ? `காண்பிக்கப்படுவது ${pendingData.length} / ${totalItems} பதிவுகள் (மேலும் காண கீழே உருட்டவும்)`
+                    : `Showing ${pendingData.length} of ${totalItems} entries (Scroll down to load more)`}
+                </div>
               </div>
             ) : activeTab === 'pending_summary' ? (() => {
               // Pre-compute rowSpan map for customer grouping
@@ -1062,18 +1139,18 @@ export default function ReportsPage() {
               const custSNoMap = {};
               let spanIdx = 0;
               let custCounter = 0;
-              while (spanIdx < paginatedData.length) {
-                const currentCustId = paginatedData[spanIdx].customer_id;
+              while (spanIdx < pendingSummaryData.length) {
+                const currentCustId = pendingSummaryData[spanIdx].customer_id;
                 let spanCount = 1;
                 while (
-                  spanIdx + spanCount < paginatedData.length &&
-                  paginatedData[spanIdx + spanCount].customer_id === currentCustId
+                  spanIdx + spanCount < pendingSummaryData.length &&
+                  pendingSummaryData[spanIdx + spanCount].customer_id === currentCustId
                 ) {
                   spanCount++;
                 }
                 customerRowSpans[spanIdx] = { span: spanCount, skip: false };
                 custCounter++;
-                custSNoMap[spanIdx] = isPrinting ? custCounter : (currentPage - 1) * numPageSize + custCounter;
+                custSNoMap[spanIdx] = custCounter;
                 for (let k = 1; k < spanCount; k++) {
                   customerRowSpans[spanIdx + k] = { span: 0, skip: true };
                 }
@@ -1083,7 +1160,11 @@ export default function ReportsPage() {
               return (
                 <div className="card" style={{ margin: 0, padding: '1rem' }}>
                   <h3 className="card-title print-only">{lang === 'ta' ? 'வசூல் செய்ய வேண்டியவை (வாடிக்கையாளர் வாரியாக)' : 'Pending Collections List (By Customer)'}</h3>
-                  <div className="table-wrapper">
+                  <div
+                    className="table-wrapper"
+                    onScroll={handleTableScroll}
+                    style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', overflowY: 'auto' }}
+                  >
                     <table className="table">
                       <thead>
                         <tr>
@@ -1101,15 +1182,15 @@ export default function ReportsPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {paginatedData.length === 0 ? (
+                        {pendingSummaryData.length === 0 && !loading && !scrollLoading ? (
                           <tr>
                             <td colSpan="11" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                               {t.noPendingRecords}
                             </td>
                           </tr>
                         ) : (
-                          paginatedData.map((row, index) => (
-                            <tr key={row.loan_id}>
+                          pendingSummaryData.map((row, index) => (
+                            <tr key={`ps-${row.loan_id}-${index}`}>
                               {!customerRowSpans[index].skip && (
                                 <>
                                   <td
@@ -1191,68 +1272,91 @@ export default function ReportsPage() {
                             </tr>
                           ))
                         )}
+                        {(loading || scrollLoading) && (
+                          <tr>
+                            <td colSpan="11" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                              <RefreshCw size={18} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
+                            </td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
 
-                  <DataTablePagination
-                    currentPage={currentPage}
-                    totalItems={totalItems}
-                    pageSize={pageSize}
-                    onPageChange={setCurrentPage}
-                    onPageSizeChange={handlePageSizeChange}
-                  />
+                  <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'right' }}>
+                    {lang === 'ta'
+                      ? `காண்பிக்கப்படுவது ${pendingSummaryData.length} / ${totalItems} பதிவுகள் (மேலும் காண கீழே உருட்டவும்)`
+                      : `Showing ${pendingSummaryData.length} of ${totalItems} entries (Scroll down to load more)`}
+                  </div>
                 </div>
               );
             })() : (
               <div className="card" style={{ margin: 0, padding: '1rem' }}>
                 <h3 className="card-title print-only">{t.auditLogsLedger}</h3>
-                <div className="table-wrapper">
+                <div
+                  className="table-wrapper"
+                  onScroll={handleTableScroll}
+                  style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', overflowY: 'auto' }}
+                >
                   <table className="table">
                     <thead>
                       <tr>
                         <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
-                        <SortableHeader label={t.auditDateTime} field="action_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.auditAction} field="action_type" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        <SortableHeader label={t.auditDateTime} field="action_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.auditUser} field="staff_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <th>{t.auditDetails}</th>
+                        <SortableHeader label={t.auditDetails} field="details" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                       </tr>
                     </thead>
                     <tbody>
-                      {paginatedData.length === 0 ? (
+                      {auditLogs.length === 0 && !loading && !scrollLoading ? (
                         <tr>
                           <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                            {t.noPendingRecords}
+                            {lang === 'ta' ? 'நடவடிக்கைப் பதிவுகள் ஏதும் இல்லை.' : 'No audit log records found matching filter.'}
                           </td>
                         </tr>
                       ) : (
-                        paginatedData.map((log, index) => (
-                          <tr key={index}>
-                            <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(index)}</td>
-                            <td>{new Date(log.action_date).toLocaleString('en-IN')}</td>
-                            <td>
-                              <span className={`badge badge-${
-                                log.action_type.includes('Register') ? 'info' : (log.action_type.includes('Disbursed') ? 'warning' : 'success')
-                              }`}>
-                                {log.action_type}
-                              </span>
-                            </td>
-                            <td><strong>{(log.staff_name && log.staff_name !== 'Staff' && log.staff_name !== 'Employee') ? log.staff_name : t.member}</strong></td>
-                            <td>{log.details}</td>
-                          </tr>
-                        ))
+                        auditLogs.map((log, idx) => {
+                          const actionLower = (log.action_type || '').toLowerCase();
+                          let badgeClass = 'badge-info';
+                          if (actionLower.includes('delete') || actionLower.includes('cancel')) {
+                            badgeClass = 'badge-danger';
+                          } else if (actionLower.includes('update') || actionLower.includes('edit')) {
+                            badgeClass = 'badge-warning';
+                          } else if (actionLower.includes('create') || actionLower.includes('add') || actionLower.includes('register') || actionLower.includes('collect') || actionLower.includes('disburse')) {
+                            badgeClass = 'badge-success';
+                          }
+                          return (
+                            <tr key={`log-${idx}`}>
+                              <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
+                              <td>
+                                <span className={`badge ${badgeClass}`}>
+                                  {log.action_type}
+                                </span>
+                              </td>
+                              <td>{log.action_date ? new Date(log.action_date).toLocaleString('en-IN') : '-'}</td>
+                              <td><strong>{log.staff_name || 'System'}</strong></td>
+                              <td style={{ fontSize: '0.85rem' }}>{log.details}</td>
+                            </tr>
+                          );
+                        })
+                      )}
+                      {(loading || scrollLoading) && (
+                        <tr>
+                          <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                            <RefreshCw size={18} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
+                          </td>
+                        </tr>
                       )}
                     </tbody>
                   </table>
                 </div>
 
-                <DataTablePagination
-                  currentPage={currentPage}
-                  totalItems={totalItems}
-                  pageSize={pageSize}
-                  onPageChange={setCurrentPage}
-                  onPageSizeChange={handlePageSizeChange}
-                />
+                <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'right' }}>
+                  {lang === 'ta'
+                    ? `காண்பிக்கப்படுவது ${auditLogs.length} / ${totalItems} பதிவுகள் (மேலும் காண கீழே உருட்டவும்)`
+                    : `Showing ${auditLogs.length} of ${totalItems} entries (Scroll down to load more)`}
+                </div>
               </div>
             )}
 

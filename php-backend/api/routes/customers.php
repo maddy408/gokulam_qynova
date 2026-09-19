@@ -123,11 +123,18 @@ function handleCreateCustomer() {
                 $stmtLastNom = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
                 $lastNomId = $stmtLastNom->fetchColumn() ?: 0;
                 $nCustCode = "GFCUST" . str_pad($lastNomId + 1, 4, '0', STR_PAD_LEFT);
-                $insNom = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, '', 'default', ?)");
+                $insNom = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, '', 'special', ?)");
                 $insNom->execute([$nCustCode, $nominee_name, $payload['userId']]);
                 $nominee_id = (int)$pdo->lastInsertId();
             }
         }
+
+        if ($nominee_id) {
+            $updNom = $pdo->prepare("UPDATE customers SET customer_type = 'special' WHERE id = ?");
+            $updNom->execute([$nominee_id]);
+        }
+
+        $finalType = ($customer_type === 'special') ? 'special' : 'normal';
 
         // Get last ID to generate customer code (hyphenless)
         $stmt = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
@@ -140,11 +147,11 @@ function handleCreateCustomer() {
             (customer_code, name, mobile, address, check_numbers, customer_type, referer_name, referer_mobile, nominee_id, nominee_name, aadhaar_number, created_by) 
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$customer_code, $name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $nominee_id, $nominee_name, $aadhaar_number, $payload['userId']]);
+        $stmt->execute([$customer_code, $name, $mobile, $address, $check_numbers, $finalType, $referer_name, $referer_mobile, $nominee_id, $nominee_name, $aadhaar_number, $payload['userId']]);
         $customerId = $pdo->lastInsertId();
 
         // Audit Log
-        logActivity($pdo, $payload['userId'], 'Customer Added', "Registered new customer {$name} ({$customer_code}) as {$customer_type} customer.");
+        logActivity($pdo, $payload['userId'], 'Customer Added', "Registered new customer {$name} ({$customer_code}) as {$finalType} customer.");
 
         $pdo->commit();
 
@@ -157,7 +164,7 @@ function handleCreateCustomer() {
                 "mobile" => $mobile,
                 "address" => $address,
                 "check_numbers" => $check_numbers,
-                "customer_type" => $customer_type,
+                "customer_type" => $finalType,
                 "referer_name" => $referer_name,
                 "referer_mobile" => $referer_mobile,
                 "nominee_id" => $nominee_id,
@@ -180,7 +187,7 @@ function handleUpdateCustomer($id) {
     $mobile = isset($body['mobile']) ? trim($body['mobile']) : '';
     $address = isset($body['address']) ? trim($body['address']) : null;
     $check_numbers = isset($body['check_numbers']) ? trim($body['check_numbers']) : null;
-    $customer_type = isset($body['customer_type']) ? trim($body['customer_type']) : 'default';
+    $customer_type = isset($body['customer_type']) ? trim($body['customer_type']) : 'normal';
     $referer_name = isset($body['referer_name']) ? trim($body['referer_name']) : null;
     $referer_mobile = isset($body['referer_mobile']) ? trim($body['referer_mobile']) : null;
     $nominee_id = isset($body['nominee_id']) && (int)$body['nominee_id'] > 0 ? (int)$body['nominee_id'] : null;
@@ -218,18 +225,25 @@ function handleUpdateCustomer($id) {
                 $stmtLastNom = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
                 $lastNomId = $stmtLastNom->fetchColumn() ?: 0;
                 $nCustCode = "GFCUST" . str_pad($lastNomId + 1, 4, '0', STR_PAD_LEFT);
-                $insNom = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, '', 'default', ?)");
+                $insNom = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, '', 'special', ?)");
                 $insNom->execute([$nCustCode, $nominee_name, $payload['userId']]);
                 $nominee_id = (int)$pdo->lastInsertId();
             }
         }
+
+        if ($nominee_id) {
+            $updNom = $pdo->prepare("UPDATE customers SET customer_type = 'special' WHERE id = ?");
+            $updNom->execute([$nominee_id]);
+        }
+
+        $finalType = ($customer_type === 'special' || $existing['customer_type'] === 'special') ? 'special' : 'normal';
 
         $stmt = $pdo->prepare("
             UPDATE customers 
             SET name = ?, mobile = ?, address = ?, check_numbers = ?, customer_type = ?, referer_name = ?, referer_mobile = ?, nominee_id = ?, nominee_name = ?, aadhaar_number = ?, updated_by = ?
             WHERE id = ?
         ");
-        $stmt->execute([$name, $mobile, $address, $check_numbers, $customer_type, $referer_name, $referer_mobile, $nominee_id, $nominee_name, $aadhaar_number, $payload['userId'], $id]);
+        $stmt->execute([$name, $mobile, $address, $check_numbers, $finalType, $referer_name, $referer_mobile, $nominee_id, $nominee_name, $aadhaar_number, $payload['userId'], $id]);
 
         // Audit Log
         logActivity($pdo, $payload['userId'], 'Customer Updated', "Updated customer details for {$name} ({$existing['customer_code']}).");

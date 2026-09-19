@@ -13,7 +13,7 @@ export default function CustomerPage() {
   const [mobile, setMobile] = useState('');
   const [aadhaarNumber, setAadhaarNumber] = useState('');
   const [address, setAddress] = useState('');
-  const [customerType, setCustomerType] = useState('default');
+  const [customerType, setCustomerType] = useState('normal');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -148,7 +148,7 @@ export default function CustomerPage() {
         mobile: mobile.trim(),
         aadhaar_number: aadhaarNumber.trim() || null,
         address: address.trim() || null,
-        customer_type: 'default',
+        customer_type: customerType || 'normal',
         nominee_id: nomineeId || null,
         nominee_name: nomineeSearch.trim() || null
       };
@@ -167,7 +167,7 @@ export default function CustomerPage() {
       setMobile('');
       setAadhaarNumber('');
       setAddress('');
-      setCustomerType('default');
+      setCustomerType('normal');
       setNomineeId('');
       setNomineeSearch('');
       setShowFormMobile(false);
@@ -189,7 +189,7 @@ export default function CustomerPage() {
     setMobile(cust.mobile);
     setAadhaarNumber(cust.aadhaar_number || '');
     setAddress(cust.address || '');
-    setCustomerType(cust.customer_type || 'default');
+    setCustomerType(cust.customer_type === 'special' ? 'special' : 'normal');
     setNomineeId(cust.nominee_id || '');
     setNomineeSearch(cust.nominee_name || '');
     setShowFormMobile(true);
@@ -202,7 +202,7 @@ export default function CustomerPage() {
     setMobile('');
     setAadhaarNumber('');
     setAddress('');
-    setCustomerType('default');
+    setCustomerType('normal');
     setNomineeId('');
     setNomineeSearch('');
     setShowFormMobile(false);

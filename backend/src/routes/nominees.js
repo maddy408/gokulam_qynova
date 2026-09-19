@@ -10,27 +10,33 @@ router.get('/', auth, async (req, res) => {
     let searchWhere = '';
     const params = [];
     if (search) {
-      searchWhere = ' AND (COALESCE(nom.name, c.nominee_name) LIKE ? OR nom.mobile LIKE ?)';
+      searchWhere = ' AND (s.name LIKE ? OR s.mobile LIKE ? OR s.customer_code LIKE ?)';
       const s = `%${search}%`;
-      params.push(s, s);
+      params.push(s, s, s);
     }
 
     const groupQuery = `
       SELECT 
-        COALESCE(c.nominee_id, LOWER(TRIM(c.nominee_name))) AS nominee_key,
-        c.nominee_id,
-        COALESCE(nom.name, c.nominee_name) AS nominee_name,
-        COALESCE(nom.mobile, '') AS nominee_mobile,
-        COALESCE(nom.customer_code, '') AS nominee_customer_code,
-        COUNT(c.id) AS linked_customer_count
-      FROM customers c
-      LEFT JOIN customers nom ON c.nominee_id = nom.id
-      WHERE c.is_deleted = 0 
-        AND (c.nominee_id IS NOT NULL OR (c.nominee_name IS NOT NULL AND TRIM(c.nominee_name) != ''))
+        s.id AS nominee_key,
+        s.id AS nominee_id,
+        s.name AS nominee_name,
+        COALESCE(s.mobile, '') AS nominee_mobile,
+        COALESCE(s.customer_code, '') AS nominee_customer_code,
+        s.customer_type,
+        (
+          SELECT COUNT(*) 
+          FROM customers c 
+          WHERE c.is_deleted = 0 
+            AND (c.nominee_id = s.id OR (c.nominee_id IS NULL AND LOWER(TRIM(c.nominee_name)) = LOWER(TRIM(s.name))))
+        ) AS linked_customer_count
+      FROM customers s
+      WHERE s.is_deleted = 0 
         ${searchWhere}
-      GROUP BY nominee_key, c.nominee_id, nominee_name, nominee_mobile, nominee_customer_code
-      ORDER BY linked_customer_count DESC, nominee_name ASC
+      ORDER BY linked_customer_count DESC, s.name ASC
     `;
+
+    const page = req.query.page ? parseInt(req.query.page) : null;
+    const limitParam = req.query.limit;
 
     const [rows] = await db.query(groupQuery, params);
     let totalLinkedCustomers = 0;
@@ -39,11 +45,20 @@ router.get('/', auth, async (req, res) => {
       totalLinkedCustomers += r.linked_customer_count;
     });
 
+    const totalCount = rows.length;
+    let paginatedRows = rows;
+
+    if (page && limitParam && String(limitParam).toLowerCase() !== 'all') {
+      const limitVal = Math.max(1, parseInt(limitParam) || 20);
+      const offsetVal = Math.max(0, (page - 1) * limitVal);
+      paginatedRows = rows.slice(offsetVal, offsetVal + limitVal);
+    }
+
     res.json({
-      data: rows,
-      total: rows.length,
+      data: paginatedRows,
+      total: totalCount,
       summary: {
-        totalNominees: rows.length,
+        totalNominees: totalCount,
         totalLinkedCustomers
       }
     });

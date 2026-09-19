@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS customers (
     mobile VARCHAR(20) NULL DEFAULT '',
     address TEXT,
     check_numbers TEXT,
-    customer_type ENUM('default', 'special') DEFAULT 'default',
+    customer_type ENUM('normal', 'special', 'default') DEFAULT 'normal',
     referer_name VARCHAR(255) NULL,
     referer_mobile VARCHAR(20) NULL,
     nominee_id INT NULL,

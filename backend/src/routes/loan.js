@@ -331,8 +331,8 @@ router.get('/search', auth, async (req, res) => {
     const params = [queryStr, queryStr, queryStr, queryStr];
     
     if (customer_type) {
-      query += ' AND c.customer_type = ?';
-      params.push(customer_type);
+      query += ' AND (c.customer_type = ? OR l.loan_code LIKE ?)';
+      params.push(customer_type, queryStr);
     }
     
     query += ' ORDER BY l.id DESC';

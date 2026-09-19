@@ -5,3 +5,9 @@ dist/
 temp_env_file
 .DS_Store
 scratch/
+deploy.py
+deploy_all.py
+deploy*.py
+*.pyc
+__pycache__/
+

@@ -31,8 +31,14 @@ function handleGetCollectedReport() {
             $params[] = $endDate;
         }
         if ($loanType && $loanType !== 'all') {
-            $baseWhere .= ' AND l.loan_type = ?';
-            $params[] = $loanType;
+            if ($loanType === 'weekly_80') {
+                $baseWhere .= " AND l.loan_type = 'weekly' AND l.no_of_count = 80";
+            } else if ($loanType === 'weekly') {
+                $baseWhere .= " AND l.loan_type = 'weekly' AND (l.no_of_count IS NULL OR l.no_of_count != 80)";
+            } else {
+                $baseWhere .= ' AND l.loan_type = ?';
+                $params[] = $loanType;
+            }
         }
         if ($customerId) {
             $baseWhere .= ' AND cust.id = ?';
@@ -57,6 +63,7 @@ function handleGetCollectedReport() {
             'payment_date' => 'c.payment_date',
             'customer_name' => 'cust.name',
             'customer_code' => 'cust.customer_code',
+            'mobile' => 'cust.mobile',
             'loan_code' => 'l.loan_code',
             'loan_type' => 'l.loan_type',
             'amount_received' => 'c.amount_received',
@@ -186,8 +193,14 @@ function handleGetPendingReport() {
             $params[] = $endDate;
         }
         if ($loanType && $loanType !== 'all') {
-            $baseWhere .= ' AND l.loan_type = ?';
-            $params[] = $loanType;
+            if ($loanType === 'weekly_80') {
+                $baseWhere .= " AND l.loan_type = 'weekly' AND l.no_of_count = 80";
+            } else if ($loanType === 'weekly') {
+                $baseWhere .= " AND l.loan_type = 'weekly' AND (l.no_of_count IS NULL OR l.no_of_count != 80)";
+            } else {
+                $baseWhere .= ' AND l.loan_type = ?';
+                $params[] = $loanType;
+            }
         }
         if ($customerId) {
             $baseWhere .= ' AND cust.id = ?';
@@ -212,6 +225,7 @@ function handleGetPendingReport() {
             'due_date' => 'es.due_date',
             'customer_name' => 'cust.name',
             'customer_code' => 'cust.customer_code',
+            'mobile' => 'cust.mobile',
             'loan_code' => 'l.loan_code',
             'loan_type' => 'l.loan_type',
             'installment_number' => 'es.installment_number',
@@ -313,6 +327,10 @@ function handleGetAuditLogs() {
     getAuthPayload();
     $pdo = getDbConnection();
 
+    $startDate = isset($_GET['startDate']) ? trim($_GET['startDate']) : null;
+    $endDate = isset($_GET['endDate']) ? trim($_GET['endDate']) : null;
+    $status = isset($_GET['status']) ? trim($_GET['status']) : null;
+    $staffId = isset($_GET['staffId']) ? (int)$_GET['staffId'] : null;
     $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
     $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
@@ -325,7 +343,8 @@ function handleGetAuditLogs() {
                 a.action_type,
                 a.action_date,
                 IFNULL(u.name, 'System') as staff_name,
-                a.details
+                a.details,
+                a.user_id as user_id
             FROM audit_logs a
             LEFT JOIN users u ON a.user_id = u.id
 
@@ -335,7 +354,8 @@ function handleGetAuditLogs() {
                 'Customer Registered' as action_type,
                 c.created_at as action_date,
                 IFNULL(u.name, 'System') as staff_name,
-                CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')') as details
+                CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')') as details,
+                c.created_by as user_id
             FROM customers c
             LEFT JOIN users u ON c.created_by = u.id
             WHERE NOT EXISTS (
@@ -350,7 +370,8 @@ function handleGetAuditLogs() {
                 'Loan Agreement Created' as action_type,
                 l.created_at as action_date,
                 IFNULL(u.name, 'System') as staff_name,
-                CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name) as details
+                CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name) as details,
+                l.created_by as user_id
             FROM loans l
             JOIN customers cust ON l.customer_id = cust.id
             LEFT JOIN users u ON l.created_by = u.id
@@ -366,7 +387,8 @@ function handleGetAuditLogs() {
                 'Loan Disbursed' as action_type,
                 l.updated_at as action_date,
                 IFNULL(u.name, 'System') as staff_name,
-                CONCAT('Disbursed ₹', l.disbursed_amount, ' for loan ', l.loan_code, ' (', cust.name, ')') as details
+                CONCAT('Disbursed ₹', l.disbursed_amount, ' for loan ', l.loan_code, ' (', cust.name, ')') as details,
+                l.updated_by as user_id
             FROM loans l
             JOIN customers cust ON l.customer_id = cust.id
             LEFT JOIN users u ON l.updated_by = u.id
@@ -383,7 +405,8 @@ function handleGetAuditLogs() {
                 'Payment Collected' as action_type,
                 col.created_at as action_date,
                 IFNULL(u.name, 'System') as staff_name,
-                CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code) as details
+                CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code) as details,
+                col.created_by as user_id
             FROM collections col
             JOIN loans l ON col.loan_id = l.id
             JOIN customers cust ON l.customer_id = cust.id
@@ -397,6 +420,32 @@ function handleGetAuditLogs() {
 
         $outerWhere = " WHERE 1=1";
         $params = [];
+
+        if ($startDate) {
+            $outerWhere .= " AND DATE(combined.action_date) >= ?";
+            $params[] = $startDate;
+        }
+        if ($endDate) {
+            $outerWhere .= " AND DATE(combined.action_date) <= ?";
+            $params[] = $endDate;
+        }
+        if ($status && $status !== 'all') {
+            $sLower = strtolower($status);
+            if ($sLower === 'created') {
+                $outerWhere .= " AND (combined.action_type LIKE '%Create%' OR combined.action_type LIKE '%Add%' OR combined.action_type LIKE '%Register%' OR combined.action_type LIKE '%Collected%' OR combined.action_type LIKE '%Disbursed%')";
+            } else if ($sLower === 'updated') {
+                $outerWhere .= " AND (combined.action_type LIKE '%Update%' OR combined.action_type LIKE '%Edit%')";
+            } else if ($sLower === 'deleted') {
+                $outerWhere .= " AND (combined.action_type LIKE '%Delete%' OR combined.action_type LIKE '%Cancel%')";
+            } else {
+                $outerWhere .= " AND combined.action_type LIKE ?";
+                $params[] = "%{$status}%";
+            }
+        }
+        if ($staffId) {
+            $outerWhere .= " AND combined.user_id = ?";
+            $params[] = $staffId;
+        }
         if ($search !== '') {
             $outerWhere .= " AND (combined.action_type LIKE ? OR combined.staff_name LIKE ? OR combined.details LIKE ?)";
             $s = "%{$search}%";
@@ -472,8 +521,14 @@ function handleGetPendingSummaryReport() {
         $params = [];
 
         if ($loanType && $loanType !== 'all') {
-            $where .= ' AND l.loan_type = ?';
-            $params[] = $loanType;
+            if ($loanType === 'weekly_80') {
+                $where .= " AND l.loan_type = 'weekly' AND l.no_of_count = 80";
+            } else if ($loanType === 'weekly') {
+                $where .= " AND l.loan_type = 'weekly' AND (l.no_of_count IS NULL OR l.no_of_count != 80)";
+            } else {
+                $where .= ' AND l.loan_type = ?';
+                $params[] = $loanType;
+            }
         }
         if ($customerId) {
             $where .= ' AND cust.id = ?';
@@ -622,8 +677,14 @@ function handleGetCustomerCollectedReport() {
             $params[] = $endDate;
         }
         if ($loanType && $loanType !== 'all') {
-            $baseWhere .= ' AND l.loan_type = ?';
-            $params[] = $loanType;
+            if ($loanType === 'weekly_80') {
+                $baseWhere .= " AND l.loan_type = 'weekly' AND l.no_of_count = 80";
+            } else if ($loanType === 'weekly') {
+                $baseWhere .= " AND l.loan_type = 'weekly' AND (l.no_of_count IS NULL OR l.no_of_count != 80)";
+            } else {
+                $baseWhere .= ' AND l.loan_type = ?';
+                $params[] = $loanType;
+            }
         }
         if ($customerId) {
             $baseWhere .= ' AND cust.id = ?';
@@ -634,9 +695,9 @@ function handleGetCustomerCollectedReport() {
             $params[] = $staffId;
         }
         if ($search !== '') {
-            $baseWhere .= ' AND (cust.name LIKE ? OR cust.customer_code LIKE ? OR cust.mobile LIKE ?)';
+            $baseWhere .= ' AND (cust.name LIKE ? OR cust.customer_code LIKE ? OR cust.mobile LIKE ? OR l.loan_code LIKE ?)';
             $s = "%{$search}%";
-            $params[] = $s; $params[] = $s; $params[] = $s;
+            $params[] = $s; $params[] = $s; $params[] = $s; $params[] = $s;
         }
         if ($nomineeFilter === 'with') {
             $baseWhere .= " AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND cust.nominee_name != ''))";
@@ -665,6 +726,8 @@ function handleGetCustomerCollectedReport() {
                 cust.mobile,
                 cust.aadhaar_number,
                 COALESCE(cust.nominee_name, nom.name) as nominee_name,
+                GROUP_CONCAT(DISTINCT l.loan_code ORDER BY l.loan_code ASC SEPARATOR ', ') as loan_code,
+                GROUP_CONCAT(DISTINCT l.loan_type ORDER BY l.loan_type ASC SEPARATOR ', ') as loan_type,
                 COALESCE(SUM(c.amount_received), 0) as total_amount_paid,
                 COALESCE(SUM(c.amount_cash), 0) as total_cash,
                 COALESCE(SUM(c.amount_upi), 0) as total_upi,
@@ -764,8 +827,14 @@ function handleGetNomineeCollectedReport() {
             $params[] = $endDate;
         }
         if ($loanType && $loanType !== 'all') {
-            $baseWhere .= ' AND l.loan_type = ?';
-            $params[] = $loanType;
+            if ($loanType === 'weekly_80') {
+                $baseWhere .= " AND l.loan_type = 'weekly' AND l.no_of_count = 80";
+            } else if ($loanType === 'weekly') {
+                $baseWhere .= " AND l.loan_type = 'weekly' AND (l.no_of_count IS NULL OR l.no_of_count != 80)";
+            } else {
+                $baseWhere .= ' AND l.loan_type = ?';
+                $params[] = $loanType;
+            }
         }
         if ($search !== '') {
             $baseWhere .= ' AND (COALESCE(nom.name, cust.nominee_name) LIKE ? OR nom.mobile LIKE ? OR cust.name LIKE ?)';
