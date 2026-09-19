@@ -9,9 +9,13 @@ Whenever any database structure or data change is required (such as `CREATE`, `A
 - **Update Base Schema**: Update [backend/src/schema.sql](file:///c:/Qynova%20systems/gogulam-finance/backend/src/schema.sql) and [php-backend/api/schema.sql](file:///c:/Qynova%20systems/gogulam-finance/php-backend/api/schema.sql) to keep master schemas in sync.
 - **Git Push**: Commit and push the migration file to Git immediately.
 
-### 2. Mandatory Deployment Rule
-Before executing any deployment (e.g., via `python scratch/deploy_all.py`):
-- **Push to Git First**: All local changes, migrations, and bug fixes MUST be committed and pushed to Git (`git push origin dev`) **BEFORE** deploying to remote servers.
+### 2. Mandatory Deployment Protocol
+Before executing any deployment:
+- **Push to Git First**: All local changes, migrations, and bug fixes MUST be committed and pushed to Git (`git push origin dev`) **BEFORE** deploying.
+- **Environment-Specific Deployment**:
+  - **Deploy to DEV only**: `python scratch/deploy_all.py dev`
+  - **Deploy to PROD only**: `python scratch/deploy_all.py prod`
+  - **Auto-detect Branch**: `python scratch/deploy_all.py` (Deploys to DEV if on `dev` branch, or PROD if on `main` branch).
 
 ---
 
@@ -20,4 +24,5 @@ Before executing any deployment (e.g., via `python scratch/deploy_all.py`):
 - `backend/` - Node.js Express API Backend
 - `php-backend/` - PHP REST API Backend (for cPanel production hosting)
 - `migrations/` - SQL migration files (`YYYYMMDD_HHMMSS_relevant_name.sql`)
-- `scratch/` - Local deployment scripts (`deploy_all.py`) and development workspace (ignored in Git)
+- `scratch/` - Local deployment scripts (`deploy_all.py dev` / `deploy_all.py prod`) and development workspace (ignored in Git)
+

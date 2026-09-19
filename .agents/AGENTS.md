@@ -7,4 +7,8 @@
 
 ## Deployment Rule
 - ALWAYS commit and push all pending changes to Git (`git push origin dev`) BEFORE running deployment scripts.
+- To deploy to DEV environment ONLY: `python scratch/deploy_all.py dev`
+- To deploy to PRODUCTION environment ONLY: `python scratch/deploy_all.py prod`
+- `python scratch/deploy_all.py` without arguments will auto-detect the current Git branch and deploy to DEV (if on `dev` branch) or PROD (if on `main` branch).
 - Keep `deploy_all.py` / `deploy.py` in `scratch/` or `.gitignore` and NEVER delete or push deployment secret credentials to Git.
+
