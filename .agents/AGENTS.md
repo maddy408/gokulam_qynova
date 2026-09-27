@@ -11,4 +11,12 @@
 - `python scratch/deploy_all.py` without arguments auto-checks branch and enforces pushing to Git before uploading.
 - Keep `deploy_all.py` / `deploy.py` in `scratch/` or `.gitignore` and NEVER delete or push deployment secret credentials to Git.
 
-
+## Database & Data Safety Rules (CRITICAL)
+- **Zero Data Loss Policy**: No `TRUNCATE`, `DROP`, or bulk `DELETE` SQL operations are permitted in deployment scripts or routine APIs. Destructive testing files (like `clear_data.php`) are strictly prohibited.
+- **Automated Pre-Deploy Backup**: Every time `scratch/deploy_all.py` is executed, it automatically performs a full compressed MySQL backup (`.sql.gz`) via SSH to `/var/www/22567531-c8c4-4146-b2ae-b6c8af1c429d/db_backups/` BEFORE any frontend or backend files are uploaded.
+- **Automated Backup Rotation**: To prevent server storage exhaustion, the backup utility retains the latest 15 backups and automatically prunes older files (keeping total disk usage well under ~30 MB).
+- **User Files & Uploads Protection**: Customer documents, uploads, images, and attachments (`uploads/`, `images/`, `attachments/`) must NEVER be overwritten, cleared, or deleted during builds or deployments.
+- **Isolated Database Reset via SSH**:
+  - Regular deployments NEVER reset the database.
+  - Database resets for maintenance or testing can ONLY be executed intentionally via `scratch/reset_db_via_ssh.py` with the `--confirm-reset` flag and explicit typed confirmation.
+  - Even during manual reset, a pre-reset safety backup is automatically generated before any schema changes take effect.
