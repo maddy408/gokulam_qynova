@@ -15,19 +15,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 ini_set('display_errors', '0');
 error_reporting(E_ALL);
 
-// Global DB Connection initialization check on first request
+// Global DB Connection
 require_once __DIR__ . '/config/db.php';
-require_once __DIR__ . '/config/init_db.php';
 
-// Auto-run schema/seeds initialization on start
-static $dbInitialized = false;
-if (!$dbInitialized) {
-    try {
-        initDatabase();
-    } catch (Throwable $e) {
-        error_log("initDatabase error: " . $e->getMessage());
-    }
-    $dbInitialized = true;
+// Logs the real database error on the server and returns a generic message to the client
+function sendDbError($e) {
+    error_log("Database error: " . $e->getMessage());
+    http_response_code(500);
+    echo json_encode(["error" => "Database error. Please try again or contact support."]);
 }
 
 $requestUri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
@@ -79,12 +74,17 @@ $routes = [
     ['GET', '#^/api/loans/(\d+)/disbursements$#', 'routes/loans.php', 'handleGetLoanDisbursements'],
     ['PUT', '#^/api/loans/disbursements/(\d+)$#', 'routes/loans.php', 'handleUpdateLoanDisbursement'],
     ['DELETE', '#^/api/loans/disbursements/(\d+)$#', 'routes/loans.php', 'handleDeleteLoanDisbursement'],
+    ['PUT', '#^/api/loans/(\d+)/excess-balance$#', 'routes/loans.php', 'handleUpdateExcessBalance'],
     ['DELETE', '#^/api/loans/(\d+)$#', 'routes/loans.php', 'handleDeleteLoan'],
     
     // Collections
     ['GET', '#^/api/collections/bulk-summary$#', 'routes/collections.php', 'handleGetBulkSummary'],
+    ['GET', '#^/api/collections/receipt$#', 'routes/collections.php', 'handleGetCollectionReceipt'],
+    ['GET', '#^/api/collections/cancelled$#', 'routes/collections.php', 'handleGetCancelledCollections'],
     ['POST', '#^/api/collections$#', 'routes/collections.php', 'handleCreateCollection'],
     ['POST', '#^/api/collections/bulk$#', 'routes/collections.php', 'handleBulkCreateCollection'],
+    ['POST', '#^/api/collections/(\d+)/restore$#', 'routes/collections.php', 'handleRestoreCollection'],
+    ['POST', '#^/api/collections/bulk/([A-Za-z0-9\-]+)/restore$#', 'routes/collections.php', 'handleRestoreBulkCollection'],
     ['PUT', '#^/api/collections/(\d+)$#', 'routes/collections.php', 'handleUpdateCollection'],
     ['PUT', '#^/api/collections/bulk/([A-Za-z0-9\-]+)$#', 'routes/collections.php', 'handleUpdateBulkCollection'],
     ['DELETE', '#^/api/collections/(\d+)$#', 'routes/collections.php', 'handleDeleteCollection'],
@@ -141,16 +141,16 @@ function getAuthPayload() {
         exit;
     }
 
-    // Check if token matches active last_token in database (if last_token column exists)
+    // Check if token matches active last_token in database
     require_once __DIR__ . '/config/db.php';
     try {
         $pdo = getDbConnection();
         $stmt = $pdo->prepare("SELECT last_token FROM users WHERE id = ? LIMIT 1");
         $stmt->execute([$payload['userId']]);
         $userRow = $stmt->fetch();
-        if ($userRow && !empty($userRow['last_token']) && $userRow['last_token'] !== $token) {
+        if (!$userRow || empty($userRow['last_token']) || $userRow['last_token'] !== $token) {
             http_response_code(401);
-            echo json_encode(["error" => "Logged in on another device"]);
+            echo json_encode(["error" => "Session expired or logged out"]);
             exit;
         }
     } catch (Throwable $e) {
@@ -171,8 +171,9 @@ foreach ($routes as $route) {
             require_once __DIR__ . '/' . $file;
             call_user_func_array($function, $matches);
         } catch (Throwable $e) {
+            error_log("Unhandled error in {$function}: " . $e->getMessage() . " @ " . $e->getFile() . ":" . $e->getLine());
             http_response_code(500);
-            echo json_encode(["error" => "Server Error: " . $e->getMessage()]);
+            echo json_encode(["error" => "Server error. Please try again or contact support."]);
         }
         $routeMatched = true;
         break;

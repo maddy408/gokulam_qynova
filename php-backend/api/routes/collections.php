@@ -28,39 +28,47 @@ function handleGetBulkSummary() {
         ");
         $groups = $stmt->fetchAll();
 
-        foreach ($groups as &$g) {
-            $g['total_loans'] = (int)$g['total_loans'];
-            $g['total_amount'] = (float)$g['total_amount'];
-            $g['total_cash'] = (float)$g['total_cash'];
-            $g['total_upi'] = (float)$g['total_upi'];
-            $g['total_excess'] = (float)$g['total_excess'];
-
+        // Fetch the items of all listed groups in one query
+        $itemsByGroup = [];
+        if (!empty($groups)) {
+            $codes = array_column($groups, 'collection_group');
+            $inClause = implode(',', array_fill(0, count($codes), '?'));
             $itemStmt = $pdo->prepare("
                 SELECT 
-                    c.id, c.loan_id, c.emi_schedule_id, c.amount_received, c.amount_cash, c.amount_upi, IFNULL(c.amount_excess, 0.00) as amount_excess, c.payment_mode, c.payment_date,
+                    c.id, c.collection_group, c.loan_id, c.emi_schedule_id, c.amount_received, c.amount_cash, c.amount_upi, IFNULL(c.amount_excess, 0.00) as amount_excess,
+                    IFNULL(c.document_charges, 0.00) as document_charges, c.payment_mode, c.payment_date,
                     l.loan_code, cust.name as customer_name, cust.customer_code, cust.mobile, es.installment_number
                 FROM collections c
                 JOIN loans l ON c.loan_id = l.id
                 JOIN customers cust ON l.customer_id = cust.id
                 JOIN emi_schedules es ON c.emi_schedule_id = es.id
-                WHERE c.collection_group = ? AND c.is_deleted = 0
+                WHERE c.collection_group IN ($inClause) AND c.is_deleted = 0
                 ORDER BY c.id ASC
             ");
-            $itemStmt->execute([$g['collection_group']]);
-            $items = $itemStmt->fetchAll();
-            foreach ($items as &$item) {
+            $itemStmt->execute($codes);
+            foreach ($itemStmt->fetchAll() as $item) {
                 $item['amount_received'] = (float)$item['amount_received'];
                 $item['amount_cash'] = (float)$item['amount_cash'];
                 $item['amount_upi'] = (float)$item['amount_upi'];
                 $item['amount_excess'] = (float)$item['amount_excess'];
+                $item['document_charges'] = (float)$item['document_charges'];
+                $itemsByGroup[$item['collection_group']][] = $item;
             }
-            $g['items'] = $items;
+        }
+
+        foreach ($groups as $gi => $g) {
+            $g['total_loans'] = (int)$g['total_loans'];
+            $g['total_amount'] = (float)$g['total_amount'];
+            $g['total_cash'] = (float)$g['total_cash'];
+            $g['total_upi'] = (float)$g['total_upi'];
+            $g['total_excess'] = (float)$g['total_excess'];
+            $g['items'] = isset($itemsByGroup[$g['collection_group']]) ? $itemsByGroup[$g['collection_group']] : [];
+            $groups[$gi] = $g;
         }
 
         echo json_encode($groups);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -147,6 +155,7 @@ function handleCreateCollection() {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
         $stmt->execute([$loan_id, $emi_schedule_id, $amount_received, $amount_cash, $amount_upi, $amount_excess, $document_charges, $payment_mode, $payment_date, $remarks, $payload['userId']]);
+        $collectionId = (int)$pdo->lastInsertId();
 
         // Calculate paid amount towards schedule & any surplus overpaid to excess_balance
         $emiPayment = max(0.00, $amount_received - $document_charges);
@@ -205,11 +214,16 @@ function handleCreateCollection() {
         logActivity($pdo, $payload['userId'], 'Payment Collected', "Collected ₹{$amount_received} ({$payment_mode}) from {$custName} for loan {$loanCode}");
 
         $pdo->commit();
-        echo json_encode(["message" => "Payment collected successfully", "new_status" => $newStatus, "excess_balance" => $updatedExcessBalance]);
+        echo json_encode([
+            "message" => "Payment collected successfully",
+            "new_status" => $newStatus,
+            "excess_balance" => $updatedExcessBalance,
+            "collection_id" => $collectionId,
+            "receipt_no" => receiptNumberFor(null, $collectionId)
+        ]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -268,7 +282,13 @@ function handleBulkCreateCollection() {
             $emi_schedule_id = (int)$p['emi_schedule_id'];
             $amt = (float)$p['amount_received'];
             $p_excess_used = isset($p['amount_excess']) ? (float)$p['amount_excess'] : 0.00;
-            $doc_charges = isset($p['document_charges']) ? (float)$p['document_charges'] : 0.00;
+            $doc_charges = isset($p['document_charges']) ? max(0.00, (float)$p['document_charges']) : 0.00;
+            if ($doc_charges > $amt + 0.001) {
+                $pdo->rollBack();
+                http_response_code(400);
+                echo json_encode(["error" => "Document charges cannot be more than the amount received for a payment"]);
+                return;
+            }
             $p_nom_id = isset($p['nominee_id']) && !empty($p['nominee_id']) ? (int)$p['nominee_id'] : $paid_by_nominee_id;
             $p_nom_name = isset($p['nominee_name']) && !empty($p['nominee_name']) ? trim($p['nominee_name']) : $paid_by_nominee_name;
 
@@ -426,12 +446,12 @@ function handleBulkCreateCollection() {
         $pdo->commit();
         echo json_encode([
             "message" => "Bulk payments collected successfully", 
-            "bulk_group" => $bulkGroupCode
+            "bulk_group" => $bulkGroupCode,
+            "receipt_no" => receiptNumberFor($bulkGroupCode, null)
         ]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -611,8 +631,7 @@ function handleUpdateCollection($id) {
         echo json_encode(["message" => "Payment updated successfully", "excess_balance" => $updatedExcess]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -723,8 +742,22 @@ function handleUpdateBulkCollection($groupCode) {
         for ($i = 0; $i < $numPayments; $i++) {
             $p = $payments[$i];
             $coll_id = isset($p['id']) ? (int)$p['id'] : null;
-            $emi_schedule_id = (int)$p['emi_schedule_id'];
+            $emi_schedule_id = isset($p['emi_schedule_id']) ? (int)$p['emi_schedule_id'] : 0;
             $amt = (float)$p['amount_received'];
+            // Document charges: use the value sent by the client, otherwise keep the existing value
+            if (isset($p['document_charges']) && $p['document_charges'] !== '' && $p['document_charges'] !== null) {
+                $p_doc = max(0.00, (float)$p['document_charges']);
+            } elseif ($coll_id && isset($existingMap[$coll_id])) {
+                $p_doc = (float)($existingMap[$coll_id]['document_charges'] ?? 0.00);
+            } else {
+                $p_doc = 0.00;
+            }
+            if ($p_doc > $amt + 0.001) {
+                $pdo->rollBack();
+                http_response_code(400);
+                echo json_encode(["error" => "Document charges cannot be more than the amount received for a payment"]);
+                return;
+            }
 
             // Calculate split for this payment
             $p_cash = 0.00;
@@ -751,16 +784,16 @@ function handleUpdateBulkCollection($groupCode) {
                 // Update existing
                 $stmt = $pdo->prepare("
                     UPDATE collections 
-                    SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
+                    SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, document_charges = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$amt, $p_cash, $p_upi, $p_excess_used, $payment_mode, $payment_date, $remarks, $payload['userId'], $coll_id]);
+                $stmt->execute([$amt, $p_cash, $p_upi, $p_excess_used, $p_doc, $payment_mode, $payment_date, $remarks, $payload['userId'], $coll_id]);
             } else {
                 // Insert new collection into this group
                 $stmt = $pdo->prepare("
                     INSERT INTO collections 
-                    (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, payment_mode, payment_date, remarks, collection_group, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, document_charges, payment_mode, payment_date, remarks, collection_group, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ");
                 $stmt->execute([
                     $groupLoanId,
@@ -769,6 +802,7 @@ function handleUpdateBulkCollection($groupCode) {
                     $p_cash,
                     $p_upi,
                     $p_excess_used,
+                    $p_doc,
                     $payment_mode,
                     $payment_date,
                     $remarks,
@@ -798,13 +832,13 @@ function handleUpdateBulkCollection($groupCode) {
         echo json_encode(["message" => "Bulk payments updated successfully"]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
 function handleDeleteCollection($id) {
     $payload = getAuthPayload();
+    $cancelReason = getCancelReasonFromRequest();
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
@@ -823,9 +857,18 @@ function handleDeleteCollection($id) {
 
         $loanId = (int)$collection['loan_id'];
 
-        // 2. Mark as deleted
-        $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?");
-        $stmt->execute([$payload['userId'], $id]);
+        // 2. Mark as cancelled (kept in the database so it can be listed and restored later)
+        if (collectionsHasCancelTracking()) {
+            $stmt = $pdo->prepare("
+                UPDATE collections
+                SET is_deleted = 1, cancelled_at = NOW(), cancelled_by = ?, cancel_reason = ?, restored_at = NULL, restored_by = NULL, updated_by = ?
+                WHERE id = ?
+            ");
+            $stmt->execute([$payload['userId'], $cancelReason, $payload['userId'], $id]);
+        } else {
+            $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?");
+            $stmt->execute([$payload['userId'], $id]);
+        }
 
         // 3. Recalculate
         try {
@@ -837,19 +880,19 @@ function handleDeleteCollection($id) {
             return;
         }
 
-        logActivity($pdo, $payload['userId'], 'Payment Cancelled', "Cancelled payment ID {$id} for loan ID {$loanId}: Amount ₹{$collection['amount_received']}");
+        logActivity($pdo, $payload['userId'], 'Payment Cancelled', "Cancelled payment ID {$id} for loan ID {$loanId}: Amount ₹{$collection['amount_received']}" . ($cancelReason ? " | Reason: {$cancelReason}" : ''));
 
         $pdo->commit();
         echo json_encode(["message" => "Payment cancelled successfully"]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
 function handleDeleteBulkCollection($groupCode) {
     $payload = getAuthPayload();
+    $cancelReason = getCancelReasonFromRequest();
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
@@ -874,8 +917,17 @@ function handleDeleteBulkCollection($groupCode) {
             $loanId = (int)$ec['loan_id'];
             $affectedLoanIds[] = $loanId;
 
-            $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?");
-            $stmt->execute([$payload['userId'], $coll_id]);
+            if (collectionsHasCancelTracking()) {
+                $stmt = $pdo->prepare("
+                    UPDATE collections
+                    SET is_deleted = 1, cancelled_at = NOW(), cancelled_by = ?, cancel_reason = ?, restored_at = NULL, restored_by = NULL, updated_by = ?
+                    WHERE id = ?
+                ");
+                $stmt->execute([$payload['userId'], $cancelReason, $payload['userId'], $coll_id]);
+            } else {
+                $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?");
+                $stmt->execute([$payload['userId'], $coll_id]);
+            }
         }
 
         // 3. Recalculate
@@ -891,13 +943,578 @@ function handleDeleteBulkCollection($groupCode) {
             }
         }
 
-        logActivity($pdo, $payload['userId'], 'Bulk Payment Cancelled', "Cancelled bulk collection group {$groupCode}");
+        logActivity($pdo, $payload['userId'], 'Bulk Payment Cancelled', "Cancelled bulk collection group {$groupCode}" . ($cancelReason ? " | Reason: {$cancelReason}" : ''));
 
         $pdo->commit();
         echo json_encode(["message" => "Bulk payments cancelled successfully"]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Receipts, cancellation history and restore
+// ---------------------------------------------------------------------------
+
+// Receipt number shown to the customer: the bulk group code, or RCT-000123 for a single payment.
+function receiptNumberFor($groupCode, $collectionId) {
+    if (!empty($groupCode)) {
+        return $groupCode;
+    }
+    return 'RCT-' . str_pad((string)(int)$collectionId, 6, '0', STR_PAD_LEFT);
+}
+
+// Stops the request with a clear message when the cancel-tracking migration has not been run yet.
+function requireCancelTracking() {
+    if (!collectionsHasCancelTracking()) {
+        http_response_code(503);
+        echo json_encode(["error" => "Database update pending: please run migration 20261009_225153_add_collection_cancel_restore_tracking.sql"]);
+        return false;
+    }
+    return true;
+}
+
+// Optional cancellation reason sent as JSON body {"reason": "..."} or ?reason=...
+function getCancelReasonFromRequest() {
+    $body = getJsonBody();
+    $reason = '';
+    if (isset($body['reason'])) {
+        $reason = trim((string)$body['reason']);
+    } elseif (isset($_GET['reason'])) {
+        $reason = trim((string)$_GET['reason']);
+    }
+    if ($reason === '') {
+        return null;
+    }
+    return function_exists('mb_substr') ? mb_substr($reason, 0, 500) : substr($reason, 0, 500);
+}
+
+// GET /api/collections/receipt?id=123  or  ?group=BULK-...
+// Returns everything needed to print a customer receipt (single or bulk).
+function handleGetCollectionReceipt() {
+    getAuthPayload();
+    $pdo = getDbConnection();
+
+    $collectionId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+    $groupCode = isset($_GET['group']) ? trim($_GET['group']) : '';
+
+    if (!$collectionId && $groupCode === '') {
+        http_response_code(400);
+        echo json_encode(["error" => "Collection id or group code is required"]);
+        return;
+    }
+
+    try {
+        $tracking = collectionsHasCancelTracking();
+        $cancelCols = $tracking
+            ? "c.cancelled_at, c.cancel_reason, uc.name AS cancelled_by_name"
+            : "NULL AS cancelled_at, NULL AS cancel_reason, NULL AS cancelled_by_name";
+        $cancelJoin = $tracking ? "LEFT JOIN users uc ON c.cancelled_by = uc.id" : "";
+        // Without tracking columns only active payments can be printed
+        $cancelledCond = $tracking ? "c.cancelled_at IS NOT NULL" : "1 = 0";
+
+        $select = "
+            SELECT c.id, c.loan_id, c.emi_schedule_id, c.amount_received, c.amount_cash, c.amount_upi,
+                   IFNULL(c.amount_excess, 0.00) AS amount_excess, IFNULL(c.document_charges, 0.00) AS document_charges,
+                   c.payment_mode, c.payment_date, c.remarks, c.collection_group, c.paid_by_nominee_name,
+                   c.is_deleted, c.created_at, {$cancelCols},
+                   u.name AS collector_name,
+                   es.installment_number, es.due_date,
+                   l.loan_code, l.loan_type, l.loan_amount, l.emi_amount,
+                   cust.id AS customer_id, cust.name AS customer_name, cust.customer_code, cust.mobile,
+                   COALESCE(cust.nominee_name, nom.name) AS nominee_name
+            FROM collections c
+            JOIN loans l ON c.loan_id = l.id
+            JOIN customers cust ON l.customer_id = cust.id
+            LEFT JOIN customers nom ON cust.nominee_id = nom.id
+            LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+            LEFT JOIN users u ON c.created_by = u.id
+            {$cancelJoin}
+        ";
+
+        if ($groupCode === '' && $collectionId) {
+            // A payment that belongs to a bulk entry prints the whole bulk receipt
+            $stmt = $pdo->prepare("SELECT collection_group FROM collections WHERE id = ? LIMIT 1");
+            $stmt->execute([$collectionId]);
+            $foundGroup = $stmt->fetchColumn();
+            if ($foundGroup) {
+                $groupCode = $foundGroup;
+            }
+        }
+
+        $isCancelled = false;
+        if ($groupCode !== '') {
+            // Active items of the group; if the whole entry was cancelled, show the cancelled items
+            $stmt = $pdo->prepare($select . " WHERE c.collection_group = ? AND c.is_deleted = 0 ORDER BY cust.name ASC, l.loan_code ASC, es.installment_number ASC, c.id ASC");
+            $stmt->execute([$groupCode]);
+            $items = $stmt->fetchAll();
+            if (empty($items)) {
+                $stmt = $pdo->prepare($select . " WHERE c.collection_group = ? AND c.is_deleted = 1 AND {$cancelledCond} ORDER BY cust.name ASC, l.loan_code ASC, es.installment_number ASC, c.id ASC");
+                $stmt->execute([$groupCode]);
+                $items = $stmt->fetchAll();
+                $isCancelled = !empty($items);
+            }
+        } else {
+            $stmt = $pdo->prepare($select . " WHERE c.id = ? AND (c.is_deleted = 0 OR {$cancelledCond})");
+            $stmt->execute([$collectionId]);
+            $items = $stmt->fetchAll();
+            $isCancelled = !empty($items) && (int)$items[0]['is_deleted'] === 1;
+        }
+
+        if (empty($items)) {
+            http_response_code(404);
+            echo json_encode(["error" => "Receipt not found"]);
+            return;
+        }
+
+        // Current status of every loan on the receipt (paid installments and balance)
+        $loanIds = array_values(array_unique(array_map(function ($i) { return (int)$i['loan_id']; }, $items)));
+        $inClause = implode(',', array_fill(0, count($loanIds), '?'));
+        $stmt = $pdo->prepare("
+            SELECT l.id AS loan_id, l.excess_balance,
+                   COUNT(es.id) AS total_installments,
+                   SUM(CASE WHEN es.status = 'paid' THEN 1 ELSE 0 END) AS paid_installments,
+                   COALESCE(SUM(GREATEST(es.amount_due - es.amount_paid, 0)), 0) AS outstanding_amount
+            FROM loans l
+            LEFT JOIN emi_schedules es ON es.loan_id = l.id AND es.is_deleted = 0
+            WHERE l.id IN ($inClause)
+            GROUP BY l.id, l.excess_balance
+        ");
+        $stmt->execute($loanIds);
+        $loanStatus = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $loanStatus[(int)$row['loan_id']] = [
+                "total_installments" => (int)$row['total_installments'],
+                "paid_installments" => (int)$row['paid_installments'],
+                "outstanding_amount" => (float)$row['outstanding_amount'],
+                "excess_balance" => (float)$row['excess_balance']
+            ];
+        }
+
+        $totals = ["amount_received" => 0.0, "document_charges" => 0.0, "emi_amount" => 0.0, "amount_cash" => 0.0, "amount_upi" => 0.0, "amount_excess" => 0.0];
+        $customers = [];
+        foreach ($items as $idx => $it) {
+            $received = (float)$it['amount_received'];
+            $doc = (float)$it['document_charges'];
+            $it['amount_received'] = $received;
+            $it['document_charges'] = $doc;
+            $it['emi_paid'] = max(0.0, $received - $doc);
+            $it['amount_cash'] = (float)$it['amount_cash'];
+            $it['amount_upi'] = (float)$it['amount_upi'];
+            $it['amount_excess'] = (float)$it['amount_excess'];
+            $it['loan_amount'] = (float)$it['loan_amount'];
+            $it['emi_amount'] = (float)$it['emi_amount'];
+            $it['installment_number'] = $it['installment_number'] !== null ? (int)$it['installment_number'] : null;
+            $it['loan_status'] = isset($loanStatus[(int)$it['loan_id']]) ? $loanStatus[(int)$it['loan_id']] : null;
+            $items[$idx] = $it;
+
+            $totals['amount_received'] += $received;
+            $totals['document_charges'] += $doc;
+            $totals['emi_amount'] += $it['emi_paid'];
+            $totals['amount_cash'] += $it['amount_cash'];
+            $totals['amount_upi'] += $it['amount_upi'];
+            $totals['amount_excess'] += $it['amount_excess'];
+            $customers[(int)$it['customer_id']] = true;
+        }
+        foreach ($totals as $k => $v) {
+            $totals[$k] = round($v, 2);
+        }
+
+        $first = $items[0];
+        echo json_encode([
+            "receipt_no" => receiptNumberFor($groupCode !== '' ? $groupCode : null, $first['id']),
+            "is_bulk" => $groupCode !== '',
+            "collection_group" => $groupCode !== '' ? $groupCode : null,
+            "is_cancelled" => $isCancelled,
+            "cancelled_at" => $isCancelled ? $first['cancelled_at'] : null,
+            "cancel_reason" => $isCancelled ? $first['cancel_reason'] : null,
+            "payment_date" => $first['payment_date'],
+            "payment_mode" => $first['payment_mode'],
+            "remarks" => $first['remarks'],
+            "collector_name" => $first['collector_name'],
+            "paid_by_nominee_name" => $first['paid_by_nominee_name'],
+            "created_at" => $first['created_at'],
+            "customer_count" => count($customers),
+            "loan_count" => count($loanIds),
+            "totals" => $totals,
+            "items" => $items
+        ]);
+    } catch (PDOException $e) {
+        sendDbError($e);
+    }
+}
+
+// Checks that a cancelled payment can be restored (its loan and installment still exist).
+function validateRestorable($row) {
+    if ((int)$row['is_deleted'] !== 1 || empty($row['cancelled_at'])) {
+        return "Payment ID {$row['id']} is not a cancelled entry";
+    }
+    if ((int)$row['loan_deleted'] === 1) {
+        return "Loan {$row['loan_code']} has been deleted, so payment ID {$row['id']} cannot be restored";
+    }
+    if ($row['schedule_deleted'] === null || (int)$row['schedule_deleted'] === 1) {
+        return "The installment of payment ID {$row['id']} (loan {$row['loan_code']}) no longer exists, so it cannot be restored";
+    }
+    return null;
+}
+
+// Restores cancelled collection rows, recalculates the affected loans and reports any change in excess balance.
+function restoreCollectionRows($pdo, $rows, $userId) {
+    $loanIds = array_values(array_unique(array_map(function ($r) { return (int)$r['loan_id']; }, $rows)));
+
+    $excessBefore = [];
+    $stmt = $pdo->prepare("SELECT excess_balance FROM loans WHERE id = ? FOR UPDATE");
+    foreach ($loanIds as $lId) {
+        $stmt->execute([$lId]);
+        $excessBefore[$lId] = (float)$stmt->fetchColumn();
+    }
+
+    $upd = $pdo->prepare("UPDATE collections SET is_deleted = 0, restored_at = NOW(), restored_by = ?, updated_by = ? WHERE id = ?");
+    foreach ($rows as $r) {
+        $upd->execute([$userId, $userId, (int)$r['id']]);
+    }
+
+    foreach ($loanIds as $lId) {
+        recalculateLoanSchedulesAndExcess($pdo, $lId, $userId);
+    }
+
+    $warnings = [];
+    $stmt = $pdo->prepare("SELECT loan_code, excess_balance FROM loans WHERE id = ?");
+    foreach ($loanIds as $lId) {
+        $stmt->execute([$lId]);
+        $row = $stmt->fetch();
+        $after = (float)$row['excess_balance'];
+        if ($after > $excessBefore[$lId] + 0.01) {
+            $diff = number_format($after - $excessBefore[$lId], 2);
+            $warnings[] = "Loan {$row['loan_code']}: installment was already paid by another entry, so ₹{$diff} was added to the excess balance.";
+        }
+    }
+    return $warnings;
+}
+
+// POST /api/collections/{id}/restore
+function handleRestoreCollection($id) {
+    $payload = getAuthPayload();
+    if (!requireCancelTracking()) {
+        return;
+    }
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("
+            SELECT c.*, l.is_deleted AS loan_deleted, l.loan_code, es.is_deleted AS schedule_deleted
+            FROM collections c
+            JOIN loans l ON c.loan_id = l.id
+            LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+            WHERE c.id = ?
+            FOR UPDATE
+        ");
+        $stmt->execute([$id]);
+        $row = $stmt->fetch();
+
+        if (!$row) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "Collection record not found"]);
+            return;
+        }
+
+        $problem = validateRestorable($row);
+        if ($problem) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(["error" => $problem]);
+            return;
+        }
+
+        try {
+            $warnings = restoreCollectionRows($pdo, [$row], $payload['userId']);
+        } catch (Exception $recErr) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(["error" => "Cannot restore: " . $recErr->getMessage()]);
+            return;
+        }
+
+        logActivity($pdo, $payload['userId'], 'Payment Restored', "Restored cancelled payment ID {$id} for loan {$row['loan_code']}: Amount ₹{$row['amount_received']}");
+
+        $pdo->commit();
+        echo json_encode([
+            "message" => "Payment restored successfully",
+            "loan_id" => (int)$row['loan_id'],
+            "collection_id" => (int)$row['id'],
+            "collection_group" => $row['collection_group'],
+            "warnings" => $warnings
+        ]);
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        sendDbError($e);
+    }
+}
+
+// POST /api/collections/bulk/{groupCode}/restore  - restores every cancelled payment of the bulk entry
+function handleRestoreBulkCollection($groupCode) {
+    $payload = getAuthPayload();
+    if (!requireCancelTracking()) {
+        return;
+    }
+    $pdo = getDbConnection();
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("
+            SELECT c.*, l.is_deleted AS loan_deleted, l.loan_code, es.is_deleted AS schedule_deleted
+            FROM collections c
+            JOIN loans l ON c.loan_id = l.id
+            LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+            WHERE c.collection_group = ? AND c.is_deleted = 1 AND c.cancelled_at IS NOT NULL
+            FOR UPDATE
+        ");
+        $stmt->execute([$groupCode]);
+        $rows = $stmt->fetchAll();
+
+        if (empty($rows)) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(["error" => "No cancelled payments found for this bulk entry"]);
+            return;
+        }
+
+        foreach ($rows as $row) {
+            $problem = validateRestorable($row);
+            if ($problem) {
+                $pdo->rollBack();
+                http_response_code(400);
+                echo json_encode(["error" => $problem]);
+                return;
+            }
+        }
+
+        try {
+            $warnings = restoreCollectionRows($pdo, $rows, $payload['userId']);
+        } catch (Exception $recErr) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(["error" => "Cannot restore: " . $recErr->getMessage()]);
+            return;
+        }
+
+        $total = array_sum(array_map(function ($r) { return (float)$r['amount_received']; }, $rows));
+        logActivity($pdo, $payload['userId'], 'Bulk Payment Restored', "Restored cancelled bulk entry {$groupCode} (" . count($rows) . " payments, ₹" . number_format($total, 2, '.', '') . ")");
+
+        $pdo->commit();
+        echo json_encode([
+            "message" => "Bulk entry restored successfully",
+            "restored_count" => count($rows),
+            "collection_group" => $groupCode,
+            "warnings" => $warnings
+        ]);
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        sendDbError($e);
+    }
+}
+
+// GET /api/collections/cancelled
+// Filters: status (cancelled|restored|all), entryType (all|single|bulk), dateField (cancelled|payment|restored),
+//          startDate, endDate, search (customer, loan, remarks, reason, receipt no), staffId (cancelled by), page, limit
+function handleGetCancelledCollections() {
+    getAuthPayload();
+    if (!requireCancelTracking()) {
+        return;
+    }
+    $pdo = getDbConnection();
+
+    $status = isset($_GET['status']) ? trim($_GET['status']) : 'cancelled';
+    $entryType = isset($_GET['entryType']) ? trim($_GET['entryType']) : 'all';
+    $dateField = isset($_GET['dateField']) ? trim($_GET['dateField']) : 'cancelled';
+    $startDate = isset($_GET['startDate']) ? trim($_GET['startDate']) : '';
+    $endDate = isset($_GET['endDate']) ? trim($_GET['endDate']) : '';
+    $search = isset($_GET['search']) ? trim($_GET['search']) : '';
+    $staffId = isset($_GET['staffId']) ? (int)$_GET['staffId'] : 0;
+    $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
+    $limitParam = isset($_GET['limit']) ? $_GET['limit'] : '20';
+
+    try {
+        $where = " WHERE c.cancelled_at IS NOT NULL";
+        $params = [];
+
+        if ($status === 'restored') {
+            $where .= " AND c.is_deleted = 0 AND c.restored_at IS NOT NULL";
+        } elseif ($status === 'all') {
+            // every entry that was ever cancelled (still cancelled or restored later)
+        } else {
+            $where .= " AND c.is_deleted = 1";
+        }
+
+        if ($entryType === 'single') {
+            $where .= " AND c.collection_group IS NULL";
+        } elseif ($entryType === 'bulk') {
+            $where .= " AND c.collection_group IS NOT NULL";
+        }
+
+        $dateColumn = "DATE(c.cancelled_at)";
+        if ($dateField === 'payment') {
+            $dateColumn = "c.payment_date";
+        } elseif ($dateField === 'restored') {
+            $dateColumn = "DATE(c.restored_at)";
+        }
+        if ($startDate !== '') {
+            $where .= " AND {$dateColumn} >= ?";
+            $params[] = $startDate;
+        }
+        if ($endDate !== '') {
+            $where .= " AND {$dateColumn} <= ?";
+            $params[] = $endDate;
+        }
+
+        if ($staffId > 0) {
+            $where .= " AND c.cancelled_by = ?";
+            $params[] = $staffId;
+        }
+
+        if ($search !== '') {
+            $where .= " AND (cust.name LIKE ? OR cust.customer_code LIKE ? OR cust.mobile LIKE ? OR l.loan_code LIKE ?
+                          OR c.remarks LIKE ? OR c.cancel_reason LIKE ? OR c.collection_group LIKE ? OR c.paid_by_nominee_name LIKE ?
+                          OR CONCAT('RCT-', LPAD(c.id, 6, '0')) LIKE ?)";
+            $s = "%{$search}%";
+            for ($i = 0; $i < 9; $i++) {
+                $params[] = $s;
+            }
+        }
+
+        $from = "
+            FROM collections c
+            JOIN loans l ON c.loan_id = l.id
+            JOIN customers cust ON l.customer_id = cust.id
+            LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+            LEFT JOIN users u ON c.created_by = u.id
+            LEFT JOIN users uc ON c.cancelled_by = uc.id
+            LEFT JOIN users ur ON c.restored_by = ur.id
+        ";
+        $entryKey = "COALESCE(c.collection_group, CONCAT('C', c.id))";
+
+        // Summary over all matching entries
+        $stmt = $pdo->prepare("SELECT COUNT(DISTINCT {$entryKey}) AS total_entries, COUNT(*) AS total_payments, COALESCE(SUM(c.amount_received), 0) AS total_amount {$from} {$where}");
+        $stmt->execute($params);
+        $sum = $stmt->fetch();
+        $totalEntries = (int)$sum['total_entries'];
+
+        // One row per entry (a single payment, or a whole bulk entry)
+        $entrySql = "
+            SELECT {$entryKey} AS entry_key,
+                   MAX(c.collection_group) AS collection_group,
+                   MIN(c.id) AS first_id,
+                   COUNT(*) AS payment_count,
+                   COUNT(DISTINCT c.loan_id) AS loan_count,
+                   COUNT(DISTINCT cust.id) AS customer_count,
+                   SUM(c.amount_received) AS amount_received,
+                   SUM(IFNULL(c.document_charges, 0)) AS document_charges,
+                   SUM(c.amount_cash) AS amount_cash,
+                   SUM(c.amount_upi) AS amount_upi,
+                   SUM(IFNULL(c.amount_excess, 0)) AS amount_excess,
+                   MIN(c.payment_date) AS payment_date,
+                   MAX(c.payment_mode) AS payment_mode,
+                   MAX(c.remarks) AS remarks,
+                   MAX(c.cancel_reason) AS cancel_reason,
+                   MAX(c.cancelled_at) AS cancelled_at,
+                   MAX(uc.name) AS cancelled_by_name,
+                   MAX(c.restored_at) AS restored_at,
+                   MAX(ur.name) AS restored_by_name,
+                   MIN(c.is_deleted) AS min_deleted,
+                   MAX(u.name) AS collector_name,
+                   MAX(c.paid_by_nominee_name) AS paid_by_nominee_name
+            {$from} {$where}
+            GROUP BY {$entryKey}
+            ORDER BY MAX(c.cancelled_at) DESC, MIN(c.id) DESC
+        ";
+        $entryParams = $params;
+        if (strtolower((string)$limitParam) !== 'all') {
+            $limitVal = max(1, min(500, (int)$limitParam ?: 20));
+            $offsetVal = ($page - 1) * $limitVal;
+            $entrySql .= " LIMIT {$limitVal} OFFSET {$offsetVal}";
+        }
+        $stmt = $pdo->prepare($entrySql);
+        $stmt->execute($entryParams);
+        $entries = $stmt->fetchAll();
+
+        // Payment lines of the listed entries
+        $itemsByKey = [];
+        if (!empty($entries)) {
+            $keys = array_column($entries, 'entry_key');
+            $inClause = implode(',', array_fill(0, count($keys), '?'));
+            $stmt = $pdo->prepare("
+                SELECT {$entryKey} AS entry_key, c.id, c.loan_id, c.emi_schedule_id, c.amount_received,
+                       IFNULL(c.document_charges, 0) AS document_charges, c.amount_cash, c.amount_upi, IFNULL(c.amount_excess, 0) AS amount_excess,
+                       c.payment_mode, c.payment_date, c.remarks, c.is_deleted, c.cancelled_at, c.cancel_reason, c.restored_at,
+                       l.loan_code, l.loan_type, l.is_deleted AS loan_deleted, cust.name AS customer_name, cust.customer_code, cust.mobile,
+                       es.installment_number, es.is_deleted AS schedule_deleted
+                {$from} {$where} AND {$entryKey} IN ($inClause)
+                ORDER BY cust.name ASC, l.loan_code ASC, es.installment_number ASC, c.id ASC
+            ");
+            $stmt->execute(array_merge($params, $keys));
+            foreach ($stmt->fetchAll() as $it) {
+                $it['amount_received'] = (float)$it['amount_received'];
+                $it['document_charges'] = (float)$it['document_charges'];
+                $it['amount_cash'] = (float)$it['amount_cash'];
+                $it['amount_upi'] = (float)$it['amount_upi'];
+                $it['amount_excess'] = (float)$it['amount_excess'];
+                $it['is_deleted'] = (int)$it['is_deleted'];
+                $it['installment_number'] = $it['installment_number'] !== null ? (int)$it['installment_number'] : null;
+                $it['can_restore'] = $it['is_deleted'] === 1 && (int)$it['loan_deleted'] === 0
+                    && $it['schedule_deleted'] !== null && (int)$it['schedule_deleted'] === 0;
+                $itemsByKey[$it['entry_key']][] = $it;
+            }
+        }
+
+        foreach ($entries as $ei => $e) {
+            $items = isset($itemsByKey[$e['entry_key']]) ? $itemsByKey[$e['entry_key']] : [];
+            $entries[$ei] = [
+                "entry_key" => $e['entry_key'],
+                "is_bulk" => $e['collection_group'] !== null,
+                "collection_group" => $e['collection_group'],
+                "collection_id" => (int)$e['first_id'],
+                "receipt_no" => receiptNumberFor($e['collection_group'], $e['first_id']),
+                "status" => ((int)$e['min_deleted'] === 1) ? 'cancelled' : 'restored',
+                "payment_count" => (int)$e['payment_count'],
+                "loan_count" => (int)$e['loan_count'],
+                "customer_count" => (int)$e['customer_count'],
+                "amount_received" => (float)$e['amount_received'],
+                "document_charges" => (float)$e['document_charges'],
+                "amount_cash" => (float)$e['amount_cash'],
+                "amount_upi" => (float)$e['amount_upi'],
+                "amount_excess" => (float)$e['amount_excess'],
+                "payment_date" => $e['payment_date'],
+                "payment_mode" => $e['payment_mode'],
+                "remarks" => $e['remarks'],
+                "cancel_reason" => $e['cancel_reason'],
+                "cancelled_at" => $e['cancelled_at'],
+                "cancelled_by_name" => $e['cancelled_by_name'],
+                "restored_at" => $e['restored_at'],
+                "restored_by_name" => $e['restored_by_name'],
+                "collector_name" => $e['collector_name'],
+                "paid_by_nominee_name" => $e['paid_by_nominee_name'],
+                "can_restore" => count(array_filter($items, function ($i) { return $i['can_restore']; })) > 0,
+                "items" => $items
+            ];
+        }
+
+        echo json_encode([
+            "data" => $entries,
+            "total" => $totalEntries,
+            "summary" => [
+                "total_entries" => $totalEntries,
+                "total_payments" => (int)$sum['total_payments'],
+                "total_amount" => (float)$sum['total_amount']
+            ]
+        ]);
+    } catch (PDOException $e) {
+        sendDbError($e);
     }
 }

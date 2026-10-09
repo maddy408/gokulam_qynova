@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Search, IndianRupee, Calendar, User, FileText, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2 } from 'lucide-react';
+import { Search, IndianRupee, Calendar, User, FileText, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2, Printer, RotateCcw, Ban } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
+import ReceiptModal from '../components/ReceiptModal';
+import CancelEntryModal from '../components/CancelEntryModal';
 
-export default function CollectionPage({ customerType = 'default', initialLoan = null, onClearInitialLoan = null }) {
+export default function CollectionPage({ customerType = 'normal', initialLoan = null, onClearInitialLoan = null }) {
   const { lang, t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [loans, setLoans] = useState([]);
@@ -29,6 +31,11 @@ export default function CollectionPage({ customerType = 'default', initialLoan =
   const [remarks, setRemarks] = useState('');
   const [collectLoading, setCollectLoading] = useState(false);
   const [collectError, setCollectError] = useState('');
+
+  // Receipt / cancel / restore states
+  const [receiptTarget, setReceiptTarget] = useState(null); // { collectionId } | { groupCode }, plus optional notice
+  const [cancelTarget, setCancelTarget] = useState(null); // grouped collection row being cancelled
+  const [restoringId, setRestoringId] = useState(null);
 
   // Bulk pay states
   const [selectedInstIds, setSelectedInstIds] = useState([]);
@@ -446,8 +453,11 @@ export default function CollectionPage({ customerType = 'default', initialLoan =
           remarks: remarks.trim() || null
         };
 
-        await api.collectBulkPayments(payload);
+        const bulkRes = await api.collectBulkPayments(payload);
         setSuccessMsg(lang === 'ta' ? `தேர்ந்தெடுக்கப்பட்ட தவணைகள் வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!` : `Bulk payment of ₹${received} collected successfully for selected installments!`);
+        if (bulkRes && bulkRes.bulk_group) {
+          setReceiptTarget({ groupCode: bulkRes.bulk_group, notice: t.collectionSavedGiveReceipt });
+        }
       } else {
         const payload = {
           loan_id: selectedLoan.id,
@@ -461,8 +471,11 @@ export default function CollectionPage({ customerType = 'default', initialLoan =
           remarks
         };
 
-        await api.collectPayment(payload);
-        setSuccessMsg(`தவணை வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!`);
+        const singleRes = await api.collectPayment(payload);
+        setSuccessMsg(lang === 'ta' ? `தவணை வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!` : `Payment of ₹${received} collected successfully!`);
+        if (singleRes && singleRes.collection_id) {
+          setReceiptTarget({ collectionId: singleRes.collection_id, notice: t.collectionSavedGiveReceipt });
+        }
       }
 
       // Reload full loan details to refresh schedules and collections history immediately
@@ -705,316 +718,85 @@ export default function CollectionPage({ customerType = 'default', initialLoan =
     }
   };
 
-  const handleCancelCollection = async (collection) => {
-    const confirmMsg = lang === 'ta'
-      ? 'இந்த வசூல் பதிவை ரத்து செய்ய விரும்புகிறீர்களா? இது தவணை மற்றும் இருப்புத் தொகையை முந்தைய நிலைக்கு மாற்றும்.'
-      : 'Are you sure you want to cancel this payment? This will rollback the schedule status and excess balance.';
+  const handleCancelCollection = (collection) => {
+    setCancelTarget(collection);
+  };
 
+  const reloadSelectedLoan = async () => {
+    if (!selectedLoan) return;
+    const fullLoan = await api.getLoanById(selectedLoan.id);
+    setSelectedLoan(fullLoan);
+  };
+
+  // Called from CancelEntryModal with the (optional) reason
+  const confirmCancelCollection = async (reason) => {
+    const collection = cancelTarget;
+    if (collection.isGroup) {
+      await api.deleteBulkCollection(collection.collection_group, reason);
+    } else {
+      await api.deleteCollection(collection.id, reason);
+    }
+    setCancelTarget(null);
+    setError('');
+    setSuccessMsg(t.cancelledSuccess);
+    await reloadSelectedLoan();
+  };
+
+  const handleRestoreCancelled = async (entry) => {
+    const confirmMsg = entry.isGroup ? t.restoreBulkConfirm : t.restoreConfirm;
     if (!window.confirm(confirmMsg)) return;
-
-    setLoading(true);
+    setRestoringId(entry.collection_group || entry.id);
+    setError('');
+    setSuccessMsg('');
     try {
-      if (collection.isGroup) {
-        await api.deleteBulkCollection(collection.collection_group);
-      } else {
-        await api.deleteCollection(collection.id);
-      }
-
-      setSuccessMsg(lang === 'ta' ? 'வசூல் பதிவு வெற்றிகரமாக ரத்து செய்யப்பட்டது!' : 'Payment cancelled and rolled back successfully!');
-
-      // Reload details to sync view
-      const fullLoan = await api.getLoanById(selectedLoan.id);
-      setSelectedLoan(fullLoan);
+      const res = entry.isGroup
+        ? await api.restoreBulkCollection(entry.collection_group)
+        : await api.restoreCollection(entry.id);
+      const warn = (res.warnings || []).join(' ');
+      setSuccessMsg(warn ? `${t.restoredSuccess} ${warn}` : t.restoredSuccess);
+      await reloadSelectedLoan();
     } catch (err) {
-      setError(err.message || 'ரத்து செய்வதில் பிழை ஏற்பட்டது.');
+      setError(err.message || 'Error');
     } finally {
-      setLoading(false);
+      setRestoringId(null);
     }
   };
 
+  // Cancelled payments of this loan, grouped like the collection history (one row per bulk entry)
+  const getGroupedCancelledCollections = () => {
+    const rows = (selectedLoan && selectedLoan.cancelled_collections) || [];
+    const groups = {};
+    const result = [];
+    rows.forEach(c => {
+      if (!c.collection_group) {
+        result.push({ ...c, isGroup: false, installmentNumbers: [c.installment_number] });
+        return;
+      }
+      if (!groups[c.collection_group]) {
+        groups[c.collection_group] = {
+          ...c,
+          isGroup: true,
+          amount_received: 0,
+          document_charges: 0,
+          installmentNumbers: []
+        };
+        result.push(groups[c.collection_group]);
+      }
+      const g = groups[c.collection_group];
+      g.amount_received += parseFloat(c.amount_received || 0);
+      g.document_charges += parseFloat(c.document_charges || 0);
+      g.installmentNumbers.push(c.installment_number);
+    });
+    result.forEach(r => r.installmentNumbers.sort((a, b) => a - b));
+    return result;
+  };
+
   const handlePrintReceipt = (collection) => {
-    if (!selectedLoan) return;
-
-    let items = [];
     if (collection.collection_group) {
-      items = selectedLoan.collections.filter(c => c.collection_group === collection.collection_group);
-      items.sort((a, b) => a.installment_number - b.installment_number);
+      setReceiptTarget({ groupCode: collection.collection_group });
     } else {
-      items = [collection];
+      setReceiptTarget({ collectionId: collection.id });
     }
-
-    const totalReceived = items.reduce((sum, x) => sum + parseFloat(x.amount_received || 0), 0);
-    const totalDocCharges = items.reduce((sum, x) => sum + parseFloat(x.document_charges || 0), 0);
-    const totalEmiPaid = totalReceived - totalDocCharges;
-
-    const installmentNumbersStr = items.map(x => `#${x.installment_number}`).join(', ');
-    const receiptId = collection.collection_group || `RCT-${collection.id.toString().padStart(6, '0')}`;
-    const paymentDateStr = formatDate(collection.payment_date);
-
-    const printWindow = window.open('', '_blank', 'width=600,height=700');
-    if (!printWindow) {
-      alert(lang === 'ta' ? 'பாப்-அப் பிளாக் செய்யப்பட்டுள்ளது. அனுமதியளிக்கவும்.' : 'Popup blocked! Please allow popups to print receipt.');
-      return;
-    }
-
-    const htmlContent = `
-<!DOCTYPE html>
-<html>
-<head>
-  <title>${lang === 'ta' ? 'வசூல் ரசீது' : 'Payment Receipt'} - ${selectedLoan.customer_name}</title>
-  <style>
-    body {
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-      margin: 0;
-      padding: 20px;
-      color: #333;
-      background-color: #fff;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .receipt-card {
-      max-width: 440px;
-      margin: 0 auto;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      padding: 20px;
-      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
-    }
-    .header {
-      text-align: center;
-      margin-bottom: 20px;
-      border-bottom: 2px dashed #cbd5e1;
-      padding-bottom: 12px;
-    }
-    .header h2 {
-      margin: 0;
-      color: #1d4ed8;
-      font-size: 22px;
-      font-weight: 700;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-    }
-    .header p {
-      margin: 4px 0 0 0;
-      font-size: 12px;
-      color: #64748b;
-      font-weight: 500;
-    }
-    .meta-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      font-size: 12px;
-      margin-bottom: 15px;
-      padding-bottom: 12px;
-      border-bottom: 1px solid #e2e8f0;
-    }
-    .meta-item span {
-      display: block;
-      color: #64748b;
-      font-size: 10px;
-      text-transform: uppercase;
-      font-weight: 600;
-      margin-bottom: 2px;
-    }
-    .meta-item strong {
-      color: #0f172a;
-      font-size: 13px;
-    }
-    .customer-info {
-      background-color: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 6px;
-      padding: 12px;
-      margin-bottom: 15px;
-      font-size: 13px;
-    }
-    .customer-info h4 {
-      margin: 0 0 6px 0;
-      color: #64748b;
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      font-weight: 600;
-    }
-    .customer-name {
-      font-weight: 700;
-      color: #0f172a;
-      font-size: 14px;
-    }
-    .customer-details {
-      margin-top: 4px;
-      font-size: 12px;
-      color: #475569;
-    }
-    .details-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-      margin-bottom: 15px;
-    }
-    .details-table th {
-      text-align: left;
-      color: #64748b;
-      font-weight: 600;
-      padding: 6px 0;
-      border-bottom: 1px solid #cbd5e1;
-      font-size: 11px;
-      text-transform: uppercase;
-    }
-    .details-table td {
-      padding: 8px 0;
-      border-bottom: 1px solid #e2e8f0;
-      color: #334155;
-    }
-    .amount-col {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-    }
-    .total-row td {
-      font-weight: 700;
-      color: #0f172a;
-      border-bottom: 2px solid #0f172a;
-      font-size: 14px;
-      padding-top: 10px;
-    }
-    .signature-section {
-      margin-top: 35px;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      font-size: 12px;
-    }
-    .sig-box {
-      text-align: center;
-    }
-    .sig-line {
-      border-top: 1px dashed #cbd5e1;
-      margin-top: 30px;
-      padding-top: 5px;
-      color: #64748b;
-      font-weight: 500;
-    }
-    .footer {
-      margin-top: 25px;
-      text-align: center;
-      font-size: 11px;
-      color: #94a3b8;
-      border-top: 1px solid #f1f5f9;
-      padding-top: 10px;
-    }
-    @media print {
-      body {
-        padding: 0;
-      }
-      .receipt-card {
-        border: none;
-        box-shadow: none;
-        padding: 10px;
-        max-width: 100%;
-      }
-    }
-  </style>
-</head>
-<body>
-  <div class="receipt-card">
-    <div class="header">
-      <h2>${lang === 'ta' ? 'கோகுல் ஃபைனான்ஸ்' : 'GOKUL FINANCE'}</h2>
-      <p>${lang === 'ta' ? 'தவணை வசூல் ரசீது' : 'EMI Collection Receipt'}</p>
-    </div>
-    
-    <div class="meta-grid">
-      <div class="meta-item">
-        <span>${lang === 'ta' ? 'ரசீது எண்' : 'Receipt No'}</span>
-        <strong>${receiptId}</strong>
-      </div>
-      <div class="meta-item">
-        <span>${lang === 'ta' ? 'வசூல் தேதி' : 'Collection Date'}</span>
-        <strong>${paymentDateStr}</strong>
-      </div>
-      <div class="meta-item">
-        <span>${lang === 'ta' ? 'ஒப்பந்த எண்' : 'Loan Code'}</span>
-        <strong>${selectedLoan.loan_code}</strong>
-      </div>
-      <div class="meta-item">
-        <span>${lang === 'ta' ? 'செலுத்தும் முறை' : 'Payment Mode'}</span>
-        <strong>${collection.payment_mode}</strong>
-      </div>
-    </div>
-
-    <div class="customer-info">
-      <h4>${lang === 'ta' ? 'வாடிக்கையாளர் விவரம்' : 'Customer Details'}</h4>
-      <div class="customer-name">${selectedLoan.customer_name}</div>
-      <div class="customer-details">
-        ${lang === 'ta' ? 'குறியீடு' : 'Code'}: ${selectedLoan.customer_code} | ${lang === 'ta' ? 'கைபேசி' : 'Mobile'}: ${selectedLoan.mobile}
-      </div>
-    </div>
-
-    <div style="font-size: 11px; font-weight: 600; text-transform: uppercase; color: #64748b; margin-bottom: 6px;">
-      ${lang === 'ta' ? 'கட்டண விவரங்கள்' : 'Payment Breakdown'}
-    </div>
-    <table class="details-table">
-      <thead>
-        <tr>
-          <th>${lang === 'ta' ? 'விளக்கம்' : 'Description'}</th>
-          <th class="amount-col">${lang === 'ta' ? 'தொகை' : 'Amount'}</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>
-            ${lang === 'ta' ? 'தவணை செலுத்துகை' : 'EMI Installment Amount'}
-            <div style="font-size: 11px; color: #64748b; margin-top: 2px;">
-              ${lang === 'ta' ? `தவணை எண்: ${installmentNumbersStr}` : `Installment No: ${installmentNumbersStr}`}
-            </div>
-          </td>
-          <td class="amount-col">₹${totalEmiPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-        </tr>
-        \${totalDocCharges > 0 ? \`
-        <tr>
-          <td>\${lang === 'ta' ? 'ஆவணக் கட்டணம்' : 'Document Charges'}</td>
-          <td class="amount-col">₹\${totalDocCharges.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-        </tr>
-        \` : ''}
-        <tr class="total-row">
-          <td>${lang === 'ta' ? 'பெறப்பட்ட மொத்தத் தொகை' : 'Total Amount Received'}</td>
-          <td class="amount-col">₹${totalReceived.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-        </tr>
-      </tbody>
-    </table>
-
-    \${collection.remarks ? \`
-    <div style="font-size: 12px; color: #475569; margin-top: 10px; background-color: #f8fafc; padding: 8px; border-radius: 4px; border: 1px solid #e2e8f0;">
-      <strong>\${lang === 'ta' ? 'குறிப்புகள்' : 'Remarks'}:</strong> \${collection.remarks}
-    </div>
-    \` : ''}
-
-    <div class="signature-section">
-      <div class="sig-box">
-        <div class="sig-line">${lang === 'ta' ? 'வாடிக்கையாளர் கையொப்பம்' : 'Customer Signature'}</div>
-      </div>
-      <div class="sig-box">
-        <div class="sig-line">${lang === 'ta' ? 'வசூலித்தவர்' : 'Collected By'}<br/><span style="font-size: 11px; color: #334155; font-weight: bold; margin-top: 4px; display: block;">\${collection.collector_name || 'Staff'}</span></div>
-      </div>
-    </div>
-
-    <div class="footer">
-      Thank you for your business!
-    </div>
-  </div>
-
-  <script>
-    window.onload = function() {
-      window.print();
-      setTimeout(function() { window.close(); }, 500);
-    };
-  </script>
-</body>
-</html>
-    `;
-
-    printWindow.document.write(htmlContent);
-    printWindow.document.close();
   };
 
   const openDisburseModal = async () => {
@@ -2032,8 +1814,8 @@ export default function CollectionPage({ customerType = 'default', initialLoan =
                         <td style={{ fontSize: '0.8rem', maxWidth: '150px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={c.remarks}>{c.remarks || '-'}</td>
                         <td style={{ textAlign: 'right', paddingRight: '1rem' }}>
                           <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
-                            <button className="btn btn-secondary btn-sm" onClick={() => handlePrintReceipt(c)}>
-                              {lang === 'ta' ? 'அச்சிடு' : 'Print'}
+                            <button className="btn btn-secondary btn-sm" onClick={() => handlePrintReceipt(c)} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                              <Printer size={13} /> {t.receipt}
                             </button>
                             <button className="btn btn-secondary btn-sm" onClick={() => openEditCollectionModal(c)}>
                               {t.edit}
@@ -2050,7 +1832,91 @@ export default function CollectionPage({ customerType = 'default', initialLoan =
               </div>
             </div>
           )}
+
+        {/* Cancelled payments of this loan (can be restored) */}
+        {selectedLoan.cancelled_collections && selectedLoan.cancelled_collections.length > 0 && (
+          <div className="card no-print" style={{ marginTop: '0.5rem', width: '100%', borderLeft: '3px solid var(--danger)' }}>
+            <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '0.75rem', fontWeight: 700 }}>
+              <Ban size={18} style={{ color: 'var(--danger)' }} /> {t.cancelledPayments} ({getGroupedCancelledCollections().length})
+            </h3>
+            <div className="table-wrapper">
+              <table className="table" style={{ fontSize: '0.85rem' }}>
+                <thead>
+                  <tr>
+                    <th>{t.paymentDate}</th>
+                    <th>{t.installmentNo}</th>
+                    <th>{lang === 'ta' ? 'தொகை' : 'Amount'}</th>
+                    <th>{t.cancelledOn}</th>
+                    <th>{t.cancelledBy}</th>
+                    <th>{t.reasonLabel}</th>
+                    <th style={{ textAlign: 'right', paddingRight: '1rem' }}>{t.tamilActions}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {getGroupedCancelledCollections().map(c => (
+                    <tr key={c.collection_group || c.id}>
+                      <td>{formatDate(c.payment_date)}</td>
+                      <td>
+                        <strong>{c.installmentNumbers.map(n => `#${n}`).join(', ')}</strong>
+                        {c.isGroup && <span className="badge badge-warning" style={{ marginLeft: '4px', fontSize: '0.6rem' }}>{t.bulkEntry}</span>}
+                      </td>
+                      <td style={{ fontWeight: 700, textDecoration: 'line-through', color: 'var(--text-muted)' }}>
+                        ₹{parseFloat(c.amount_received).toLocaleString('en-IN')}
+                      </td>
+                      <td>{c.cancelled_at ? `${formatDate(c.cancelled_at)} ${String(c.cancelled_at).split(/[T ]/)[1]?.slice(0, 5) || ''}` : '-'}</td>
+                      <td>{c.cancelled_by_name || '-'}</td>
+                      <td style={{ fontSize: '0.8rem', color: 'var(--danger)', maxWidth: '200px' }}>{c.cancel_reason || '-'}</td>
+                      <td style={{ textAlign: 'right', paddingRight: '1rem' }}>
+                        <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
+                          <button className="btn btn-secondary btn-sm" onClick={() => handlePrintReceipt(c)} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <Printer size={13} /> {t.receipt}
+                          </button>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleRestoreCancelled(c)}
+                            disabled={restoringId !== null}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                          >
+                            {restoringId === (c.collection_group || c.id)
+                              ? <RefreshCw size={13} style={{ animation: 'spin 1.5s linear infinite' }} />
+                              : <RotateCcw size={13} />}
+                            {t.restore}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         </div>
+      )}
+
+      {receiptTarget && (
+        <ReceiptModal
+          collectionId={receiptTarget.collectionId}
+          groupCode={receiptTarget.groupCode}
+          notice={receiptTarget.notice}
+          onClose={() => setReceiptTarget(null)}
+        />
+      )}
+
+      {cancelTarget && (
+        <CancelEntryModal
+          summary={
+            <>
+              <div><strong>{selectedLoan?.customer_name}</strong> · {selectedLoan?.loan_code}</div>
+              <div>
+                {formatDate(cancelTarget.payment_date)} · {cancelTarget.displayInstallment || `#${cancelTarget.installment_number}`} ·{' '}
+                <strong>₹{parseFloat(cancelTarget.amount_received || 0).toLocaleString('en-IN')}</strong>
+              </div>
+            </>
+          }
+          onConfirm={confirmCancelCollection}
+          onClose={() => setCancelTarget(null)}
+        />
       )}
 
       {/* Collection Modal Dialog */}
@@ -2123,24 +1989,27 @@ export default function CollectionPage({ customerType = 'default', initialLoan =
                 <div>
                   <label className="form-label">
                     {lang === 'ta' ? 'ஆவணக் கட்டணம் (₹)' : 'Document Charges (₹)'}
-                    {selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => parseFloat(c.document_charges || 0) > 0) && (
-                      <span style={{ fontSize: '0.75rem', color: 'var(--success)', display: 'block' }}>
-                        ({lang === 'ta' ? 'செலுத்தப்பட்டது' : 'Paid'})
-                      </span>
-                    )}
                   </label>
                   <input
                     type="number"
                     step="0.01"
+                    min="0"
                     className="form-control"
                     value={documentCharges}
                     onChange={(e) => {
                       setDocumentCharges(e.target.value);
                       updatePaymentAmounts(emiPaidAmount, e.target.value);
                     }}
-                    disabled={selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => parseFloat(c.document_charges || 0) > 0)}
-                    placeholder={selectedLoan && selectedLoan.collections && selectedLoan.collections.some(c => parseFloat(c.document_charges || 0) > 0) ? "Paid" : "e.g. 200"}
+                    placeholder="e.g. 200"
                   />
+                  {(() => {
+                    const collectedDoc = (selectedLoan?.collections || []).reduce((sum, c) => sum + parseFloat(c.document_charges || 0), 0);
+                    return collectedDoc > 0 ? (
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginTop: '2px' }}>
+                        {t.previouslyCollectedDocCharges}: ₹{collectedDoc.toLocaleString('en-IN')}
+                      </span>
+                    ) : null;
+                  })()}
                 </div>
               </div>
 

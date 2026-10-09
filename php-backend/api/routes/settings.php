@@ -22,8 +22,7 @@ function handleGetSettings() {
         
         echo json_encode($settings);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -70,8 +69,7 @@ function handleUpdateSettings() {
 
         echo json_encode(["message" => "Settings updated successfully"]);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -88,8 +86,7 @@ function handleGetDisbursementRules() {
         }
         echo json_encode($rows);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -121,8 +118,7 @@ function handleSaveDisbursementRule() {
 
         echo json_encode(["message" => "Disbursement rule saved successfully"]);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -149,8 +145,7 @@ function handleDeleteDisbursementRule($id) {
 
         echo json_encode(["message" => "Disbursement rule deleted successfully"]);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 

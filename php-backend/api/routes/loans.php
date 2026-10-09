@@ -73,6 +73,35 @@ function generateScheduleDates($loanType, $startDateStr, $count, $settings) {
     return $dates;
 }
 
+// Casts loan money fields and attaches each loan's active EMI schedules using a single query.
+function attachSchedulesToLoans($pdo, $loans) {
+    if (empty($loans)) {
+        return $loans;
+    }
+    $loanIds = array_map(function ($l) { return (int)$l['id']; }, $loans);
+    $inClause = implode(',', array_fill(0, count($loanIds), '?'));
+    $stmt = $pdo->prepare("SELECT * FROM emi_schedules WHERE loan_id IN ($inClause) AND is_deleted = 0 ORDER BY loan_id ASC, installment_number ASC");
+    $stmt->execute($loanIds);
+    $byLoan = [];
+    foreach ($stmt->fetchAll() as $s) {
+        $s['amount_due'] = (float)$s['amount_due'];
+        $s['amount_paid'] = (float)$s['amount_paid'];
+        $byLoan[(int)$s['loan_id']][] = $s;
+    }
+    foreach ($loans as $idx => $loan) {
+        $loan['loan_amount'] = (float)$loan['loan_amount'];
+        $loan['emi_amount'] = (float)$loan['emi_amount'];
+        $loan['excess_balance'] = (float)($loan['excess_balance'] ?? 0.00);
+        $loan['document_charges'] = (float)($loan['document_charges'] ?? 0.00);
+        if ($loan['disbursed_amount'] !== null) {
+            $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
+        }
+        $loan['schedules'] = isset($byLoan[(int)$loan['id']]) ? $byLoan[(int)$loan['id']] : [];
+        $loans[$idx] = $loan;
+    }
+    return $loans;
+}
+
 function handleGetLoans() {
     getAuthPayload();
     $pdo = getDbConnection();
@@ -97,20 +126,35 @@ function handleGetLoans() {
         $listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number, COALESCE(c.nominee_name, nom.name) as nominee_name FROM loans l JOIN customers c ON l.customer_id = c.id LEFT JOIN customers nom ON c.nominee_id = nom.id WHERE l.is_deleted = 0';
         
         $params = [];
-        if ($customer_type) {
-            $disbursedCountQuery .= ' AND c.customer_type = ?';
-            $disbursedAmountQuery .= ' AND c.customer_type = ?';
-            $pendingCountQuery .= ' AND c.customer_type = ?';
-            $completedCountQuery .= ' AND c.customer_type = ?';
-            $totalCountQuery .= ' AND c.customer_type = ?';
-            $params[] = $customer_type;
+        if ($customer_type && $customer_type !== 'all') {
+            if ($customer_type === 'default' || $customer_type === 'normal') {
+                $typeFilterClause = " AND c.customer_type IN ('normal', 'default')";
+                $disbursedCountQuery .= $typeFilterClause;
+                $disbursedAmountQuery .= $typeFilterClause;
+                $pendingCountQuery .= $typeFilterClause;
+                $completedCountQuery .= $typeFilterClause;
+                $totalCountQuery .= $typeFilterClause;
+            } else {
+                $typeFilterClause = " AND c.customer_type = ?";
+                $disbursedCountQuery .= $typeFilterClause;
+                $disbursedAmountQuery .= $typeFilterClause;
+                $pendingCountQuery .= $typeFilterClause;
+                $completedCountQuery .= $typeFilterClause;
+                $totalCountQuery .= $typeFilterClause;
+                $params[] = $customer_type;
+            }
         }
 
         $listParams = [];
-        if ($customer_type) {
-            $countQuery .= ' AND c.customer_type = ?';
-            $listQuery .= ' AND c.customer_type = ?';
-            $listParams[] = $customer_type;
+        if ($customer_type && $customer_type !== 'all') {
+            if ($customer_type === 'default' || $customer_type === 'normal') {
+                $countQuery .= " AND c.customer_type IN ('normal', 'default')";
+                $listQuery .= " AND c.customer_type IN ('normal', 'default')";
+            } else {
+                $countQuery .= " AND c.customer_type = ?";
+                $listQuery .= " AND c.customer_type = ?";
+                $listParams[] = $customer_type;
+            }
         }
 
         if ($status === 'disbursed' || $status === 'active') {
@@ -235,8 +279,7 @@ function handleGetLoans() {
             echo $jsonOutput;
         }
     } catch (Throwable $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -264,10 +307,15 @@ function handleSearchLoans() {
         ";
         $params = [$queryStr, $queryStr, $queryStr, $queryStr];
         
-        if ($customer_type) {
-            $query .= " AND (c.customer_type = ? OR l.loan_code LIKE ?)";
-            $params[] = $customer_type;
-            $params[] = $queryStr;
+        if ($customer_type && $customer_type !== 'all') {
+            if ($customer_type === 'default' || $customer_type === 'normal') {
+                $query .= " AND (c.customer_type IN ('normal', 'default') OR l.loan_code LIKE ?)";
+                $params[] = $queryStr;
+            } else {
+                $query .= " AND (c.customer_type = ? OR l.loan_code LIKE ?)";
+                $params[] = $customer_type;
+                $params[] = $queryStr;
+            }
         }
 
         $query .= " ORDER BY l.id DESC";
@@ -276,30 +324,12 @@ function handleSearchLoans() {
         $stmt->execute($params);
         $loans = $stmt->fetchAll();
 
-        // Fetch schedules
-        $schedStmt = $pdo->prepare("SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 ORDER BY installment_number ASC");
-        foreach ($loans as &$loan) {
-            $loan['loan_amount'] = (float)$loan['loan_amount'];
-            $loan['emi_amount'] = (float)$loan['emi_amount'];
-            $loan['excess_balance'] = (float)($loan['excess_balance'] ?? 0.00);
-            $loan['document_charges'] = (float)($loan['document_charges'] ?? 0.00);
-            if ($loan['disbursed_amount'] !== null) {
-                $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
-            }
-            
-            $schedStmt->execute([$loan['id']]);
-            $schedules = $schedStmt->fetchAll();
-            foreach ($schedules as &$s) {
-                $s['amount_due'] = (float)$s['amount_due'];
-                $s['amount_paid'] = (float)$s['amount_paid'];
-            }
-            $loan['schedules'] = $schedules;
-        }
+        // Fetch schedules for all loans in one query (instead of one query per loan)
+        $loans = attachSchedulesToLoans($pdo, $loans);
 
         echo json_encode($loans);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -363,12 +393,36 @@ function handleGetLoanById($id) {
         }
         $loan['collections'] = $collections;
 
+        // Cancelled payments (can be restored from the collection page)
+        $loan['cancelled_collections'] = [];
+        if (collectionsHasCancelTracking()) {
+            $stmt = $pdo->prepare("
+                SELECT c.*, u.name as collector_name, uc.name as cancelled_by_name, es.installment_number
+                FROM collections c
+                LEFT JOIN users u ON c.created_by = u.id
+                LEFT JOIN users uc ON c.cancelled_by = uc.id
+                LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+                WHERE c.loan_id = ? AND c.is_deleted = 1 AND c.cancelled_at IS NOT NULL
+                ORDER BY c.cancelled_at DESC, c.id DESC
+            ");
+            $stmt->execute([$id]);
+            $cancelled = $stmt->fetchAll();
+            foreach ($cancelled as $ci => $cc) {
+                $cancelled[$ci]['amount_received'] = (float)$cc['amount_received'];
+                $cancelled[$ci]['amount_cash'] = (float)$cc['amount_cash'];
+                $cancelled[$ci]['amount_upi'] = (float)$cc['amount_upi'];
+                $cancelled[$ci]['amount_excess'] = (float)($cc['amount_excess'] ?? 0.00);
+                $cancelled[$ci]['document_charges'] = (float)($cc['document_charges'] ?? 0.00);
+            }
+            $loan['cancelled_collections'] = $cancelled;
+        }
+
         // Fetch disbursements history
         $stmt = $pdo->prepare("
             SELECT ld.*, u.name as created_by_name 
             FROM loan_disbursements ld
             LEFT JOIN users u ON ld.created_by = u.id
-            WHERE ld.loan_id = ?
+            WHERE ld.loan_id = ? AND ld.is_deleted = 0
             ORDER BY ld.disbursed_date ASC, ld.id ASC
         ");
         $stmt->execute([$id]);
@@ -383,8 +437,7 @@ function handleGetLoanById($id) {
 
         echo json_encode($loan);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -416,6 +469,8 @@ function handleCreateLoan() {
             $nextId = 1;
 
             // Find last sequential code
+            // Lock the newest loan row so two users creating loans at the same time do not get the same code
+            $pdo->query("SELECT id FROM loans ORDER BY id DESC LIMIT 1 FOR UPDATE");
             $stmt = $pdo->prepare("SELECT loan_code FROM loans WHERE loan_type = ? AND loan_code LIKE ? AND is_deleted = 0 ORDER BY id DESC LIMIT 1");
             $stmt->execute([$loan_type, "$prefix%"]);
             $lastCode = $stmt->fetchColumn();
@@ -493,8 +548,7 @@ function handleCreateLoan() {
         echo json_encode(["message" => "Loan and schedules created successfully", "loan_id" => $loanId, "loan_code" => $finalLoanCode]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -537,7 +591,7 @@ function handleUpdateLoan($id) {
         if ($isDisbursed && $existing['disbursed_date'] && substr($existing['disbursed_date'], 0, 10) < substr($start_date, 0, 10)) {
             $stmt = $pdo->prepare("
                 UPDATE loans 
-                SET disbursed_amount = NULL, disbursed_date = NULL, status = 'pending', updated_by = ?
+                SET disbursed_amount = NULL, disbursed_date = NULL, disbursement_status = 'pending', status = 'active', updated_by = ?
                 WHERE id = ?
             ");
             $stmt->execute([$payload['userId'], $id]);
@@ -551,7 +605,8 @@ function handleUpdateLoan($id) {
             $isDisbursed = false;
             $existing['disbursed_amount'] = null;
             $existing['disbursed_date'] = null;
-            $existing['status'] = 'pending';
+            $existing['disbursement_status'] = 'pending';
+            $existing['status'] = 'active';
         }
 
         // Check if any EMI payment has already been collected
@@ -649,8 +704,7 @@ function handleUpdateLoan($id) {
         echo json_encode(["message" => "Loan agreement updated successfully", "loan_id" => $id, "loan_code" => $finalLoanCode]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -662,7 +716,7 @@ function handleGetLoanDisbursements($id) {
             SELECT ld.*, u.name as created_by_name 
             FROM loan_disbursements ld
             LEFT JOIN users u ON ld.created_by = u.id
-            WHERE ld.loan_id = ?
+            WHERE ld.loan_id = ? AND ld.is_deleted = 0
             ORDER BY ld.disbursed_date ASC, ld.id ASC
         ");
         $stmt->execute([$id]);
@@ -675,8 +729,7 @@ function handleGetLoanDisbursements($id) {
         }
         echo json_encode($rows);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -721,7 +774,7 @@ function handleDisburseLoan($id) {
         }
 
         // Sum existing disbursements
-        $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(disbursed_amount), 0) FROM loan_disbursements WHERE loan_id = ?");
+        $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(disbursed_amount), 0) FROM loan_disbursements WHERE loan_id = ? AND is_deleted = 0");
         $sumStmt->execute([$id]);
         $previousDisbursed = (float)$sumStmt->fetchColumn();
 
@@ -780,8 +833,7 @@ function handleDisburseLoan($id) {
         ]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -837,7 +889,7 @@ function handleUpdateLoanDisbursement($disbursementId) {
         $updStmt->execute([$disbursed_date, $disbursed_amount, $custom_remaining !== null ? $custom_remaining : 0.00, $remarks, $disbursementId]);
 
         // Recalculate total disbursed for this loan
-        $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(disbursed_amount), 0) FROM loan_disbursements WHERE loan_id = ?");
+        $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(disbursed_amount), 0) FROM loan_disbursements WHERE loan_id = ? AND is_deleted = 0");
         $sumStmt->execute([$loanId]);
         $newTotalDisbursed = (float)$sumStmt->fetchColumn();
 
@@ -874,8 +926,7 @@ function handleUpdateLoanDisbursement($disbursementId) {
         echo json_encode(["message" => "Disbursement record updated successfully"]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -885,7 +936,7 @@ function handleDeleteLoanDisbursement($disbursementId) {
     try {
         $pdo->beginTransaction();
 
-        $stmt = $pdo->prepare("SELECT * FROM loan_disbursements WHERE id = ? LIMIT 1");
+        $stmt = $pdo->prepare("SELECT * FROM loan_disbursements WHERE id = ? AND is_deleted = 0 LIMIT 1");
         $stmt->execute([$disbursementId]);
         $existingLog = $stmt->fetch();
 
@@ -898,16 +949,16 @@ function handleDeleteLoanDisbursement($disbursementId) {
 
         $loanId = $existingLog['loan_id'];
 
-        // Delete record
-        $delStmt = $pdo->prepare("DELETE FROM loan_disbursements WHERE id = ?");
+        // Soft delete record
+        $delStmt = $pdo->prepare("UPDATE loan_disbursements SET is_deleted = 1 WHERE id = ?");
         $delStmt->execute([$disbursementId]);
 
         // Recalculate loan total disbursed
-        $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(disbursed_amount), 0) FROM loan_disbursements WHERE loan_id = ?");
+        $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(disbursed_amount), 0) FROM loan_disbursements WHERE loan_id = ? AND is_deleted = 0");
         $sumStmt->execute([$loanId]);
         $newTotalDisbursed = (float)$sumStmt->fetchColumn();
 
-        $stmt = $pdo->prepare("SELECT loan_amount, loan_code FROM loans WHERE id = ? LIMIT 1");
+        $stmt = $pdo->prepare("SELECT loan_amount, agreement_emi, emi_amount, loan_code FROM loans WHERE id = ? LIMIT 1");
         $stmt->execute([$loanId]);
         $loan = $stmt->fetch();
 
@@ -915,16 +966,23 @@ function handleDeleteLoanDisbursement($disbursementId) {
         $remainingBalance = max(0.00, $eligibleAmount - $newTotalDisbursed);
         $disbursementStatus = ($newTotalDisbursed <= 0) ? 'pending' : (($remainingBalance <= 0) ? 'fully_disbursed' : 'partially_disbursed');
 
-        $latestDateStmt = $pdo->prepare("SELECT disbursed_date FROM loan_disbursements WHERE loan_id = ? ORDER BY disbursed_date DESC LIMIT 1");
-        $latestDateStmt->execute([$loanId]);
-        $latestDate = $latestDateStmt->fetchColumn() ?: null;
+        $latestStmt = $pdo->prepare("SELECT disbursed_date, new_emi_amount FROM loan_disbursements WHERE loan_id = ? AND is_deleted = 0 ORDER BY disbursed_date DESC, id DESC LIMIT 1");
+        $latestStmt->execute([$loanId]);
+        $latestDisb = $latestStmt->fetch();
+        $latestDate = $latestDisb ? $latestDisb['disbursed_date'] : null;
+        $latestEmi = ($latestDisb && $latestDisb['new_emi_amount'] !== null) ? (float)$latestDisb['new_emi_amount'] : null;
+
+        // Reset unpaid schedules EMI amount
+        $fallbackEmi = $latestEmi ?: (float)($loan['agreement_emi'] ?: $loan['emi_amount']);
+        $updSchedStmt = $pdo->prepare("UPDATE emi_schedules SET amount_due = ? WHERE loan_id = ? AND status != 'paid' AND is_deleted = 0");
+        $updSchedStmt->execute([$fallbackEmi, $loanId]);
 
         $updLoanStmt = $pdo->prepare("
             UPDATE loans 
-            SET disbursed_amount = ?, disbursed_date = ?, disbursement_status = ?, updated_by = ? 
+            SET disbursed_amount = ?, disbursed_date = ?, emi_amount = ?, disbursement_status = ?, updated_by = ? 
             WHERE id = ?
         ");
-        $updLoanStmt->execute([$newTotalDisbursed, $latestDate, $disbursementStatus, $payload['userId'], $loanId]);
+        $updLoanStmt->execute([$newTotalDisbursed > 0 ? $newTotalDisbursed : null, $latestDate, $fallbackEmi, $disbursementStatus, $payload['userId'], $loanId]);
 
         // Audit Log
         logActivity($pdo, $payload['userId'], 'Disbursement Record Deleted', "Deleted disbursement log entry #{$disbursementId} for loan {$loan['loan_code']}");
@@ -933,8 +991,7 @@ function handleDeleteLoanDisbursement($disbursementId) {
         echo json_encode(["message" => "Disbursement record deleted successfully"]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -982,8 +1039,7 @@ function handleUpdateExcessBalance($id) {
         echo json_encode(["message" => "Excess balance updated successfully", "excess_balance" => $newExcess]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -1026,8 +1082,7 @@ function handleDeleteLoan($id) {
         echo json_encode(["message" => "Loan agreement and its collections deleted successfully"]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -1057,29 +1112,11 @@ function handleGetLoansByNominee() {
         $stmt->execute([$nominee_id, $nominee_id]);
         $loans = $stmt->fetchAll();
 
-        // Fetch schedules
-        $schedStmt = $pdo->prepare("SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 ORDER BY installment_number ASC");
-        foreach ($loans as &$loan) {
-            $loan['loan_amount'] = (float)$loan['loan_amount'];
-            $loan['emi_amount'] = (float)$loan['emi_amount'];
-            $loan['excess_balance'] = (float)($loan['excess_balance'] ?? 0.00);
-            $loan['document_charges'] = (float)($loan['document_charges'] ?? 0.00);
-            if ($loan['disbursed_amount'] !== null) {
-                $loan['disbursed_amount'] = (float)$loan['disbursed_amount'];
-            }
-            
-            $schedStmt->execute([$loan['id']]);
-            $schedules = $schedStmt->fetchAll();
-            foreach ($schedules as &$s) {
-                $s['amount_due'] = (float)$s['amount_due'];
-                $s['amount_paid'] = (float)$s['amount_paid'];
-            }
-            $loan['schedules'] = $schedules;
-        }
+        // Fetch schedules for all loans in one query (instead of one query per loan)
+        $loans = attachSchedulesToLoans($pdo, $loans);
 
         echo json_encode($loans);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }

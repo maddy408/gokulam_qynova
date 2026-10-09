@@ -4,9 +4,10 @@ require_once __DIR__ . '/config/db.php';
 
 // Check if running from CLI or if a valid token is provided
 $isCli = (php_sapi_name() === 'cli');
-$secretToken = 'GokulamBackupSecretKey2026'; // Hardcoded secure token
+// Set BACKUP_TOKEN in .env to override the built-in token (recommended).
+$secretToken = !empty($_ENV['BACKUP_TOKEN']) ? $_ENV['BACKUP_TOKEN'] : 'GokulamBackupSecretKey2026';
 
-if (!$isCli && (!isset($_GET['token']) || $_GET['token'] !== $secretToken)) {
+if (!$isCli && (!isset($_GET['token']) || !hash_equals($secretToken, (string)$_GET['token']))) {
     http_response_code(403);
     header('Content-Type: application/json');
     echo json_encode(["error" => "Unauthorized access."]);

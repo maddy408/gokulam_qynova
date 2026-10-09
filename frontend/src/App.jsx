@@ -10,7 +10,8 @@ import NomineePage from './pages/NomineePage';
 import LoanPage from './pages/LoanPage';
 import ReportsPage from './pages/ReportsPage';
 import SettingsPage from './pages/SettingsPage';
-import { Landmark, UserPlus, UserCheck, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe } from 'lucide-react';
+import CancelledEntriesPage from './pages/CancelledEntriesPage';
+import { Landmark, UserPlus, UserCheck, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe, Ban } from 'lucide-react';
 
 export default function App() {
   const { lang, setLang, t } = useLanguage();
@@ -55,7 +56,7 @@ export default function App() {
       case 'collection':
         return (
           <CollectionPage
-            customerType="default"
+            customerType="normal"
             initialLoan={selectedLoanForCollection}
             onClearInitialLoan={() => setSelectedLoanForCollection(null)}
           />
@@ -76,10 +77,12 @@ export default function App() {
         return <LoanPage />;
       case 'reports':
         return <ReportsPage />;
+      case 'cancelled':
+        return <CancelledEntriesPage />;
       case 'settings':
         return <SettingsPage />;
       default:
-        return <CollectionPage customerType="default" />;
+        return <CollectionPage customerType="normal" />;
     }
   };
 
@@ -144,6 +147,12 @@ export default function App() {
             onClick={() => setCurrentPage('reports')}
           >
             <Users size={18} /> {t.navReports}
+          </button>
+          <button
+            className={`nav-item ${currentPage === 'cancelled' ? 'active' : ''}`}
+            onClick={() => setCurrentPage('cancelled')}
+          >
+            <Ban size={18} /> {t.navCancelled}
           </button>
           {currentUser && (
             <button

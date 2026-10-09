@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCircle2, RefreshCw, User, Eye, RotateCcw, ArrowLeft, Pencil, X } from 'lucide-react';
+import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCircle2, RefreshCw, User, Eye, RotateCcw, ArrowLeft, Pencil, X, Printer } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import DataTablePagination from '../components/DataTablePagination';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
+import ReceiptModal from '../components/ReceiptModal';
+import CancelEntryModal from '../components/CancelEntryModal';
 
 export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
   const { lang, t } = useLanguage();
@@ -48,6 +50,12 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
 
   // Added loans for bulk collections
   const [addedLoans, setAddedLoans] = useState([]);
+  // Optional document charges per loan in the basket: { [loanId]: amount }
+  const [basketDocCharges, setBasketDocCharges] = useState({});
+
+  // Receipt & cancel dialogs
+  const [receiptTarget, setReceiptTarget] = useState(null); // { groupCode, notice }
+  const [cancelSummary, setCancelSummary] = useState(null); // bulk summary row being cancelled
 
   // Payment overall details
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
@@ -227,23 +235,21 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
     }
   };
 
-  const handleCancelBatch = async (groupCode) => {
-    const confirmMsg = lang === 'ta' 
-      ? 'இந்த முழு தொகுப்பு வசூல் பதிவையும் ரத்து செய்ய விரும்புகிறீர்களா? இது அனைத்து கணக்குகளின் தவணைகளையும் முந்தைய நிலைக்கு மாற்றும்.'
-      : 'Are you sure you want to cancel this entire batch repayment? This will rollback the status and excess balances for all affected accounts.';
-      
-    if (!window.confirm(confirmMsg)) return;
+  const handleCancelBatch = (summary) => {
+    setCancelSummary(summary);
+  };
 
-    setRecentLoading(true);
-    try {
-      await api.deleteBulkCollection(groupCode);
-      alert(lang === 'ta' ? 'தொகுப்பு வசூல் வெற்றிகரமாக ரத்து செய்யப்பட்டது!' : 'Batch payment cancelled and rolled back successfully!');
-      fetchRecentSummaries();
-    } catch (err) {
-      alert(err.message || 'ரத்து செய்வதில் பிழை ஏற்பட்டது.');
-    } finally {
-      setRecentLoading(false);
+  // Called from CancelEntryModal with the (optional) reason
+  const confirmCancelBatch = async (reason) => {
+    await api.deleteBulkCollection(cancelSummary.collection_group, reason);
+    setCancelSummary(null);
+    if (selectedSummaryModal && selectedSummaryModal.collection_group === cancelSummary.collection_group) {
+      setSelectedSummaryModal(null);
+      setIsEditingBatch(false);
     }
+    setErrorMsg('');
+    setSuccessMsg(t.cancelledSuccess);
+    fetchRecentSummaries();
   };
 
   const startEditBatch = (summary) => {
@@ -582,6 +588,11 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
   // Remove loan from batch list (removes all schedules for that loanId)
   const removeLoanFromBatch = (loanId) => {
     setAddedLoans(addedLoans.filter(item => item.loanId !== loanId));
+    setBasketDocCharges(prev => {
+      const next = { ...prev };
+      delete next[loanId];
+      return next;
+    });
   };
 
   // Update amount to pay for a loan
@@ -675,7 +686,13 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
 
   // Calculate totals
   const totalPendingDue = addedLoans.reduce((sum, item) => sum + item.pendingAmount, 0);
-  const totalAmountToCollect = addedLoans.reduce((sum, item) => sum + item.amountToPay, 0);
+  const totalEmiToCollect = addedLoans.reduce((sum, item) => sum + item.amountToPay, 0);
+  const basketLoanIds = new Set(addedLoans.map(item => String(item.loanId)));
+  const totalDocCharges = Object.entries(basketDocCharges)
+    .filter(([loanId]) => basketLoanIds.has(String(loanId)))
+    .reduce((sum, [, val]) => sum + (parseFloat(val) || 0), 0);
+  // Grand total collected from the customer (EMI + document charges)
+  const totalAmountToCollect = totalEmiToCollect + totalDocCharges;
 
   // Sync cash / upi splits automatically when payment mode changes or total collected changes
   useEffect(() => {
@@ -731,12 +748,26 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
     const selectedNom = nomineesList.find(n => n.id.toString() === selectedNomineeId?.toString());
     const nomineeName = selectedNom ? selectedNom.name : (selectedNomineeSearch.trim() || null);
 
+    // Document charges of a loan are recorded on its first (lowest) installment in the basket
+    const firstScheduleByLoan = {};
+    addedLoans.forEach(item => {
+      const current = firstScheduleByLoan[item.loanId];
+      if (!current || item.installmentNumber < current.installmentNumber) {
+        firstScheduleByLoan[item.loanId] = item;
+      }
+    });
+
     const payload = {
-      payments: addedLoans.map(item => ({
-        loan_id: item.loanId,
-        emi_schedule_id: item.scheduleId,
-        amount_received: item.amountToPay
-      })),
+      payments: addedLoans.map(item => {
+        const isFirst = firstScheduleByLoan[item.loanId] && firstScheduleByLoan[item.loanId].scheduleId === item.scheduleId;
+        const doc = isFirst ? Math.max(0, parseFloat(basketDocCharges[item.loanId]) || 0) : 0;
+        return {
+          loan_id: item.loanId,
+          emi_schedule_id: item.scheduleId,
+          amount_received: item.amountToPay + doc,
+          document_charges: doc
+        };
+      }),
       total_amount_received: totalAmountToCollect,
       amount_cash: paymentMode === 'Cash' ? totalAmountToCollect : (paymentMode === 'UPI' ? 0.00 : cashVal),
       amount_upi: paymentMode === 'UPI' ? totalAmountToCollect : (paymentMode === 'Cash' ? 0.00 : upiVal),
@@ -749,9 +780,15 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
 
     try {
       const res = await api.collectBulkPayments(payload);
-      setSuccessMsg(`${addedLoans.length} தவணைகள் வெற்றிகரமாக வசூலிக்கப்பட்டன! தொகுதி குறியீடு: ${res.bulk_group}`);
+      setSuccessMsg(lang === 'ta'
+        ? `${addedLoans.length} தவணைகள் வெற்றிகரமாக வசூலிக்கப்பட்டன! தொகுதி குறியீடு: ${res.bulk_group}`
+        : `${addedLoans.length} installments collected successfully! Batch code: ${res.bulk_group}`);
+      if (res && res.bulk_group) {
+        setReceiptTarget({ groupCode: res.bulk_group, notice: t.collectionSavedGiveReceipt });
+      }
       
       setAddedLoans([]);
+      setBasketDocCharges({});
       setRemarks('');
       setSearchQuery('');
       fetchRecentSummaries();
@@ -1041,6 +1078,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
                     <th>{t.customerName}</th>
                     <th>{t.installmentNoOrDate}</th>
                     <th style={{ textAlign: 'right' }}>{t.outstandingBalance}</th>
+                    <th style={{ textAlign: 'right', width: '120px' }}>{t.docChargesShort} (₹)</th>
                     <th style={{ textAlign: 'right', width: '150px' }}>{t.payingAmount}</th>
                   </tr>
                 </thead>
@@ -1089,6 +1127,21 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
                         ₹{group.totalPending.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
                       <td style={{ textAlign: 'right' }}>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          className="form-control"
+                          style={{ textAlign: 'right', padding: '0.35rem 0.5rem', width: '100%' }}
+                          placeholder="0"
+                          value={basketDocCharges[group.loanId] ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setBasketDocCharges(prev => ({ ...prev, [group.loanId]: val }));
+                          }}
+                        />
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
                         <div className="form-control" style={{
                           textAlign: 'right', padding: '0.35rem 0.5rem', fontWeight: 700, color: 'var(--primary)',
                           backgroundColor: 'var(--bg-tertiary)', cursor: 'not-allowed', display: 'inline-block', width: '100%'
@@ -1107,6 +1160,12 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.totalOutstandingBalance}</div>
                 <strong style={{ fontSize: '1.1rem', color: 'var(--text-secondary)' }}>₹{totalPendingDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
+              {totalDocCharges > 0 && (
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.docChargesShort}</div>
+                  <strong style={{ fontSize: '1.1rem', color: 'var(--text-secondary)' }}>₹{totalDocCharges.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                </div>
+              )}
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.totalPayingAmount}</div>
                 <strong style={{ fontSize: '1.25rem', color: 'var(--primary)' }}>₹{totalAmountToCollect.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
@@ -1319,6 +1378,15 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
+                            style={{ padding: '4px 8px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                            onClick={() => setReceiptTarget({ groupCode: summary.collection_group })}
+                            title={t.printReceipt}
+                          >
+                            <Printer size={14} /> {t.receipt}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
                             style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                             onClick={() => setSelectedSummaryModal(summary)}
                             title={t.details}
@@ -1338,7 +1406,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
                             type="button"
                             className="btn btn-danger btn-sm"
                             style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                            onClick={() => handleCancelBatch(summary.collection_group)}
+                            onClick={() => handleCancelBatch(summary)}
                             title={lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
                           >
                             {lang === 'ta' ? 'ரத்துசெய்' : 'Cancel'}
@@ -1601,6 +1669,14 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
                     >
                       <Pencil size={16} /> {lang === 'ta' ? 'தொகுப்பைத் திருத்து (Edit Batch)' : 'Edit Batch'}
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => setReceiptTarget({ groupCode: selectedSummaryModal.collection_group })}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                    >
+                      <Printer size={16} /> {t.printReceipt}
+                    </button>
                   </div>
                   <button
                     type="button"
@@ -1776,6 +1852,30 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
           100% { transform: rotate(360deg); }
         }
       `}</style>
+
+      {receiptTarget && (
+        <ReceiptModal
+          groupCode={receiptTarget.groupCode}
+          notice={receiptTarget.notice}
+          onClose={() => setReceiptTarget(null)}
+        />
+      )}
+
+      {cancelSummary && (
+        <CancelEntryModal
+          summary={
+            <>
+              <div><span className="badge badge-info">{cancelSummary.collection_group}</span></div>
+              <div style={{ marginTop: '4px' }}>
+                {formatDate(cancelSummary.payment_date)} · {cancelSummary.total_loans} {t.accounts} ·{' '}
+                <strong>₹{parseFloat(cancelSummary.total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              </div>
+            </>
+          }
+          onConfirm={confirmCancelBatch}
+          onClose={() => setCancelSummary(null)}
+        />
+      )}
     </div>
   );
 }

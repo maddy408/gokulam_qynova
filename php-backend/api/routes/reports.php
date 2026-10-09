@@ -159,8 +159,7 @@ function handleGetCollectedReport() {
         }
         echo json_encode($rows);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -318,8 +317,7 @@ function handleGetPendingReport() {
         }
         echo json_encode($rows);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -340,10 +338,10 @@ function handleGetAuditLogs() {
     try {
         $unionQuery = "
             SELECT 
-                a.action_type,
+                a.action_type COLLATE utf8mb4_unicode_ci as action_type,
                 a.action_date,
-                IFNULL(u.name, 'System') as staff_name,
-                a.details,
+                IFNULL(u.name, 'System') COLLATE utf8mb4_unicode_ci as staff_name,
+                a.details COLLATE utf8mb4_unicode_ci as details,
                 a.user_id as user_id
             FROM audit_logs a
             LEFT JOIN users u ON a.user_id = u.id
@@ -351,26 +349,26 @@ function handleGetAuditLogs() {
             UNION ALL
 
             SELECT 
-                'Customer Registered' as action_type,
+                'Customer Registered' COLLATE utf8mb4_unicode_ci as action_type,
                 c.created_at as action_date,
-                IFNULL(u.name, 'System') as staff_name,
-                CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')') as details,
+                IFNULL(u.name, 'System') COLLATE utf8mb4_unicode_ci as staff_name,
+                CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')') COLLATE utf8mb4_unicode_ci as details,
                 c.created_by as user_id
             FROM customers c
             LEFT JOIN users u ON c.created_by = u.id
             WHERE NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Customer Registered' 
-                  AND al.details = CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')')
+                  AND al.details COLLATE utf8mb4_unicode_ci = CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')') COLLATE utf8mb4_unicode_ci
             )
 
             UNION ALL
 
             SELECT 
-                'Loan Agreement Created' as action_type,
+                'Loan Agreement Created' COLLATE utf8mb4_unicode_ci as action_type,
                 l.created_at as action_date,
-                IFNULL(u.name, 'System') as staff_name,
-                CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name) as details,
+                IFNULL(u.name, 'System') COLLATE utf8mb4_unicode_ci as staff_name,
+                CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name) COLLATE utf8mb4_unicode_ci as details,
                 l.created_by as user_id
             FROM loans l
             JOIN customers cust ON l.customer_id = cust.id
@@ -378,16 +376,16 @@ function handleGetAuditLogs() {
             WHERE NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Loan Agreement Created' 
-                  AND al.details = CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name)
+                  AND al.details COLLATE utf8mb4_unicode_ci = CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name) COLLATE utf8mb4_unicode_ci
             )
 
             UNION ALL
 
             SELECT 
-                'Loan Disbursed' as action_type,
+                'Loan Disbursed' COLLATE utf8mb4_unicode_ci as action_type,
                 l.updated_at as action_date,
-                IFNULL(u.name, 'System') as staff_name,
-                CONCAT('Disbursed ₹', l.disbursed_amount, ' for loan ', l.loan_code, ' (', cust.name, ')') as details,
+                IFNULL(u.name, 'System') COLLATE utf8mb4_unicode_ci as staff_name,
+                CONCAT('Disbursed ₹', l.disbursed_amount, ' for loan ', l.loan_code, ' (', cust.name, ')') COLLATE utf8mb4_unicode_ci as details,
                 l.updated_by as user_id
             FROM loans l
             JOIN customers cust ON l.customer_id = cust.id
@@ -396,16 +394,16 @@ function handleGetAuditLogs() {
               AND NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Loan Disbursed' 
-                  AND al.details = CONCAT('Disbursed ₹', l.disbursed_amount, ' for loan ', l.loan_code, ' (', cust.name, ')')
+                  AND al.details COLLATE utf8mb4_unicode_ci = CONCAT('Disbursed ₹', l.disbursed_amount, ' for loan ', l.loan_code, ' (', cust.name, ')') COLLATE utf8mb4_unicode_ci
               )
 
             UNION ALL
 
             SELECT 
-                'Payment Collected' as action_type,
+                'Payment Collected' COLLATE utf8mb4_unicode_ci as action_type,
                 col.created_at as action_date,
-                IFNULL(u.name, 'System') as staff_name,
-                CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code) as details,
+                IFNULL(u.name, 'System') COLLATE utf8mb4_unicode_ci as staff_name,
+                CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code) COLLATE utf8mb4_unicode_ci as details,
                 col.created_by as user_id
             FROM collections col
             JOIN loans l ON col.loan_id = l.id
@@ -414,7 +412,7 @@ function handleGetAuditLogs() {
             WHERE NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Payment Collected' 
-                  AND al.details = CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code)
+                  AND al.details COLLATE utf8mb4_unicode_ci = CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code) COLLATE utf8mb4_unicode_ci
             )
         ";
 
@@ -498,8 +496,7 @@ function handleGetAuditLogs() {
 
         echo json_encode($rows);
     } catch (Throwable $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -643,8 +640,7 @@ function handleGetPendingSummaryReport() {
         ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 
     } catch (Throwable $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -796,8 +792,7 @@ function handleGetCustomerCollectedReport() {
         ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 
     } catch (Throwable $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -927,8 +922,7 @@ function handleGetNomineeCollectedReport() {
         ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 
     } catch (Throwable $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 

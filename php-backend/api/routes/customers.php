@@ -81,8 +81,7 @@ function handleGetCustomers() {
 
         echo json_encode($rows);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -111,6 +110,10 @@ function handleCreateCustomer() {
     try {
         $pdo->beginTransaction();
 
+        // Lock the newest customer row so two users adding customers at the same time
+        // cannot generate the same customer code
+        $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1 FOR UPDATE");
+
         // Auto-resolve or create nominee customer if nominee_name is provided without nominee_id
         if (!$nominee_id && !empty($nominee_name)) {
             $findNom = $pdo->prepare("SELECT id, name FROM customers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_deleted = 0 LIMIT 1");
@@ -120,7 +123,7 @@ function handleCreateCustomer() {
                 $nominee_id = (int)$existingNom['id'];
                 $nominee_name = $existingNom['name'];
             } else {
-                $stmtLastNom = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
+                $stmtLastNom = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1 FOR UPDATE");
                 $lastNomId = $stmtLastNom->fetchColumn() ?: 0;
                 $nCustCode = "GFCUST" . str_pad($lastNomId + 1, 4, '0', STR_PAD_LEFT);
                 $insNom = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, '', 'special', ?)");
@@ -174,8 +177,7 @@ function handleCreateCustomer() {
         ]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -202,12 +204,15 @@ function handleUpdateCustomer($id) {
 
     $pdo = getDbConnection();
     try {
+        $pdo->beginTransaction();
+
         // Check existing
         $stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ? AND is_deleted = 0 LIMIT 1");
         $stmt->execute([$id]);
         $existing = $stmt->fetch();
 
         if (!$existing) {
+            $pdo->rollBack();
             http_response_code(404);
             echo json_encode(["error" => "Customer not found"]);
             return;
@@ -222,7 +227,7 @@ function handleUpdateCustomer($id) {
                 $nominee_id = (int)$existingNom['id'];
                 $nominee_name = $existingNom['name'];
             } else {
-                $stmtLastNom = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1");
+                $stmtLastNom = $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1 FOR UPDATE");
                 $lastNomId = $stmtLastNom->fetchColumn() ?: 0;
                 $nCustCode = "GFCUST" . str_pad($lastNomId + 1, 4, '0', STR_PAD_LEFT);
                 $insNom = $pdo->prepare("INSERT INTO customers (customer_code, name, mobile, customer_type, created_by) VALUES (?, ?, '', 'special', ?)");
@@ -248,10 +253,13 @@ function handleUpdateCustomer($id) {
         // Audit Log
         logActivity($pdo, $payload['userId'], 'Customer Updated', "Updated customer details for {$name} ({$existing['customer_code']}).");
 
+        $pdo->commit();
         echo json_encode(["message" => "Customer updated successfully"]);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        sendDbError($e);
     }
 }
 
@@ -315,7 +323,6 @@ function handleDeleteCustomer($id) {
         echo json_encode(["message" => "Customer deleted successfully"]);
     } catch (PDOException $e) {
         $pdo->rollBack();
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }

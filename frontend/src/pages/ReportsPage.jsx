@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { FileDown, Printer, Filter, Calendar, Search, RefreshCw, Landmark, User } from 'lucide-react';
+import { Printer, Filter, Calendar, RefreshCw, User, FileText, FileSpreadsheet } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
 import DataTablePagination from '../components/DataTablePagination';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
+import { printReport, downloadReportPdf, exportReportExcel } from '../utils/reportExport';
 
 export default function ReportsPage() {
   const { t, lang } = useLanguage();
@@ -48,8 +49,8 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(false);
   const [scrollLoading, setScrollLoading] = useState(false);
   const [error, setError] = useState('');
-  const [isPrinting, setIsPrinting] = useState(false);
-  const [fullPrintData, setFullPrintData] = useState([]);
+  const [isPrinting] = useState(false);
+  const [fullPrintData] = useState([]);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -243,201 +244,221 @@ export default function ReportsPage() {
     }
   }, [currentPage]);
 
-  // Helper for CSV escaping
-  const escapeCSV = (val) => {
-    if (val === null || val === undefined) return '';
-    let str = String(val);
-    str = str.replace(/"/g, '""');
-    if (str.includes(',') || str.includes('\n') || str.includes('"')) {
-      return `"${str}"`;
-    }
-    return str;
-  };
+  const [exportBusy, setExportBusy] = useState(''); // '', 'print', 'pdf', 'excel'
 
-  // Export CSV Handler (Exports ALL records across all pages)
-  const handleExportCSV = async () => {
-    let headers = [];
+  // Builds the report (ALL records across all pages, with the current filters and sort order)
+  // used by Print, Download PDF and Export Excel.
+  const buildReport = async () => {
+    const filters = {
+      ...(startDate ? { startDate } : {}),
+      ...(endDate ? { endDate } : {}),
+      loanType,
+      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
+      ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {}),
+      ...(activeTab === 'logs' && statusFilter ? { status: statusFilter } : {}),
+      ...(sortField ? { sortBy: sortField, sortOrder } : {})
+    };
+    const today = getTodayDateString();
+    const sNoLabel = lang === 'ta' ? 'வ.எண்' : 'S.No';
+    const memberName = (name) => (name && name !== 'Staff' && name !== 'Employee') ? name : t.member;
+    const listOf = (res) => (Array.isArray(res) ? res : (res.data || []));
+
+    let title = '';
+    let fileName = '';
+    let columns = [];
     let rows = [];
-    let filename = '';
+    let summary = [];
 
-    const filters = {
-      ...(startDate ? { startDate } : {}),
-      ...(endDate ? { endDate } : {}),
-      loanType,
-      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
-      ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {})
-    };
-
-    try {
-      const sNoLabel = lang === 'ta' ? 'வ.எண்' : 'S.No';
-      if (activeTab === 'collected') {
-        const fullRes = await api.getCollectedReport(filters);
-        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [sNoLabel, t.date, t.fullName, t.customerCode, t.mobileNumber, t.loanCode, t.loanType, t.collectionAmount, t.cashPortion, t.upiPortion, t.mode, t.batchCode, t.collectedBy, t.remarks];
-        rows = fullData.map((c, i) => [
-          i + 1,
-          c.payment_date ? c.payment_date.split(/[T ]/)[0] : '',
-          c.customer_name,
-          c.customer_code,
-          c.mobile,
-          c.loan_code,
-          c.loan_type,
-          c.amount_received,
-          c.amount_cash,
-          c.amount_upi,
-          c.payment_mode,
-          c.collection_group || '',
-          (c.collector_name && c.collector_name !== 'Staff' && c.collector_name !== 'Employee') ? c.collector_name : t.member,
-          c.remarks || ''
-        ]);
-        filename = `Collected_List_All_${new Date().toISOString().split('T')[0]}.csv`;
-      } else if (activeTab === 'customer_collected') {
-        const fullRes = await api.getCustomerCollectedReport(filters);
-        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [sNoLabel, t.customerCode, t.loanCode, t.fullName, t.mobileNumber, t.nominee, t.totalCollectionAmount, t.cashPortion, t.upiPortion, t.paidDate];
-        rows = fullData.map((c, i) => [
-          i + 1,
-          c.customer_code,
-          c.loan_code || '',
-          c.customer_name,
-          c.mobile,
-          c.nominee_name || '',
-          c.total_amount_paid,
-          c.total_cash,
-          c.total_upi,
-          c.last_payment_date ? c.last_payment_date.split(/[T ]/)[0] : ''
-        ]);
-        filename = `Customer_Collection_Summary_All_${new Date().toISOString().split('T')[0]}.csv`;
-      } else if (activeTab === 'nominee_collected') {
-        const fullRes = await api.getNomineeCollectedReport(filters);
-        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [sNoLabel, lang === 'ta' ? 'வாரிசுதாரர் பெயர்' : 'Nominee Name', t.mobileNumber, lang === 'ta' ? 'செலுத்திய வாடிக்கையாளர்கள்' : 'Customers Paid', t.totalCollectionAmount, t.cashPortion, t.upiPortion, t.paidDate];
-        rows = fullData.map((n, i) => [
-          i + 1,
-          n.nominee_name,
-          n.nominee_mobile || '',
-          n.total_customers_paid,
-          n.total_amount_paid,
-          n.total_cash,
-          n.total_upi,
-          n.last_payment_date ? n.last_payment_date.split(/[T ]/)[0] : ''
-        ]);
-        filename = `Nominee_Collection_Summary_${new Date().toISOString().split('T')[0]}.csv`;
-      } else if (activeTab === 'pending') {
-        const fullRes = await api.getPendingReport(filters);
-        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [sNoLabel, t.dueDate, t.fullName, t.mobileNumber, t.nominee, t.customerCode, t.loanCode, t.loanType, t.emiAmount, t.paidAmount, t.outstandingAmount, t.installmentNo, t.disbursedBy];
-        rows = fullData.map((p, i) => [
-          i + 1,
-          p.due_date ? p.due_date.split(/[T ]/)[0] : '',
-          p.customer_name,
-          p.mobile || '',
-          p.nominee_name || '',
-          p.customer_code,
-          p.loan_code,
-          p.loan_type,
-          p.amount_due,
-          p.amount_paid,
-          parseFloat(p.amount_due || 0) - parseFloat(p.amount_paid || 0),
-          `#${p.installment_number}`,
-          (p.disbursed_by_name && p.disbursed_by_name !== 'Staff' && p.disbursed_by_name !== 'Employee') ? p.disbursed_by_name : t.member
-        ]);
-        filename = `Pending_Due_List_All_${new Date().toISOString().split('T')[0]}.csv`;
-      } else if (activeTab === 'pending_summary') {
-        const fullRes = await api.getPendingSummaryReport(filters);
-        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [sNoLabel, t.fullName, t.customerCode, t.mobileNumber, t.nominee, t.loanCode, t.loanType, t.totalLoanAmount, t.disbursedAmountText, t.paidAmount, t.remainingUndisbursedBalance, 'Pending EMIs'];
-        rows = fullData.map((p, i) => [
-          i + 1,
-          p.customer_name,
-          p.customer_code,
-          p.mobile,
-          p.nominee_name || '',
-          p.loan_code,
-          p.loan_type,
-          p.loan_amount,
-          p.disbursed_amount,
-          p.total_paid,
-          p.pending_amount,
-          p.pending_emi_count
-        ]);
-        filename = `Pending_Collections_By_Customer_All_${new Date().toISOString().split('T')[0]}.csv`;
-      } else {
-        const fullRes = await api.getAuditLogs(filters);
-        const fullData = Array.isArray(fullRes) ? fullRes : (fullRes.data || []);
-        headers = [sNoLabel, t.auditAction, t.auditDateTime, t.auditUser, t.auditDetails];
-        rows = fullData.map((l, i) => [
-          i + 1,
-          l.action_type,
-          l.action_date ? new Date(l.action_date).toLocaleString('en-IN') : '',
-          l.staff_name,
-          l.details
-        ]);
-        filename = `Audit_Logs_All_${new Date().toISOString().split('T')[0]}.csv`;
-      }
-
-      const csvContent = "\uFEFF"
-        + [headers.map(escapeCSV).join(","), ...rows.map(row => row.map(escapeCSV).join(","))].join("\n");
-      
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.setAttribute("download", filename);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } catch (err) {
-      console.error('Export CSV error:', err);
-      alert('CSV Export error: ' + err.message);
+    if (activeTab === 'collected') {
+      const res = await api.getCollectedReport(filters);
+      const data = listOf(res);
+      title = lang === 'ta' ? 'வசூல் அறிக்கை' : 'Collection Report';
+      fileName = 'Collected_List';
+      columns = [
+        { header: sNoLabel, type: 'number', width: 6 },
+        { header: t.date, type: 'date', width: 13 },
+        { header: t.fullName, type: 'text', width: 22 },
+        { header: t.customerCode, type: 'text', width: 15, nowrap: true },
+        { header: t.mobileNumber, type: 'text', width: 13, nowrap: true },
+        { header: t.loanCode, type: 'text', width: 10, nowrap: true },
+        { header: t.loanType, type: 'text', width: 10 },
+        { header: t.collectionAmount, type: 'money', width: 14, sum: true },
+        { header: t.cashPortion, type: 'money', width: 12, sum: true },
+        { header: t.upiPortion, type: 'money', width: 12, sum: true },
+        { header: t.mode, type: 'text', width: 10 },
+        { header: t.batchCode, type: 'text', width: 22 },
+        { header: t.collectedBy, type: 'text', width: 14 },
+        { header: t.remarks, type: 'text', width: 24 }
+      ];
+      rows = data.map((c, i) => [
+        i + 1, c.payment_date, c.customer_name, c.customer_code, c.mobile, c.loan_code, c.loan_type,
+        c.amount_received, c.amount_cash, c.amount_upi, c.payment_mode, c.collection_group || '',
+        memberName(c.collector_name), c.remarks || ''
+      ]);
+    } else if (activeTab === 'customer_collected') {
+      const res = await api.getCustomerCollectedReport(filters);
+      const data = listOf(res);
+      title = lang === 'ta' ? 'வாடிக்கையாளர் வசூல் சுருக்கம்' : 'Customer Collection Summary';
+      fileName = 'Customer_Collection_Summary';
+      columns = [
+        { header: sNoLabel, type: 'number', width: 6 },
+        { header: t.customerCode, type: 'text', width: 15, nowrap: true },
+        { header: t.loanCode, type: 'text', width: 14 },
+        { header: t.fullName, type: 'text', width: 22 },
+        { header: t.mobileNumber, type: 'text', width: 13, nowrap: true },
+        { header: t.nominee, type: 'text', width: 20 },
+        { header: t.totalCollectionAmount, type: 'money', width: 15, sum: true },
+        { header: t.cashPortion, type: 'money', width: 12, sum: true },
+        { header: t.upiPortion, type: 'money', width: 12, sum: true },
+        { header: t.paidDate, type: 'date', width: 12 }
+      ];
+      rows = data.map((c, i) => [
+        i + 1, c.customer_code, c.loan_code || '', c.customer_name, c.mobile, c.nominee_name || '',
+        c.total_amount_paid, c.total_cash, c.total_upi, c.last_payment_date
+      ]);
+    } else if (activeTab === 'nominee_collected') {
+      const res = await api.getNomineeCollectedReport(filters);
+      const data = listOf(res);
+      title = lang === 'ta' ? 'வாரிசுதாரர் வசூல் சுருக்கம்' : 'Nominee Collection Summary';
+      fileName = 'Nominee_Collection_Summary';
+      columns = [
+        { header: sNoLabel, type: 'number', width: 6 },
+        { header: lang === 'ta' ? 'வாரிசுதாரர் பெயர்' : 'Nominee Name', type: 'text', width: 22 },
+        { header: t.mobileNumber, type: 'text', width: 13, nowrap: true },
+        { header: lang === 'ta' ? 'செலுத்திய வாடிக்கையாளர்கள்' : 'Customers Paid', type: 'number', width: 12, sum: true },
+        { header: t.totalCollectionAmount, type: 'money', width: 15, sum: true },
+        { header: t.cashPortion, type: 'money', width: 12, sum: true },
+        { header: t.upiPortion, type: 'money', width: 12, sum: true },
+        { header: t.paidDate, type: 'date', width: 12 }
+      ];
+      rows = data.map((n, i) => [
+        i + 1, n.nominee_name, n.nominee_mobile || '', n.total_customers_paid,
+        n.total_amount_paid, n.total_cash, n.total_upi, n.last_payment_date
+      ]);
+    } else if (activeTab === 'pending') {
+      const res = await api.getPendingReport(filters);
+      const data = listOf(res);
+      title = lang === 'ta' ? 'நிலுவை அறிக்கை' : 'Pending Schedule Report';
+      fileName = 'Pending_Due_List';
+      columns = [
+        { header: sNoLabel, type: 'number', width: 6 },
+        { header: t.dueDate, type: 'date', width: 12 },
+        { header: t.fullName, type: 'text', width: 22 },
+        { header: t.mobileNumber, type: 'text', width: 13, nowrap: true },
+        { header: t.nominee, type: 'text', width: 18 },
+        { header: t.customerCode, type: 'text', width: 15, nowrap: true },
+        { header: t.loanCode, type: 'text', width: 10, nowrap: true },
+        { header: t.loanType, type: 'text', width: 10 },
+        { header: t.emiAmount, type: 'money', width: 12, sum: true },
+        { header: t.paidAmount, type: 'money', width: 12, sum: true },
+        { header: t.outstandingAmount, type: 'money', width: 13, sum: true },
+        { header: t.installmentNo, type: 'text', width: 9 },
+        { header: t.disbursedBy, type: 'text', width: 14 }
+      ];
+      rows = data.map((p, i) => [
+        i + 1, p.due_date, p.customer_name, p.mobile || '', p.nominee_name || '', p.customer_code,
+        p.loan_code, p.loan_type, p.amount_due, p.amount_paid,
+        parseFloat(p.amount_due || 0) - parseFloat(p.amount_paid || 0),
+        `#${p.installment_number}`, memberName(p.disbursed_by_name)
+      ]);
+    } else if (activeTab === 'pending_summary') {
+      const res = await api.getPendingSummaryReport(filters);
+      const data = listOf(res);
+      title = lang === 'ta' ? 'வசூல் செய்ய வேண்டிய நிலுவைகள் (வாடிக்கையாளர்)' : 'Pending Collections by Customer';
+      fileName = 'Pending_Collections_By_Customer';
+      columns = [
+        { header: sNoLabel, type: 'number', width: 6 },
+        { header: t.fullName, type: 'text', width: 22 },
+        { header: t.customerCode, type: 'text', width: 15, nowrap: true },
+        { header: t.mobileNumber, type: 'text', width: 13, nowrap: true },
+        { header: t.nominee, type: 'text', width: 18 },
+        { header: t.loanCode, type: 'text', width: 10, nowrap: true },
+        { header: t.loanType, type: 'text', width: 10 },
+        { header: t.totalLoanAmount, type: 'money', width: 14, sum: true },
+        { header: t.disbursedAmountText, type: 'money', width: 14, sum: true },
+        { header: t.paidAmount, type: 'money', width: 13, sum: true },
+        { header: t.remainingUndisbursedBalance, type: 'money', width: 14, sum: true },
+        { header: lang === 'ta' ? 'நிலுவை தவணைகள்' : 'Pending EMIs', type: 'number', width: 10, sum: true }
+      ];
+      rows = data.map((p, i) => [
+        i + 1, p.customer_name, p.customer_code, p.mobile, p.nominee_name || '', p.loan_code, p.loan_type,
+        p.loan_amount, p.disbursed_amount, p.total_paid, p.pending_amount, p.pending_emi_count
+      ]);
+    } else {
+      const res = await api.getAuditLogs(filters);
+      const data = listOf(res);
+      title = lang === 'ta' ? 'தணிக்கை பதிவு' : 'Audit Logs Report';
+      fileName = 'Audit_Logs';
+      columns = [
+        { header: sNoLabel, type: 'number', width: 6 },
+        { header: t.auditAction, type: 'text', width: 22 },
+        { header: t.auditDateTime, type: 'text', width: 20 },
+        { header: t.auditUser, type: 'text', width: 16 },
+        { header: t.auditDetails, type: 'text', width: 70 }
+      ];
+      rows = data.map((l, i) => [
+        i + 1, l.action_type, l.action_date ? new Date(l.action_date).toLocaleString('en-IN') : '', l.staff_name, l.details
+      ]);
     }
+
+    // Filter description shown at the top of the printout / PDF / Excel
+    const meta = [];
+    if (activeTab !== 'pending_summary') {
+      const from = startDate ? formatDate(startDate) : (lang === 'ta' ? 'தொடக்கம்' : 'Start');
+      const to = endDate ? formatDate(endDate) : (lang === 'ta' ? 'இன்று வரை' : 'Till date');
+      meta.push([lang === 'ta' ? 'காலம்' : 'Period', startDate && startDate === endDate ? from : `${from} - ${to}`]);
+    }
+    if (activeTab !== 'logs') {
+      const loanTypeLabel = loanType === 'all' ? t.allChits
+        : loanType === 'weekly' ? t.weekly
+        : loanType === 'monthly' ? t.monthly
+        : (lang === 'ta' ? '80 வார சீட்டு' : '80 Week Chit');
+      meta.push([t.loanType, loanTypeLabel]);
+    }
+    if (selectedCustomerId && selectedCustomerText) meta.push([t.navCustomers, selectedCustomerText]);
+    if (selectedStaffId && activeTab !== 'customer_collected') {
+      const emp = employees.find(e => String(e.id) === String(selectedStaffId));
+      if (emp) meta.push([t.collectedBy, emp.name]);
+    }
+    if (activeTab === 'logs' && statusFilter && statusFilter !== 'all') meta.push([lang === 'ta' ? 'நிலை' : 'Status', statusFilter]);
+
+    const datePart = startDate && endDate && activeTab !== 'pending_summary'
+      ? (startDate === endDate ? startDate : `${startDate}_to_${endDate}`)
+      : today;
+
+    return {
+      title,
+      sheetName: fileName.replace(/_/g, ' '),
+      fileBase: `${fileName}_${datePart}`,
+      meta,
+      summary,
+      columns,
+      rows,
+      totalLabel: lang === 'ta' ? 'மொத்தம்' : 'Total',
+      recordsLabel: lang === 'ta' ? 'பதிவுகள்' : 'Records',
+      pageLabel: lang === 'ta' ? 'பக்கம்' : 'Page',
+      generatedLabel: lang === 'ta' ? 'உருவாக்கிய நேரம்' : 'Generated on',
+      emptyLabel: lang === 'ta' ? 'பதிவுகள் இல்லை' : 'No records found'
+    };
   };
 
-  // Print PDF Trigger
-  const handlePrint = async () => {
-    setLoading(true);
+  const runExport = async (kind) => {
+    setExportBusy(kind);
     setError('');
-    const filters = {
-      ...(startDate ? { startDate } : {}),
-      ...(endDate ? { endDate } : {}),
-      loanType,
-      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
-      ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {})
-    };
-
     try {
-      let data = [];
-      if (activeTab === 'collected') {
-        const res = await api.getCollectedReport(filters);
-        data = res.data || res;
-      } else if (activeTab === 'customer_collected') {
-        const res = await api.getCustomerCollectedReport(filters);
-        data = res.data || res;
-      } else if (activeTab === 'nominee_collected') {
-        const res = await api.getNomineeCollectedReport(filters);
-        data = res.data || res;
-      } else if (activeTab === 'pending') {
-        const res = await api.getPendingReport(filters);
-        data = res.data || res;
-      } else if (activeTab === 'pending_summary') {
-        const res = await api.getPendingSummaryReport(filters);
-        data = res.data || res;
+      const report = await buildReport();
+      if (kind === 'excel') {
+        await exportReportExcel(report);
+      } else if (kind === 'pdf') {
+        await downloadReportPdf(report);
       } else {
-        const res = await api.getAuditLogs();
-        data = res.data || res;
+        await printReport(report);
       }
-      setFullPrintData(data);
-      setIsPrinting(true);
-
-      setTimeout(() => {
-        window.print();
-        setIsPrinting(false);
-        setFullPrintData([]);
-      }, 300);
     } catch (err) {
-      console.error(err);
-      setError('Print preparation error: ' + err.message);
+      console.error('Report export error:', err);
+      setError((lang === 'ta' ? 'ஏற்றுமதி பிழை: ' : 'Export error: ') + (err.message || err));
     } finally {
-      setLoading(false);
+      setExportBusy('');
     }
   };
 
@@ -491,14 +512,15 @@ export default function ReportsPage() {
       <div className="page-header no-print">
         <h1 className="page-title">{t.navReports}</h1>
         <div className="action-buttons">
-          <button className="btn btn-secondary" onClick={handleExportCSV} disabled={loading}>
-            <FileDown size={18} /> {t.exportExcel}
+          <button className="btn btn-secondary" onClick={() => runExport('print')} disabled={loading || !!exportBusy}>
+            {exportBusy === 'print' ? <RefreshCw size={18} style={{ animation: 'spin 1.5s linear infinite' }} /> : <Printer size={18} />} {t.printReport}
           </button>
-          {/* Print PDF commented out for now - can be enabled in future
-          <button className="btn btn-primary" onClick={handlePrint} disabled={loading}>
-            <Printer size={18} /> {t.printPDF}
+          <button className="btn btn-secondary" onClick={() => runExport('pdf')} disabled={loading || !!exportBusy}>
+            {exportBusy === 'pdf' ? <RefreshCw size={18} style={{ animation: 'spin 1.5s linear infinite' }} /> : <FileText size={18} />} {t.downloadPdf}
           </button>
-          */}
+          <button className="btn btn-primary" onClick={() => runExport('excel')} disabled={loading || !!exportBusy}>
+            {exportBusy === 'excel' ? <RefreshCw size={18} style={{ animation: 'spin 1.5s linear infinite' }} /> : <FileSpreadsheet size={18} />} {t.exportExcel}
+          </button>
         </div>
       </div>
 

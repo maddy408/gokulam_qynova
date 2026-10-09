@@ -111,6 +111,11 @@ CREATE TABLE IF NOT EXISTS collections (
     paid_by_nominee_id INT NULL,
     paid_by_nominee_name VARCHAR(255) NULL,
     is_deleted TINYINT(1) DEFAULT 0,
+    cancelled_at DATETIME NULL,
+    cancelled_by INT NULL,
+    cancel_reason VARCHAR(500) NULL,
+    restored_at DATETIME NULL,
+    restored_by INT NULL,
     created_by INT NULL,
     updated_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -142,11 +147,25 @@ CREATE TABLE IF NOT EXISTS loan_disbursements (
     new_emi_amount DECIMAL(15, 2) NULL,
     remaining_balance DECIMAL(15, 2) DEFAULT 0.00,
     remarks TEXT NULL,
+    is_deleted TINYINT(1) DEFAULT 0,
     created_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE,
     FOREIGN KEY (created_by) REFERENCES users(id)
 );
+
+-- 9. Audit Logs Table
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    action_type VARCHAR(100) NOT NULL,
+    action_date TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+    user_id INT NULL,
+    details TEXT DEFAULT NULL,
+    INDEX idx_audit_user (user_id),
+    INDEX idx_audit_action_type (action_type),
+    INDEX idx_audit_date (action_date),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_cust_deleted ON customers (is_deleted);
@@ -157,8 +176,16 @@ CREATE INDEX IF NOT EXISTS idx_cust_mobile ON customers (mobile);
 CREATE INDEX IF NOT EXISTS idx_loans_deleted ON loans (is_deleted);
 CREATE INDEX IF NOT EXISTS idx_loans_type ON loans (loan_type);
 CREATE INDEX IF NOT EXISTS idx_loans_status ON loans (status);
+CREATE INDEX IF NOT EXISTS idx_loans_cust_del ON loans (customer_id, is_deleted);
 
 CREATE INDEX IF NOT EXISTS idx_emi_deleted ON emi_schedules (is_deleted);
 CREATE INDEX IF NOT EXISTS idx_emi_status ON emi_schedules (status);
+CREATE INDEX IF NOT EXISTS idx_emi_due_date ON emi_schedules (due_date);
+CREATE INDEX IF NOT EXISTS idx_emi_loan_del ON emi_schedules (loan_id, is_deleted);
 
 CREATE INDEX IF NOT EXISTS idx_coll_deleted ON collections (is_deleted);
+CREATE INDEX IF NOT EXISTS idx_coll_payment_date ON collections (payment_date);
+CREATE INDEX IF NOT EXISTS idx_coll_group ON collections (collection_group);
+CREATE INDEX IF NOT EXISTS idx_coll_loan_del ON collections (loan_id, is_deleted);
+CREATE INDEX IF NOT EXISTS idx_coll_cancelled ON collections (is_deleted, cancelled_at);
+CREATE INDEX IF NOT EXISTS idx_disb_loan_del ON loan_disbursements (loan_id, is_deleted);

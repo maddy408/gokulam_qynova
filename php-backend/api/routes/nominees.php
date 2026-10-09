@@ -68,8 +68,7 @@ function handleGetNomineesSummary() {
             ]
         ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     } catch (Throwable $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -126,7 +125,6 @@ function handleGetNomineeCustomers() {
             "total" => count($rows)
         ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     } catch (Throwable $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }

@@ -51,8 +51,7 @@ function handleLogin() {
             ]
         ]);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -80,8 +79,7 @@ function handleVerify() {
             ]
         ]);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -110,16 +108,23 @@ function handleChangePassword() {
         }
 
         $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
-        $stmt = $pdo->prepare("UPDATE users SET password = ? WHERE id = ?");
-        $stmt->execute([$newHash, $payload['userId']]);
+        // Invalidate other sessions and update to fresh token
+        $newPayload = [
+            "userId" => $user['id'],
+            "username" => $user['username'],
+            "role" => $user['role']
+        ];
+        $newToken = JWT::sign($newPayload);
+
+        $stmt = $pdo->prepare("UPDATE users SET password = ?, last_token = ? WHERE id = ?");
+        $stmt->execute([$newHash, $newToken, $payload['userId']]);
 
         // Audit Log
         logActivity($pdo, $payload['userId'], 'Password Changed', "User {$user['name']} changed their account password.");
 
-        echo json_encode(["message" => "Password updated successfully"]);
+        echo json_encode(["message" => "Password updated successfully", "token" => $newToken]);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -131,8 +136,7 @@ function handleLogout() {
         $stmt->execute([$payload['userId']]);
         echo json_encode(["message" => "Logged out successfully"]);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }
 
@@ -144,7 +148,6 @@ function handleGetUsers() {
         $rows = $stmt->fetchAll();
         echo json_encode($rows);
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
+        sendDbError($e);
     }
 }

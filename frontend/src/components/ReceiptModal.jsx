@@ -1,0 +1,120 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Printer, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { api } from '../services/api';
+import { useLanguage } from '../i18n/LanguageContext';
+import { buildReceiptHtml } from '../utils/receipt';
+
+/**
+ * Shows a customer receipt (single payment or bulk entry) with Print support.
+ *
+ * Props:
+ *  - collectionId: id of a single payment (a payment that belongs to a bulk entry prints the whole bulk receipt)
+ *  - groupCode:    bulk entry code (BULK-...)
+ *  - notice:       optional message shown above the preview (e.g. "Collection saved")
+ *  - onClose:      close handler
+ */
+export default function ReceiptModal({ collectionId = null, groupCode = null, notice = '', onClose }) {
+  const { lang, t } = useLanguage();
+  const [receipt, setReceipt] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [perCustomer, setPerCustomer] = useState(false);
+  const iframeRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    api.getReceipt(groupCode ? { group: groupCode } : { id: collectionId })
+      .then(data => {
+        if (active) setReceipt(data);
+      })
+      .catch(err => {
+        if (active) setError(err.message || (lang === 'ta' ? 'ரசீதைப் பெற முடியவில்லை' : 'Unable to load receipt'));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [collectionId, groupCode, lang]);
+
+  const html = useMemo(
+    () => (receipt ? buildReceiptHtml(receipt, { lang, perCustomer }) : ''),
+    [receipt, lang, perCustomer]
+  );
+
+  const handlePrint = () => {
+    const frame = iframeRef.current;
+    if (!frame || !frame.contentWindow) return;
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  };
+
+  return (
+    <div className="modal-overlay no-print" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal-content" style={{ maxWidth: '620px', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }}>
+        <div className="modal-header" style={{ marginBottom: '0.75rem' }}>
+          <h3 className="modal-title">
+            {t.receipt}{receipt ? ` · ${receipt.receipt_no}` : ''}
+          </h3>
+          <button type="button" className="modal-close" onClick={onClose} aria-label={t.close}>×</button>
+        </div>
+
+        {notice && (
+          <div className="alert alert-success" style={{ padding: '0.5rem 0.75rem' }}>
+            <CheckCircle2 size={18} /> {notice}
+          </div>
+        )}
+
+        {error && (
+          <div className="alert alert-danger" style={{ padding: '0.5rem 0.75rem' }}>
+            <AlertCircle size={18} /> {error}
+          </div>
+        )}
+
+        {loading ? (
+          <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+            <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
+          </div>
+        ) : receipt && (
+          <>
+            {receipt.customer_count > 1 && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', marginBottom: '0.5rem', cursor: 'pointer' }}>
+                <input type="checkbox" checked={perCustomer} onChange={(e) => setPerCustomer(e.target.checked)} />
+                {t.separateReceiptPerCustomer} ({receipt.customer_count})
+              </label>
+            )}
+            <iframe
+              ref={iframeRef}
+              title="receipt-preview"
+              srcDoc={html}
+              style={{
+                width: '100%',
+                flex: 1,
+                minHeight: '420px',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--border-radius-sm)',
+                background: '#fff'
+              }}
+            />
+          </>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.85rem' }}>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            {t.close}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handlePrint}
+            disabled={loading || !receipt}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+          >
+            <Printer size={16} /> {t.printReceipt}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -34,18 +34,32 @@ function getDbConnection() {
             $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
             $pdo->exec("SET NAMES utf8mb4");
             
-            // Set aggressive session timeout so idle/stale connections are automatically closed by MySQL within 30s
-            try {
-                $pdo->exec("SET SESSION wait_timeout = 30");
-                $pdo->exec("SET SESSION interactive_timeout = 30");
-            } catch (Throwable $t) {
-                // Ignore if session variable set fails
-            }
         } catch (PDOException $e) {
+            error_log("Database connection failure: " . $e->getMessage());
             http_response_code(500);
-            echo json_encode(["error" => "Database connection failure: " . $e->getMessage()]);
+            echo json_encode(["error" => "Database connection failure. Please try again shortly."]);
             exit(1);
         }
     }
     return $pdo;
+}
+
+// True when the cancel/restore tracking columns exist on `collections`
+// (added by migrations/20261009_225153_add_collection_cancel_restore_tracking.sql).
+// Lets the app keep working (with cancel history disabled) if the code is deployed before the migration runs.
+function collectionsHasCancelTracking() {
+    static $hasTracking = null;
+    if ($hasTracking === null) {
+        try {
+            $stmt = getDbConnection()->query("
+                SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'collections'
+                  AND COLUMN_NAME IN ('cancelled_at', 'cancelled_by', 'cancel_reason', 'restored_at', 'restored_by')
+            ");
+            $hasTracking = ((int)$stmt->fetchColumn() === 5);
+        } catch (Throwable $e) {
+            $hasTracking = false;
+        }
+    }
+    return $hasTracking;
 }

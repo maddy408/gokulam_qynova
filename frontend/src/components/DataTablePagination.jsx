@@ -27,7 +27,7 @@ export default function DataTablePagination({
   return (
     <div className="pagination-container no-print" style={{
       display: 'flex',
-      justify: 'space-between',
+      justifyContent: 'space-between',
       alignItems: 'center',
       flexWrap: 'wrap',
       gap: '0.75rem',

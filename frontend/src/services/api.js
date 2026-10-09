@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL || 'https://devapi.gokulfinance.qynova.in/api';
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://api.gokulfinance.qynova.in/api' : 'https://devapi.gokulfinance.qynova.in/api');
 
 const getHeaders = () => {
   const token = localStorage.getItem('gokulam_token');
@@ -8,9 +8,9 @@ const getHeaders = () => {
   };
 };
 
-const handleResponse = async (response) => {
-  if (response.status === 401) {
-    // Session is invalid (e.g. logged in on another device or expired)
+const handleResponse = async (response, { isLogin = false } = {}) => {
+  if (response.status === 401 && !isLogin) {
+    // Session is invalid (e.g. logged in on another device, logged out or expired)
     localStorage.removeItem('gokulam_token');
     localStorage.removeItem('gokulam_user');
     window.location.reload();
@@ -28,6 +28,27 @@ const handleResponse = async (response) => {
   return response.json();
 };
 
+// Builds a query string, skipping empty values
+const toQuery = (filters = {}) => {
+  const params = new URLSearchParams();
+  Object.keys(filters).forEach(key => {
+    if (filters[key] !== undefined && filters[key] !== null && filters[key] !== '') {
+      params.append(key, filters[key]);
+    }
+  });
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+};
+
+const request = async (path, { method = 'GET', body } = {}) => {
+  const options = { method, headers: getHeaders() };
+  if (body !== undefined) {
+    options.body = JSON.stringify(body);
+  }
+  const res = await fetch(`${API_URL}${path}`, options);
+  return handleResponse(res);
+};
+
 export const api = {
   // Authentication
   login: async (username, password) => {
@@ -36,7 +57,8 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password })
     });
-    const data = await handleResponse(res);
+    // A 401 here means wrong username/password: show the message instead of reloading the page
+    const data = await handleResponse(res, { isLogin: true });
     if (data.token) {
       localStorage.setItem('gokulam_token', data.token);
       localStorage.setItem('gokulam_user', JSON.stringify(data.user));
@@ -67,377 +89,98 @@ export const api = {
     return !!localStorage.getItem('gokulam_token');
   },
 
-  getUsers: async () => {
-    const res = await fetch(`${API_URL}/auth/users`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
+  getUsers: () => request('/auth/users'),
 
   changePassword: async (oldPassword, newPassword) => {
-    const res = await fetch(`${API_URL}/auth/change-password`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({ oldPassword, newPassword })
-    });
-    return handleResponse(res);
+    const data = await request('/auth/change-password', { method: 'POST', body: { oldPassword, newPassword } });
+    // The server issues a fresh session token after a password change (other devices are logged out)
+    if (data && data.token) {
+      localStorage.setItem('gokulam_token', data.token);
+    }
+    return data;
   },
 
   // Settings
-  getSettings: async () => {
-    const res = await fetch(`${API_URL}/app-settings`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  updateSettings: async (settings) => {
-    const res = await fetch(`${API_URL}/app-settings`, {
-      method: 'PUT',
-      headers: getHeaders(),
-      body: JSON.stringify(settings)
-    });
-    return handleResponse(res);
-  },
+  getSettings: () => request('/app-settings'),
+  updateSettings: (settings) => request('/app-settings', { method: 'PUT', body: settings }),
 
   // Customers
-  getCustomers: async (filters = {}) => {
-    const params = new URLSearchParams();
-    Object.keys(filters).forEach(key => {
-      if (filters[key] !== undefined && filters[key] !== null && filters[key] !== '') {
-        params.append(key, filters[key]);
-      }
-    });
-    const queryString = params.toString();
-    const url = queryString ? `${API_URL}/customers?${queryString}` : `${API_URL}/customers`;
-    const res = await fetch(url, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  createCustomer: async (customer) => {
-    const res = await fetch(`${API_URL}/customers`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(customer)
-    });
-    return handleResponse(res);
-  },
-
-  updateCustomer: async (id, customer) => {
-    const res = await fetch(`${API_URL}/customers/${id}`, {
-      method: 'PUT',
-      headers: getHeaders(),
-      body: JSON.stringify(customer)
-    });
-    return handleResponse(res);
-  },
-
-  deleteCustomer: async (id, cascade) => {
-    const res = await fetch(`${API_URL}/customers/${id}?cascade=${cascade}`, {
-      method: 'DELETE',
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
+  getCustomers: (filters = {}) => request(`/customers${toQuery(filters)}`),
+  createCustomer: (customer) => request('/customers', { method: 'POST', body: customer }),
+  updateCustomer: (id, customer) => request(`/customers/${id}`, { method: 'PUT', body: customer }),
+  deleteCustomer: (id, cascade) => request(`/customers/${id}?cascade=${cascade}`, { method: 'DELETE' }),
 
   // Loans
-  getLoans: async (filters = {}) => {
-    const params = new URLSearchParams();
-    Object.keys(filters).forEach(key => {
-      if (filters[key] !== undefined && filters[key] !== null && filters[key] !== '') {
-        params.append(key, filters[key]);
-      }
-    });
-    const queryString = params.toString();
-    const url = queryString ? `${API_URL}/loans?${queryString}` : `${API_URL}/loans`;
-    const res = await fetch(url, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
+  getLoans: (filters = {}) => request(`/loans${toQuery(filters)}`),
+  getLoanById: (id) => request(`/loans/${id}`),
+  createLoan: (loan) => request('/loans', { method: 'POST', body: loan }),
+  updateLoan: (id, payload) => request(`/loans/${id}`, { method: 'PUT', body: payload }),
+  deleteLoan: (id) => request(`/loans/${id}`, { method: 'DELETE' }),
 
-  getLoanById: async (id) => {
-    const res = await fetch(`${API_URL}/loans/${id}`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  createLoan: async (loan) => {
-    const res = await fetch(`${API_URL}/loans`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(loan)
-    });
-    return handleResponse(res);
-  },
-
-  updateLoan: async (id, payload) => {
-    const res = await fetch(`${API_URL}/loans/${id}`, {
-      method: 'PUT',
-      headers: getHeaders(),
-      body: JSON.stringify(payload)
-    });
-    return handleResponse(res);
-  },
-
-  deleteLoan: async (id) => {
-    const res = await fetch(`${API_URL}/loans/${id}`, {
-      method: 'DELETE',
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  searchLoans: async (query, customerType) => {
+  searchLoans: (query, customerType) => {
     const params = new URLSearchParams({ q: query });
     if (customerType) {
       params.append('customer_type', customerType);
     }
-    const res = await fetch(`${API_URL}/loans/search?${params.toString()}`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
+    return request(`/loans/search?${params.toString()}`);
   },
 
-  getLoansByNominee: async (nomineeId) => {
-    const res = await fetch(`${API_URL}/loans/by-nominee?nominee_id=${nomineeId}`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
+  getLoansByNominee: (nomineeId) => request(`/loans/by-nominee?nominee_id=${nomineeId}`),
 
-  disburseLoan: async (loanId, payload) => {
-    const res = await fetch(`${API_URL}/loans/${loanId}/disburse`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload)
-    });
-    return handleResponse(res);
-  },
+  updateLoanExcessBalance: (loanId, payload) =>
+    request(`/loans/${loanId}/excess-balance`, { method: 'PUT', body: payload }),
 
-  getLoanDisbursements: async (loanId) => {
-    const res = await fetch(`${API_URL}/loans/${loanId}/disbursements`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  updateLoanDisbursement: async (disbursementId, payload) => {
-    const res = await fetch(`${API_URL}/loans/disbursements/${disbursementId}`, {
-      method: 'PUT',
-      headers: getHeaders(),
-      body: JSON.stringify(payload)
-    });
-    return handleResponse(res);
-  },
-
-  deleteLoanDisbursement: async (disbursementId) => {
-    const res = await fetch(`${API_URL}/loans/disbursements/${disbursementId}`, {
-      method: 'DELETE',
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
+  // Loan disbursements
+  disburseLoan: (loanId, payload) => request(`/loans/${loanId}/disburse`, { method: 'POST', body: payload }),
+  getLoanDisbursements: (loanId) => request(`/loans/${loanId}/disbursements`),
+  updateLoanDisbursement: (disbursementId, payload) =>
+    request(`/loans/disbursements/${disbursementId}`, { method: 'PUT', body: payload }),
+  deleteLoanDisbursement: (disbursementId) =>
+    request(`/loans/disbursements/${disbursementId}`, { method: 'DELETE' }),
 
   // Collections
-  collectPayment: async (payment) => {
-    const res = await fetch(`${API_URL}/collections`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payment)
-    });
-    return handleResponse(res);
-  },
+  collectPayment: (payment) => request('/collections', { method: 'POST', body: payment }),
+  collectBulkPayments: (payload) => request('/collections/bulk', { method: 'POST', body: payload }),
+  getBulkSummary: () => request('/collections/bulk-summary'),
+  updateCollection: (id, payload) => request(`/collections/${id}`, { method: 'PUT', body: payload }),
+  updateBulkCollection: (groupCode, payload) =>
+    request(`/collections/bulk/${groupCode}`, { method: 'PUT', body: payload }),
 
-  collectBulkPayments: async (payload) => {
-    const res = await fetch(`${API_URL}/collections/bulk`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload)
-    });
-    return handleResponse(res);
-  },
+  // Cancel a payment (optional reason is stored and shown in Cancelled Entries)
+  deleteCollection: (id, reason = '') =>
+    request(`/collections/${id}`, { method: 'DELETE', body: { reason } }),
+  deleteBulkCollection: (groupCode, reason = '') =>
+    request(`/collections/bulk/${groupCode}`, { method: 'DELETE', body: { reason } }),
 
-  getBulkSummary: async () => {
-    const res = await fetch(`${API_URL}/collections/bulk-summary`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
+  // Cancelled entries & restore
+  getCancelledCollections: (filters = {}) => request(`/collections/cancelled${toQuery(filters)}`),
+  restoreCollection: (id) => request(`/collections/${id}/restore`, { method: 'POST', body: {} }),
+  restoreBulkCollection: (groupCode) =>
+    request(`/collections/bulk/${groupCode}/restore`, { method: 'POST', body: {} }),
+
+  // Receipt data for a single payment (id) or a bulk entry (group)
+  getReceipt: ({ id, group } = {}) => request(`/collections/receipt${toQuery({ id, group })}`),
 
   // Nominees Directory
-  getNominees: async (filters = {}) => {
-    const params = new URLSearchParams(filters);
-    const res = await fetch(`${API_URL}/nominees?${params.toString()}`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  getNomineeCustomers: async (params = {}) => {
-    const query = new URLSearchParams(params);
-    const res = await fetch(`${API_URL}/nominees/customers?${query.toString()}`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
+  getNominees: (filters = {}) => request(`/nominees?${new URLSearchParams(filters).toString()}`),
+  getNomineeCustomers: (params = {}) => request(`/nominees/customers?${new URLSearchParams(params).toString()}`),
 
   // Dashboard
-  getDashboardStats: async () => {
-    const res = await fetch(`${API_URL}/dashboard/stats`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
+  getDashboardStats: () => request('/dashboard/stats'),
 
   // Reports
-  getCollectedReport: async (filters) => {
-    const params = new URLSearchParams(filters);
-    const res = await fetch(`${API_URL}/reports/collected?${params.toString()}`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
+  getCollectedReport: (filters) => request(`/reports/collected?${new URLSearchParams(filters).toString()}`),
+  getCustomerCollectedReport: (filters = {}) =>
+    request(`/reports/customer-collected?${new URLSearchParams(filters).toString()}`),
+  getNomineeCollectedReport: (filters = {}) =>
+    request(`/reports/nominee-collected?${new URLSearchParams(filters).toString()}`),
+  getPendingReport: (filters) => request(`/reports/pending?${new URLSearchParams(filters).toString()}`),
+  getPendingSummaryReport: (filters = {}) =>
+    request(`/reports/pending-summary?${new URLSearchParams(filters).toString()}`),
+  getAuditLogs: (filters = {}) => request(`/reports/audit-logs${toQuery(filters)}`),
 
-  getCustomerCollectedReport: async (filters = {}) => {
-    const params = new URLSearchParams(filters);
-    const res = await fetch(`${API_URL}/reports/customer-collected?${params.toString()}`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  getNomineeCollectedReport: async (filters = {}) => {
-    const params = new URLSearchParams(filters);
-    const res = await fetch(`${API_URL}/reports/nominee-collected?${params.toString()}`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  getPendingReport: async (filters) => {
-    const params = new URLSearchParams(filters);
-    const res = await fetch(`${API_URL}/reports/pending?${params.toString()}`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  getPendingSummaryReport: async (filters = {}) => {
-    const params = new URLSearchParams(filters);
-    const res = await fetch(`${API_URL}/reports/pending-summary?${params.toString()}`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  getAuditLogs: async (filters = {}) => {
-    const params = new URLSearchParams();
-    Object.keys(filters).forEach(key => {
-      if (filters[key] !== undefined && filters[key] !== null && filters[key] !== '') {
-        params.append(key, filters[key]);
-      }
-    });
-    const queryString = params.toString();
-    const url = queryString ? `${API_URL}/reports/audit-logs?${queryString}` : `${API_URL}/reports/audit-logs`;
-    const res = await fetch(url, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  // Chit Disbursement Settings & Execution
-  getDisbursementRules: async () => {
-    const res = await fetch(`${API_URL}/app-settings/disbursement`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  saveDisbursementRule: async (rule) => {
-    const res = await fetch(`${API_URL}/app-settings/disbursement`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(rule)
-    });
-    return handleResponse(res);
-  },
-
-  deleteDisbursementRule: async (id) => {
-    const res = await fetch(`${API_URL}/app-settings/disbursement/${id}`, {
-      method: 'DELETE',
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  disburseLoan: async (loanId, payload) => {
-    const res = await fetch(`${API_URL}/loans/${loanId}/disburse`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload)
-    });
-    return handleResponse(res);
-  },
-
-  getLoanDisbursements: async (loanId) => {
-    const res = await fetch(`${API_URL}/loans/${loanId}/disbursements`, {
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  updateLoanDisbursement: async (disbursementId, payload) => {
-    const res = await fetch(`${API_URL}/loans/disbursements/${disbursementId}`, {
-      method: 'PUT',
-      headers: getHeaders(),
-      body: JSON.stringify(payload)
-    });
-    return handleResponse(res);
-  },
-
-  deleteLoanDisbursement: async (disbursementId) => {
-    const res = await fetch(`${API_URL}/loans/disbursements/${disbursementId}`, {
-      method: 'DELETE',
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  updateCollection: async (id, payload) => {
-    const res = await fetch(`${API_URL}/collections/${id}`, {
-      method: 'PUT',
-      headers: getHeaders(),
-      body: JSON.stringify(payload)
-    });
-    return handleResponse(res);
-  },
-
-  updateBulkCollection: async (groupCode, payload) => {
-    const res = await fetch(`${API_URL}/collections/bulk/${groupCode}`, {
-      method: 'PUT',
-      headers: getHeaders(),
-      body: JSON.stringify(payload)
-    });
-    return handleResponse(res);
-  },
-
-  deleteCollection: async (id) => {
-    const res = await fetch(`${API_URL}/collections/${id}`, {
-      method: 'DELETE',
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  },
-
-  deleteBulkCollection: async (groupCode) => {
-    const res = await fetch(`${API_URL}/collections/bulk/${groupCode}`, {
-      method: 'DELETE',
-      headers: getHeaders()
-    });
-    return handleResponse(res);
-  }
+  // Chit Disbursement Settings
+  getDisbursementRules: () => request('/app-settings/disbursement'),
+  saveDisbursementRule: (rule) => request('/app-settings/disbursement', { method: 'POST', body: rule }),
+  deleteDisbursementRule: (id) => request(`/app-settings/disbursement/${id}`, { method: 'DELETE' })
 };

@@ -1,5 +1,7 @@
 <?php
-define('JWT_SECRET', 'gokulam_finance_secret_key');
+if (!defined('JWT_SECRET')) {
+    define('JWT_SECRET', getenv('JWT_SECRET') ?: ($_ENV['JWT_SECRET'] ?? 'gokulam_finance_secret_key'));
+}
 
 class JWT {
     public static function sign($payload, $secret = JWT_SECRET, $expiry = 86400) {
