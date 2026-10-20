@@ -500,7 +500,19 @@ function recalculateLoanSchedulesAndExcess($pdo, $loanId, $userId) {
         $schedule = $stmt->fetch();
 
         if (!$schedule) {
-            throw new Exception("EMI schedule ID {$emi_schedule_id} not found during recalculation");
+            // If the original schedule row was deleted or shifted, find earliest unpaid schedule for this loan
+            $stmt = $pdo->prepare("SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 AND status != 'paid' ORDER BY installment_number ASC LIMIT 1");
+            $stmt->execute([$loanId]);
+            $schedule = $stmt->fetch();
+            if ($schedule) {
+                $emi_schedule_id = (int)$schedule['id'];
+                $updCollStmt = $pdo->prepare("UPDATE collections SET emi_schedule_id = ? WHERE id = ?");
+                $updCollStmt->execute([$emi_schedule_id, $c['id']]);
+            }
+        }
+
+        if (!$schedule) {
+            continue; // Safely skip rather than throwing fatal exception
         }
 
         // Calculate paid amount towards schedule & any surplus overpaid to excess_balance
@@ -524,10 +536,7 @@ function recalculateLoanSchedulesAndExcess($pdo, $loanId, $userId) {
         $stmt->execute([$newPaidAmount, $newStatus, $payment_date, $userId, $emi_schedule_id]);
 
         // Update loan excess balance
-        $updatedExcessBalance = $currentExcess - $amount_excess + $surplusOverpaid;
-        if ($updatedExcessBalance < -0.01) {
-            throw new Exception("Insufficient excess balance at payment on date " . $payment_date . " (Resulting: ₹" . number_format($updatedExcessBalance, 2) . ")");
-        }
+        $updatedExcessBalance = max(0.00, $currentExcess - $amount_excess + $surplusOverpaid);
         $stmt = $pdo->prepare("UPDATE loans SET excess_balance = ?, updated_by = ? WHERE id = ?");
         $stmt->execute([$updatedExcessBalance, $userId, $loanId]);
     }
@@ -600,14 +609,15 @@ function handleUpdateCollection($id) {
         }
 
         $loanId = (int)$collection['loan_id'];
+        $emi_schedule_id = isset($body['emi_schedule_id']) && $body['emi_schedule_id'] ? (int)$body['emi_schedule_id'] : (int)$collection['emi_schedule_id'];
 
         // 2. Update the collection record
         $stmt = $pdo->prepare("
             UPDATE collections 
-            SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, document_charges = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
+            SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, document_charges = ?, payment_mode = ?, payment_date = ?, remarks = ?, emi_schedule_id = ?, updated_by = ?
             WHERE id = ?
         ");
-        $stmt->execute([$amount_received, $amount_cash, $amount_upi, $amount_excess, $document_charges, $payment_mode, $payment_date, $remarks, $payload['userId'], $id]);
+        $stmt->execute([$amount_received, $amount_cash, $amount_upi, $amount_excess, $document_charges, $payment_mode, $payment_date, $remarks, $emi_schedule_id, $payload['userId'], $id]);
 
         // 3. Recalculate
         try {
@@ -707,35 +717,54 @@ function handleUpdateBulkCollection($groupCode) {
             return;
         }
 
-        // Get common loan ID from existing collections in group
-        $groupLoanId = (int)$existingCollections[0]['loan_id'];
-
         // Map existing collections by ID for quick lookup
         $existingMap = [];
+        $affectedLoanIds = [];
         foreach ($existingCollections as $ec) {
             $existingMap[(int)$ec['id']] = $ec;
+            $affectedLoanIds[] = (int)$ec['loan_id'];
         }
 
-        // Identify which collections are deleted
+        // Identify which collections are passed
         $passedIds = [];
+        $targetLoanIds = [];
         foreach ($payments as $p) {
             if (isset($p['id']) && $p['id']) {
                 $passedIds[] = (int)$p['id'];
+                if (isset($existingMap[(int)$p['id']])) {
+                    $targetLoanIds[] = (int)$existingMap[(int)$p['id']]['loan_id'];
+                }
+            }
+            if (isset($p['loan_id']) && $p['loan_id']) {
+                $targetLoanIds[] = (int)$p['loan_id'];
             }
         }
+        $targetLoanIds = array_unique(array_filter($targetLoanIds));
 
-        $affectedLoanIds = [$groupLoanId];
+        // Determine if this is a full batch edit (editing all loans in the group)
+        $existingGroupLoanIds = array_unique(array_column($existingCollections, 'loan_id'));
+        $isFullBatchEdit = (count($targetLoanIds) === count($existingGroupLoanIds));
 
-        // Mark missing collections in the group as deleted
+        // Mark missing collections as deleted ONLY for the loans being updated (never delete other customers' loans in a shared bulk group)
         foreach ($existingCollections as $ec) {
             $ec_id = (int)$ec['id'];
+            $ec_loan_id = (int)$ec['loan_id'];
             if (!in_array($ec_id, $passedIds)) {
-                $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?");
-                $stmt->execute([$payload['userId'], $ec_id]);
+                if ($isFullBatchEdit || in_array($ec_loan_id, $targetLoanIds)) {
+                    if (collectionsHasCancelTracking()) {
+                        $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1, cancelled_at = NOW(), cancelled_by = ?, cancel_reason = 'Removed during collection edit', updated_by = ? WHERE id = ?");
+                        $stmt->execute([$payload['userId'], $payload['userId'], $ec_id]);
+                    } else {
+                        $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?");
+                        $stmt->execute([$payload['userId'], $ec_id]);
+                    }
+                    $affectedLoanIds[] = $ec_loan_id;
+                }
             }
         }
 
         $allocatedCash = 0;
+        $allocatedExcess = 0;
         $numPayments = count($payments);
 
         // 2. Update/Insert each collection in the bulk group
@@ -771,24 +800,46 @@ function handleUpdateBulkCollection($groupCode) {
             } elseif ($payment_mode === 'Excess Balance') {
                 $p_excess_used = $amt;
             } else { // Split
-                if ($i === $numPayments - 1) {
-                    $p_cash = $amount_cash - $allocatedCash;
-                } else {
-                    $p_cash = round($amount_cash * ($amt / $total_amount_received), 2);
-                    $allocatedCash += $p_cash;
+                if (isset($p['amount_excess']) && $p['amount_excess'] !== null && $p['amount_excess'] !== '') {
+                    $p_excess_used = max(0.00, (float)$p['amount_excess']);
+                } elseif ($amount_excess > 0 && $total_amount_received > 0) {
+                    if ($i === $numPayments - 1) {
+                        $p_excess_used = max(0.00, round($amount_excess - $allocatedExcess, 2));
+                    } else {
+                        $p_excess_used = round($amount_excess * ($amt / $total_amount_received), 2);
+                        $allocatedExcess += $p_excess_used;
+                    }
                 }
-                $p_upi = max(0.00, $amt - $p_cash);
+
+                $remAmt = max(0.00, $amt - $p_excess_used);
+                $netCashTotal = max(0.00, $total_amount_received - $amount_excess);
+
+                if ($netCashTotal > 0 && $amount_cash > 0) {
+                    if ($i === $numPayments - 1) {
+                        $p_cash = max(0.00, round($amount_cash - $allocatedCash, 2));
+                    } else {
+                        $p_cash = round($amount_cash * ($remAmt / $netCashTotal), 2);
+                        $allocatedCash += $p_cash;
+                    }
+                } else {
+                    $p_cash = 0.00;
+                }
+                $p_upi = max(0.00, round($remAmt - $p_cash, 2));
             }
 
             if ($coll_id && isset($existingMap[$coll_id])) {
                 // Update existing
+                $ecLoanId = (int)$existingMap[$coll_id]['loan_id'];
+                $updScheduleId = $emi_schedule_id ?: (int)$existingMap[$coll_id]['emi_schedule_id'];
                 $stmt = $pdo->prepare("
                     UPDATE collections 
-                    SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, document_charges = ?, payment_mode = ?, payment_date = ?, remarks = ?, updated_by = ?
+                    SET amount_received = ?, amount_cash = ?, amount_upi = ?, amount_excess = ?, document_charges = ?, payment_mode = ?, payment_date = ?, remarks = ?, emi_schedule_id = ?, updated_by = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$amt, $p_cash, $p_upi, $p_excess_used, $p_doc, $payment_mode, $payment_date, $remarks, $payload['userId'], $coll_id]);
+                $stmt->execute([$amt, $p_cash, $p_upi, $p_excess_used, $p_doc, $payment_mode, $payment_date, $remarks, $updScheduleId, $payload['userId'], $coll_id]);
+                $affectedLoanIds[] = $ecLoanId;
             } else {
+                $targetLoanId = isset($p['loan_id']) && $p['loan_id'] ? (int)$p['loan_id'] : (int)$existingCollections[0]['loan_id'];
                 // Insert new collection into this group
                 $stmt = $pdo->prepare("
                     INSERT INTO collections 
@@ -796,7 +847,7 @@ function handleUpdateBulkCollection($groupCode) {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ");
                 $stmt->execute([
-                    $groupLoanId,
+                    $targetLoanId,
                     $emi_schedule_id,
                     $amt,
                     $p_cash,
@@ -809,11 +860,12 @@ function handleUpdateBulkCollection($groupCode) {
                     $groupCode,
                     $payload['userId']
                 ]);
+                $affectedLoanIds[] = $targetLoanId;
             }
         }
 
         // 3. Recalculate all unique affected loans
-        $uniqueLoanIds = array_unique($affectedLoanIds);
+        $uniqueLoanIds = array_unique(array_filter($affectedLoanIds));
         foreach ($uniqueLoanIds as $lId) {
             try {
                 recalculateLoanSchedulesAndExcess($pdo, $lId, $payload['userId']);

@@ -700,8 +700,10 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
         amount_excess: excess,
         payments: activeSchedules.map(s => ({
           id: s.collection_id,
+          loan_id: selectedLoan.id,
           emi_schedule_id: s.id,
-          amount_received: parseFloat(s.amount_received)
+          amount_received: parseFloat(s.amount_received),
+          document_charges: doc
         }))
       });
 
@@ -731,9 +733,11 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
   // Called from CancelEntryModal with the (optional) reason
   const confirmCancelCollection = async (reason) => {
     const collection = cancelTarget;
-    if (collection.isGroup) {
-      await api.deleteBulkCollection(collection.collection_group, reason);
-    } else {
+    if (collection.rawCollections && collection.rawCollections.length > 0) {
+      for (const rc of collection.rawCollections) {
+        await api.deleteCollection(rc.id, reason);
+      }
+    } else if (collection.id) {
       await api.deleteCollection(collection.id, reason);
     }
     setCancelTarget(null);
@@ -749,11 +753,14 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
     setError('');
     setSuccessMsg('');
     try {
-      const res = entry.isGroup
-        ? await api.restoreBulkCollection(entry.collection_group)
-        : await api.restoreCollection(entry.id);
-      const warn = (res.warnings || []).join(' ');
-      setSuccessMsg(warn ? `${t.restoredSuccess} ${warn}` : t.restoredSuccess);
+      if (entry.rawCollections && entry.rawCollections.length > 0) {
+        for (const rc of entry.rawCollections) {
+          await api.restoreCollection(rc.id);
+        }
+      } else {
+        await api.restoreCollection(entry.id);
+      }
+      setSuccessMsg(t.restoredSuccess);
       await reloadSelectedLoan();
     } catch (err) {
       setError(err.message || 'Error');
@@ -2167,16 +2174,29 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
                 </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">{lang === 'ta' ? 'பெறப்பட்ட மொத்தத் தொகை (₹)' : 'Total Amount Received (₹)'}</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  className="form-control"
-                  value={editAmountReceived}
-                  disabled
-                  style={{ backgroundColor: 'var(--bg-secondary)', fontWeight: 'bold' }}
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div className="form-group">
+                  <label className="form-label">{lang === 'ta' ? 'பெறப்பட்ட மொத்தத் தொகை (₹)' : 'Total Amount Received (₹)'}</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="form-control"
+                    value={editAmountReceived}
+                    disabled
+                    style={{ backgroundColor: 'var(--bg-secondary)', fontWeight: 'bold' }}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">{lang === 'ta' ? 'ஆவணக் கட்டணம் (₹)' : 'Document Charges (₹)'}</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    className="form-control"
+                    value={editDocumentCharges}
+                    onChange={(e) => setEditDocumentCharges(e.target.value)}
+                  />
+                </div>
               </div>
 
               <div className="form-group">
@@ -2196,21 +2216,26 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
                       setEditAmountCash('0');
                       setEditAmountUpi(amt.toString());
                       setEditAmountExcess('0');
+                    } else if (mode === 'Excess Balance') {
+                      setEditAmountCash('0');
+                      setEditAmountUpi('0');
+                      setEditAmountExcess(amt.toString());
                     }
                   }}
                   required
                 >
                   <option value="Cash">{t.cash}</option>
                   <option value="UPI">{t.upi}</option>
-                  <option value="Split">{lang === 'ta' ? 'பகுதி வசூல் (ரொக்கம் + இணையவழி)' : 'Split Collection (Cash + UPI)'}</option>
+                  <option value="Excess Balance">{t.excessBalance}</option>
+                  <option value="Split">{lang === 'ta' ? 'பகுதி வசூல் (ரொக்கம் + இணையவழி + கூடுதல் இருப்பு)' : 'Split Collection (Cash + UPI + Excess)'}</option>
                 </select>
               </div>
 
               {editPaymentMode === 'Split' && (
                 <div className="split-form" style={{ background: 'var(--bg-secondary)', padding: '0.75rem', borderRadius: '4px', marginBottom: '1rem' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
                     <div>
-                      <label className="form-label" style={{ fontSize: '0.75rem' }}>{lang === 'ta' ? 'ரொக்கம் பகுதி (₹)' : 'Cash Portion (₹)'}</label>
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>{lang === 'ta' ? 'ரொக்கம் (₹)' : 'Cash (₹)'}</label>
                       <input
                         type="number"
                         step="0.01"
@@ -2221,13 +2246,24 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
                       />
                     </div>
                     <div>
-                      <label className="form-label" style={{ fontSize: '0.75rem' }}>{lang === 'ta' ? 'இணையவழி (₹)' : 'UPI Portion (₹)'}</label>
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>{lang === 'ta' ? 'இணையவழி (₹)' : 'UPI (₹)'}</label>
                       <input
                         type="number"
                         step="0.01"
                         className="form-control"
                         value={editAmountUpi}
                         onChange={(e) => setEditAmountUpi(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>{lang === 'ta' ? 'கூடுதல் இருப்பு (₹)' : 'Excess (₹)'}</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        className="form-control"
+                        value={editAmountExcess}
+                        onChange={(e) => setEditAmountExcess(e.target.value)}
                         required
                       />
                     </div>

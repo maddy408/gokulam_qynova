@@ -269,7 +269,8 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
       customer_name: item.customer_name,
       customer_code: item.customer_code,
       installment_number: item.installment_number,
-      amount_received: item.amount_received
+      amount_received: item.amount_received,
+      document_charges: parseFloat(item.document_charges || 0)
     }));
     setEditBatchItems(itemsCopy);
     setEditBatchError('');
@@ -278,6 +279,12 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
   const handleEditBatchItemAmountChange = (index, value) => {
     const updated = [...editBatchItems];
     updated[index].amount_received = parseFloat(value) || 0;
+    setEditBatchItems(updated);
+  };
+
+  const handleEditBatchItemDocChange = (index, value) => {
+    const updated = [...editBatchItems];
+    updated[index].document_charges = parseFloat(value) || 0;
     setEditBatchItems(updated);
   };
 
@@ -329,7 +336,10 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
         amount_excess: excess,
         payments: editBatchItems.map(item => ({
           id: item.id,
-          amount_received: item.amount_received
+          loan_id: item.loan_id,
+          emi_schedule_id: item.emi_schedule_id,
+          amount_received: item.amount_received,
+          document_charges: item.document_charges || 0
         }))
       });
 
@@ -1554,6 +1564,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
                         <th>{t.loanCode}</th>
                         <th>{t.customerName}</th>
                         <th>{t.installmentNo}</th>
+                        <th style={{ textAlign: 'right', width: '100px' }}>{lang === 'ta' ? 'ஆவணக் கட்டணம்' : 'Doc Charges'} (₹)</th>
                         <th style={{ textAlign: 'right', width: '120px' }}>{t.paidAmount} (₹)</th>
                       </tr>
                     </thead>
@@ -1566,6 +1577,17 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
                             <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.customer_code}</div>
                           </td>
                           <td>#{item.installment_number}</td>
+                          <td style={{ textAlign: 'right' }}>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              className="form-control form-control-sm"
+                              style={{ textAlign: 'right', padding: '2px 5px', height: '28px' }}
+                              value={item.document_charges}
+                              onChange={(e) => handleEditBatchItemDocChange(idx, e.target.value)}
+                            />
+                          </td>
                           <td style={{ textAlign: 'right' }}>
                             <input
                               type="number"
