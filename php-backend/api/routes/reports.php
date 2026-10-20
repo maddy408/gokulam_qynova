@@ -15,8 +15,8 @@ function handleGetCollectedReport() {
     $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
     $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
-    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'payment_date';
-    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'asc' ? 'ASC' : 'DESC';
+    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'loan_code';
+    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
         $baseWhere = ' WHERE c.is_deleted = 0 AND l.is_deleted = 0';
@@ -71,8 +71,12 @@ function handleGetCollectedReport() {
             'collector_name' => 'u.name'
         ];
 
-        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'c.payment_date';
-        $orderClause = "ORDER BY {$orderCol} {$sortOrder}, c.id DESC";
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'l.loan_code';
+        if ($sortBy === 'loan_code' || $orderCol === 'l.loan_code') {
+            $orderClause = "ORDER BY LENGTH(l.loan_code) {$sortOrder}, l.loan_code {$sortOrder}, c.id DESC";
+        } else {
+            $orderClause = "ORDER BY {$orderCol} {$sortOrder}, c.id DESC";
+        }
 
         $countQuery = "
             SELECT COUNT(*) as total
@@ -176,7 +180,7 @@ function handleGetPendingReport() {
     $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
     $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
-    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'due_date';
+    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'loan_code';
     $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
@@ -233,8 +237,12 @@ function handleGetPendingReport() {
             'disbursed_by_name' => 'u.name'
         ];
 
-        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'es.due_date';
-        $orderClause = "ORDER BY {$orderCol} {$sortOrder}, es.id ASC";
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'l.loan_code';
+        if ($sortBy === 'loan_code' || $orderCol === 'l.loan_code') {
+            $orderClause = "ORDER BY LENGTH(l.loan_code) {$sortOrder}, l.loan_code {$sortOrder}, es.id ASC";
+        } else {
+            $orderClause = "ORDER BY {$orderCol} {$sortOrder}, es.id ASC";
+        }
 
         $countQuery = "
             SELECT COUNT(*) as total
@@ -510,7 +518,7 @@ function handleGetPendingSummaryReport() {
     $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
     $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
-    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'customer_name';
+    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'loan_code';
     $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
@@ -555,8 +563,12 @@ function handleGetPendingSummaryReport() {
             'pending_emi_count' => 'pending_emi_count'
         ];
 
-        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'cust.name';
-        $orderClause = "ORDER BY {$orderCol} {$sortOrder}, l.id DESC";
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'l.loan_code';
+        if ($sortBy === 'loan_code' || $orderCol === 'l.loan_code') {
+            $orderClause = "ORDER BY LENGTH(l.loan_code) {$sortOrder}, l.loan_code {$sortOrder}, l.id DESC";
+        } else {
+            $orderClause = "ORDER BY {$orderCol} {$sortOrder}, l.id DESC";
+        }
 
         $query = "
             SELECT 
@@ -657,8 +669,8 @@ function handleGetCustomerCollectedReport() {
     $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
     $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
-    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'total_amount_paid';
-    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'asc' ? 'ASC' : 'DESC';
+    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'loan_code';
+    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
         $baseWhere = ' WHERE c.is_deleted = 0 AND l.is_deleted = 0';
@@ -702,6 +714,7 @@ function handleGetCustomerCollectedReport() {
         }
 
         $sortMap = [
+            'loan_code' => 'MIN(l.loan_code)',
             'customer_name' => 'cust.name',
             'customer_code' => 'cust.customer_code',
             'mobile' => 'cust.mobile',
@@ -711,8 +724,12 @@ function handleGetCustomerCollectedReport() {
             'last_payment_date' => 'last_payment_date'
         ];
 
-        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'total_amount_paid';
-        $orderClause = "ORDER BY {$orderCol} {$sortOrder}, cust.id DESC";
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'MIN(l.loan_code)';
+        if ($sortBy === 'loan_code' || $orderCol === 'MIN(l.loan_code)') {
+            $orderClause = "ORDER BY LENGTH(MIN(l.loan_code)) {$sortOrder}, MIN(l.loan_code) {$sortOrder}, cust.id DESC";
+        } else {
+            $orderClause = "ORDER BY {$orderCol} {$sortOrder}, cust.id DESC";
+        }
 
         $groupQuery = "
             SELECT 
@@ -722,6 +739,7 @@ function handleGetCustomerCollectedReport() {
                 cust.mobile,
                 cust.aadhaar_number,
                 COALESCE(cust.nominee_name, nom.name) as nominee_name,
+                MIN(l.loan_code) as min_loan_code,
                 GROUP_CONCAT(DISTINCT l.loan_code ORDER BY l.loan_code ASC SEPARATOR ', ') as loan_code,
                 GROUP_CONCAT(DISTINCT l.loan_type ORDER BY l.loan_type ASC SEPARATOR ', ') as loan_type,
                 COALESCE(SUM(c.amount_received), 0) as total_amount_paid,

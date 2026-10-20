@@ -58,8 +58,19 @@ export default function ReportsPage() {
   const [pageSize, setPageSize] = useState(20);
 
   // Sort state
-  const [sortField, setSortField] = useState('');
+  const [sortField, setSortField] = useState('loan_code');
   const [sortOrder, setSortOrder] = useState('asc');
+
+  const handleTabChange = (newTab) => {
+    setActiveTab(newTab);
+    if (newTab === 'logs') {
+      setSortField('action_date');
+      setSortOrder('desc');
+    } else {
+      setSortField('loan_code');
+      setSortOrder('asc');
+    }
+  };
 
   const handleSort = (field, order) => {
     setSortField(field);
@@ -132,7 +143,7 @@ export default function ReportsPage() {
       limit: pageSize,
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
       ...(selectedStaffId ? { staffId: selectedStaffId } : {}),
-      ...(sb ? { sortBy: sb, sortOrder: so } : {})
+      ...(sb ? { sortBy: sb, sortOrder: so } : { sortBy: 'loan_code', sortOrder: 'asc' })
     };
 
     try {
@@ -256,7 +267,7 @@ export default function ReportsPage() {
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
       ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {}),
       ...(activeTab === 'logs' && statusFilter ? { status: statusFilter } : {}),
-      ...(sortField ? { sortBy: sortField, sortOrder } : {})
+      ...(sortField ? { sortBy: sortField, sortOrder } : (activeTab === 'logs' ? { sortBy: 'action_date', sortOrder: 'desc' } : { sortBy: 'loan_code', sortOrder: 'asc' }))
     };
     const today = getTodayDateString();
     const sNoLabel = lang === 'ta' ? 'வ.எண்' : 'S.No';
@@ -528,37 +539,37 @@ export default function ReportsPage() {
       <div className="tabs no-print">
         <button
           className={`tab ${activeTab === 'customer_collected' ? 'active' : ''}`}
-          onClick={() => setActiveTab('customer_collected')}
+          onClick={() => handleTabChange('customer_collected')}
         >
           👤 {t.customerCollectedReport}
         </button>
         {/* <button
           className={`tab ${activeTab === 'nominee_collected' ? 'active' : ''}`}
-          onClick={() => setActiveTab('nominee_collected')}
+          onClick={() => handleTabChange('nominee_collected')}
         >
           🤝 {t.nomineeCollectedReport}
         </button> */}
         <button
           className={`tab ${activeTab === 'collected' ? 'active' : ''}`}
-          onClick={() => setActiveTab('collected')}
+          onClick={() => handleTabChange('collected')}
         >
           {t.collectedReport}
         </button>
         <button
           className={`tab ${activeTab === 'pending' ? 'active' : ''}`}
-          onClick={() => setActiveTab('pending')}
+          onClick={() => handleTabChange('pending')}
         >
           {t.pendingReport}
         </button>
         <button
           className={`tab ${activeTab === 'pending_summary' ? 'active' : ''}`}
-          onClick={() => setActiveTab('pending_summary')}
+          onClick={() => handleTabChange('pending_summary')}
         >
           📋 {lang === 'ta' ? 'வசூல் செய்ய வேண்டியவை (வாடிக்கையாளர்)' : 'Pending Collections (By Customer)'}
         </button>
         <button
           className={`tab ${activeTab === 'logs' ? 'active' : ''}`}
-          onClick={() => setActiveTab('logs')}
+          onClick={() => handleTabChange('logs')}
         >
           📋 {t.auditLogs}
         </button>

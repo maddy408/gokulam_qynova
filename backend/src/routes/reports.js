@@ -60,9 +60,11 @@ router.get('/collected', auth, async (req, res) => {
       collector_name: 'u.name'
     };
 
-    const orderCol = sortMap[sortBy] || 'c.payment_date';
-    const orderDir = String(sortOrder).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
-    const orderClause = `ORDER BY ${orderCol} ${orderDir}, c.id DESC`;
+    const orderCol = sortMap[sortBy] || 'l.loan_code';
+    const orderDir = String(sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+    const orderClause = (sortBy === 'loan_code' || orderCol === 'l.loan_code')
+      ? `ORDER BY LENGTH(l.loan_code) ${orderDir}, l.loan_code ${orderDir}, c.id DESC`
+      : `ORDER BY ${orderCol} ${orderDir}, c.id DESC`;
 
     const countQuery = `
       SELECT COUNT(*) as total
@@ -300,9 +302,11 @@ router.get('/pending', auth, async (req, res) => {
       disbursed_by_name: 'u.name'
     };
 
-    const orderCol = sortMap[sortBy] || 'es.due_date';
+    const orderCol = sortMap[sortBy] || 'l.loan_code';
     const orderDir = String(sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
-    const orderClause = `ORDER BY ${orderCol} ${orderDir}, es.id ASC`;
+    const orderClause = (sortBy === 'loan_code' || orderCol === 'l.loan_code')
+      ? `ORDER BY LENGTH(l.loan_code) ${orderDir}, l.loan_code ${orderDir}, es.id ASC`
+      : `ORDER BY ${orderCol} ${orderDir}, es.id ASC`;
 
     const countQuery = `
       SELECT COUNT(*) as total
@@ -573,6 +577,7 @@ router.get('/customer-collected', auth, async (req, res) => {
     }
 
     const sortMap = {
+      loan_code: 'MIN(l.loan_code)',
       customer_name: 'cust.name',
       customer_code: 'cust.customer_code',
       mobile: 'cust.mobile',
@@ -582,9 +587,11 @@ router.get('/customer-collected', auth, async (req, res) => {
       last_payment_date: 'last_payment_date'
     };
 
-    const orderCol = sortMap[sortBy] || 'total_amount_paid';
-    const orderDir = String(sortOrder).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
-    const orderClause = `ORDER BY ${orderCol} ${orderDir}, cust.id DESC`;
+    const orderCol = sortMap[sortBy] || 'MIN(l.loan_code)';
+    const orderDir = String(sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+    const orderClause = (sortBy === 'loan_code' || orderCol === 'MIN(l.loan_code)')
+      ? `ORDER BY LENGTH(MIN(l.loan_code)) ${orderDir}, MIN(l.loan_code) ${orderDir}, cust.id DESC`
+      : `ORDER BY ${orderCol} ${orderDir}, cust.id DESC`;
 
     const groupQuery = `
       SELECT 
