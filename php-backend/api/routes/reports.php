@@ -81,19 +81,9 @@ function handleGetCollectedReport() {
             $orderClause = "ORDER BY {$orderCol} {$sortOrder}, c.created_at ASC, c.id ASC";
         }
 
-        $countQuery = "
-            SELECT COUNT(*) as total
-            FROM collections c
-            JOIN loans l ON c.loan_id = l.id
-            JOIN customers cust ON l.customer_id = cust.id
-            {$baseWhere}
-        ";
-        $stmt = $pdo->prepare($countQuery);
-        $stmt->execute($params);
-        $total = (int)$stmt->fetchColumn();
-
-        $sumQuery = "
+        $summaryQuery = "
             SELECT 
+              COUNT(*) as total,
               COALESCE(SUM(c.amount_received), 0) as totalCollected,
               COALESCE(SUM(c.amount_cash), 0) as totalCash,
               COALESCE(SUM(c.amount_upi), 0) as totalUpi,
@@ -103,14 +93,16 @@ function handleGetCollectedReport() {
             JOIN customers cust ON l.customer_id = cust.id
             {$baseWhere}
         ";
-        $stmt = $pdo->prepare($sumQuery);
+        $stmt = $pdo->prepare($summaryQuery);
         $stmt->execute($params);
-        $summary = $stmt->fetch();
-
-        $summary['totalCollected'] = (float)$summary['totalCollected'];
-        $summary['totalCash'] = (float)$summary['totalCash'];
-        $summary['totalUpi'] = (float)$summary['totalUpi'];
-        $summary['totalDocumentCharges'] = (float)($summary['totalDocumentCharges'] ?? 0.00);
+        $summaryRow = $stmt->fetch();
+        $total = (int)($summaryRow['total'] ?? 0);
+        $summary = [
+            'totalCollected' => (float)($summaryRow['totalCollected'] ?? 0),
+            'totalCash' => (float)($summaryRow['totalCash'] ?? 0),
+            'totalUpi' => (float)($summaryRow['totalUpi'] ?? 0),
+            'totalDocumentCharges' => (float)($summaryRow['totalDocumentCharges'] ?? 0.00),
+        ];
 
         $dataQuery = "
             SELECT c.*, l.loan_code, l.loan_type, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as collector_name
@@ -247,19 +239,9 @@ function handleGetPendingReport() {
             $orderClause = "ORDER BY {$orderCol} {$sortOrder}, es.id ASC";
         }
 
-        $countQuery = "
-            SELECT COUNT(*) as total
-            FROM emi_schedules es
-            JOIN loans l ON es.loan_id = l.id
-            JOIN customers cust ON l.customer_id = cust.id
-            {$baseWhere}
-        ";
-        $stmt = $pdo->prepare($countQuery);
-        $stmt->execute($params);
-        $total = (int)$stmt->fetchColumn();
-
-        $sumQuery = "
+        $summaryQuery = "
             SELECT 
+              COUNT(*) as total,
               COALESCE(SUM(es.amount_due - es.amount_paid), 0) as totalOutstanding,
               COALESCE(SUM(es.amount_due), 0) as totalDue,
               COALESCE(SUM(es.amount_paid), 0) as totalPaid
@@ -268,13 +250,15 @@ function handleGetPendingReport() {
             JOIN customers cust ON l.customer_id = cust.id
             {$baseWhere}
         ";
-        $stmt = $pdo->prepare($sumQuery);
+        $stmt = $pdo->prepare($summaryQuery);
         $stmt->execute($params);
-        $summary = $stmt->fetch();
-
-        $summary['totalOutstanding'] = (float)$summary['totalOutstanding'];
-        $summary['totalDue'] = (float)$summary['totalDue'];
-        $summary['totalPaid'] = (float)$summary['totalPaid'];
+        $summaryRow = $stmt->fetch();
+        $total = (int)($summaryRow['total'] ?? 0);
+        $summary = [
+            'totalOutstanding' => (float)($summaryRow['totalOutstanding'] ?? 0),
+            'totalDue' => (float)($summaryRow['totalDue'] ?? 0),
+            'totalPaid' => (float)($summaryRow['totalPaid'] ?? 0),
+        ];
 
         $dataQuery = "
             SELECT es.*, l.loan_code, l.loan_type, l.emi_amount, cust.name as customer_name, cust.customer_code, cust.mobile, COALESCE(cust.nominee_name, nom.name) as nominee_name, cust.aadhaar_number, u.name as disbursed_by_name
@@ -347,6 +331,33 @@ function handleGetAuditLogs() {
     $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'asc' ? 'ASC' : 'DESC';
 
     try {
+        // Build index-friendly per-branch predicates so date & staff filters use indexes before UNION ALL
+        $buildBranchFilter = function ($dateCol, $userCol) use ($startDate, $endDate, $staffId) {
+            $clauses = [];
+            $p = [];
+            if ($startDate) {
+                $clauses[] = "{$dateCol} >= ?";
+                $p[] = $startDate . ' 00:00:00';
+            }
+            if ($endDate) {
+                $clauses[] = "{$dateCol} <= ?";
+                $p[] = $endDate . ' 23:59:59';
+            }
+            if ($staffId) {
+                $clauses[] = "{$userCol} = ?";
+                $p[] = $staffId;
+            }
+            return [implode(' AND ', $clauses), $p];
+        };
+
+        list($fAudit, $pAudit) = $buildBranchFilter('a.action_date', 'a.user_id');
+        list($fCust, $pCust) = $buildBranchFilter('c.created_at', 'c.created_by');
+        list($fLoan, $pLoan) = $buildBranchFilter('l.created_at', 'l.created_by');
+        list($fDisb, $pDisb) = $buildBranchFilter('l.updated_at', 'l.updated_by');
+        list($fCol, $pCol) = $buildBranchFilter('col.created_at', 'col.created_by');
+
+        $unionParams = array_merge($pAudit, $pCust, $pLoan, $pDisb, $pCol);
+
         $unionQuery = "
             SELECT 
                 a.action_type COLLATE utf8mb4_unicode_ci as action_type,
@@ -356,6 +367,7 @@ function handleGetAuditLogs() {
                 a.user_id as user_id
             FROM audit_logs a
             LEFT JOIN users u ON a.user_id = u.id
+            " . ($fAudit ? "WHERE {$fAudit}" : "") . "
 
             UNION ALL
 
@@ -367,7 +379,7 @@ function handleGetAuditLogs() {
                 c.created_by as user_id
             FROM customers c
             LEFT JOIN users u ON c.created_by = u.id
-            WHERE NOT EXISTS (
+            WHERE " . ($fCust ? "{$fCust} AND " : "") . "NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Customer Registered' 
                   AND al.details COLLATE utf8mb4_unicode_ci = CONCAT('Registered customer ', c.name, ' (', c.customer_code, ')') COLLATE utf8mb4_unicode_ci
@@ -384,7 +396,7 @@ function handleGetAuditLogs() {
             FROM loans l
             JOIN customers cust ON l.customer_id = cust.id
             LEFT JOIN users u ON l.created_by = u.id
-            WHERE NOT EXISTS (
+            WHERE " . ($fLoan ? "{$fLoan} AND " : "") . "NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Loan Agreement Created' 
                   AND al.details COLLATE utf8mb4_unicode_ci = CONCAT('Created loan agreement ', l.loan_code, ' of ₹', l.loan_amount, ' for ', cust.name) COLLATE utf8mb4_unicode_ci
@@ -402,6 +414,7 @@ function handleGetAuditLogs() {
             JOIN customers cust ON l.customer_id = cust.id
             LEFT JOIN users u ON l.updated_by = u.id
             WHERE l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0
+              " . ($fDisb ? "AND {$fDisb}" : "") . "
               AND NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Loan Disbursed' 
@@ -420,7 +433,7 @@ function handleGetAuditLogs() {
             JOIN loans l ON col.loan_id = l.id
             JOIN customers cust ON l.customer_id = cust.id
             LEFT JOIN users u ON col.created_by = u.id
-            WHERE NOT EXISTS (
+            WHERE " . ($fCol ? "{$fCol} AND " : "") . "NOT EXISTS (
                 SELECT 1 FROM audit_logs al 
                 WHERE al.action_type = 'Payment Collected' 
                   AND al.details COLLATE utf8mb4_unicode_ci = CONCAT('Collected ₹', col.amount_received, ' (', col.payment_mode, ') from ', cust.name, ' for loan ', l.loan_code) COLLATE utf8mb4_unicode_ci
@@ -428,16 +441,8 @@ function handleGetAuditLogs() {
         ";
 
         $outerWhere = " WHERE 1=1";
-        $params = [];
+        $params = $unionParams;
 
-        if ($startDate) {
-            $outerWhere .= " AND DATE(combined.action_date) >= ?";
-            $params[] = $startDate;
-        }
-        if ($endDate) {
-            $outerWhere .= " AND DATE(combined.action_date) <= ?";
-            $params[] = $endDate;
-        }
         if ($status && $status !== 'all') {
             $sLower = strtolower($status);
             if ($sLower === 'created') {
@@ -450,10 +455,6 @@ function handleGetAuditLogs() {
                 $outerWhere .= " AND combined.action_type LIKE ?";
                 $params[] = "%{$status}%";
             }
-        }
-        if ($staffId) {
-            $outerWhere .= " AND combined.user_id = ?";
-            $params[] = $staffId;
         }
         if ($search !== '') {
             $outerWhere .= " AND (combined.action_type LIKE ? OR combined.staff_name LIKE ? OR combined.details LIKE ?)";

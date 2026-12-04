@@ -12,8 +12,19 @@ function handleGetCustomers() {
     $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
     $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'name';
     $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
+    $compact = isset($_GET['compact']) && $_GET['compact'] === '1';
 
     try {
+        if ($compact) {
+            $stmt = $pdo->query("
+                SELECT id, customer_code, name, mobile, address, customer_type, nominee_id, nominee_name
+                FROM customers
+                WHERE is_deleted = 0
+                ORDER BY name ASC
+            ");
+            echo json_encode($stmt->fetchAll());
+            return;
+        }
         $baseWhere = "WHERE c.is_deleted = 0";
         $params = [];
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 
 /**
  * Reusable hook for table row selection and automatic monetary total calculation.
@@ -11,6 +11,10 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
  */
 export function useTableSelection({ rows = [], getRowKey, getAmount, resetTrigger }) {
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
+  const getRowKeyRef = useRef(getRowKey);
+  getRowKeyRef.current = getRowKey;
+  const getAmountRef = useRef(getAmount);
+  getAmountRef.current = getAmount;
 
   useEffect(() => {
     setSelectedKeys(new Set());
@@ -21,7 +25,7 @@ export function useTableSelection({ rows = [], getRowKey, getAmount, resetTrigge
   }, []);
 
   const toggleRow = useCallback((row, idx, forceChecked) => {
-    const key = String(getRowKey(row, idx));
+    const key = String(getRowKeyRef.current(row, idx));
     setSelectedKeys((prev) => {
       const next = new Set(prev);
       const shouldSelect = forceChecked !== undefined ? forceChecked : !next.has(key);
@@ -32,19 +36,19 @@ export function useTableSelection({ rows = [], getRowKey, getAmount, resetTrigge
       }
       return next;
     });
-  }, [getRowKey]);
+  }, []);
 
   const toggleAll = useCallback((checked) => {
     if (checked) {
-      setSelectedKeys(new Set(rows.map((r, i) => String(getRowKey(r, i)))));
+      setSelectedKeys(new Set(rows.map((r, i) => String(getRowKeyRef.current(r, i)))));
     } else {
       setSelectedKeys(new Set());
     }
-  }, [rows, getRowKey]);
+  }, [rows]);
 
   const isSelected = useCallback((row, idx) => {
-    return selectedKeys.has(String(getRowKey(row, idx)));
-  }, [selectedKeys, getRowKey]);
+    return selectedKeys.has(String(getRowKeyRef.current(row, idx)));
+  }, [selectedKeys]);
 
   const {
     allDisplayedSelected,
@@ -53,11 +57,13 @@ export function useTableSelection({ rows = [], getRowKey, getAmount, resetTrigge
     selectedCount,
     selectedTotalAmount,
   } = useMemo(() => {
-    const allSel = rows.length > 0 && rows.every((r, i) => selectedKeys.has(String(getRowKey(r, i))));
-    const someSel = rows.some((r, i) => selectedKeys.has(String(getRowKey(r, i))));
-    const selRows = rows.filter((r, i) => selectedKeys.has(String(getRowKey(r, i))));
-    const totalAmt = getAmount
-      ? selRows.reduce((sum, r) => sum + (parseFloat(getAmount(r)) || 0), 0)
+    const keyFn = getRowKeyRef.current;
+    const amtFn = getAmountRef.current;
+    const allSel = rows.length > 0 && rows.every((r, i) => selectedKeys.has(String(keyFn(r, i))));
+    const someSel = rows.some((r, i) => selectedKeys.has(String(keyFn(r, i))));
+    const selRows = rows.filter((r, i) => selectedKeys.has(String(keyFn(r, i))));
+    const totalAmt = amtFn
+      ? selRows.reduce((sum, r) => sum + (parseFloat(amtFn(r)) || 0), 0)
       : 0;
     return {
       allDisplayedSelected: allSel,
@@ -66,7 +72,7 @@ export function useTableSelection({ rows = [], getRowKey, getAmount, resetTrigge
       selectedCount: selRows.length,
       selectedTotalAmount: totalAmt,
     };
-  }, [rows, selectedKeys, getRowKey, getAmount]);
+  }, [rows, selectedKeys]);
 
   return {
     selectedKeys,

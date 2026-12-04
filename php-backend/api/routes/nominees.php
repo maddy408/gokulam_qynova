@@ -12,54 +12,54 @@ function handleGetNomineesSummary() {
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
     
     try {
-        $query = "
-            SELECT 
-                s.id AS nominee_id,
-                s.name AS nominee_name,
-                COALESCE(s.mobile, '') AS nominee_mobile,
-                COALESCE(s.address, '') AS nominee_address,
-                COALESCE(s.customer_code, '') AS nominee_customer_code,
-                s.customer_type,
-                (
-                  SELECT COUNT(*) 
-                  FROM customers c 
-                  WHERE c.is_deleted = 0 
-                    AND c.nominee_id = s.id
-                ) AS id_linked_count,
-                (
-                  SELECT COUNT(*) 
-                  FROM customers c 
-                  WHERE c.is_deleted = 0 
-                    AND c.nominee_id IS NULL
-                    AND c.nominee_name IS NOT NULL
-                    AND TRIM(c.nominee_name) != ''
-                    AND LOWER(TRIM(c.nominee_name)) = LOWER(TRIM(s.name))
-                ) AS legacy_linked_count
-            FROM customers s
-            WHERE s.is_deleted = 0
-              AND EXISTS (
-                SELECT 1
-                FROM customers c
-                WHERE c.is_deleted = 0
-                  AND (
-                    c.nominee_id = s.id
-                    OR (
-                      c.nominee_id IS NULL
-                      AND c.nominee_name IS NOT NULL
-                      AND TRIM(c.nominee_name) != ''
-                      AND LOWER(TRIM(c.nominee_name)) = LOWER(TRIM(s.name))
-                    )
-                  )
-              )
-            ORDER BY s.id ASC
-        ";
+        // Pre-aggregate linked customer counts in two single-pass GROUP BY queries (avoids O(N^2) correlated subqueries)
+        $idCounts = [];
+        $stmtId = $pdo->query("
+            SELECT nominee_id, COUNT(*) AS cnt
+            FROM customers
+            WHERE is_deleted = 0 AND nominee_id IS NOT NULL
+            GROUP BY nominee_id
+        ");
+        foreach ($stmtId->fetchAll() as $row) {
+            $idCounts[(int)$row['nominee_id']] = (int)$row['cnt'];
+        }
+
+        $legacyCounts = [];
+        $stmtLeg = $pdo->query("
+            SELECT LOWER(TRIM(nominee_name)) AS nkey, COUNT(*) AS cnt
+            FROM customers
+            WHERE is_deleted = 0 AND nominee_id IS NULL AND nominee_name IS NOT NULL AND TRIM(nominee_name) != ''
+            GROUP BY LOWER(TRIM(nominee_name))
+        ");
+        foreach ($stmtLeg->fetchAll() as $row) {
+            $legacyCounts[$row['nkey']] = (int)$row['cnt'];
+        }
 
         $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
         $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
 
-        $stmt = $pdo->prepare($query);
-        $stmt->execute();
-        $rows = $stmt->fetchAll();
+        $rows = [];
+        if (!empty($idCounts) || !empty($legacyCounts)) {
+            $stmt = $pdo->query("
+                SELECT id AS nominee_id, name AS nominee_name, COALESCE(mobile, '') AS nominee_mobile,
+                       COALESCE(address, '') AS nominee_address, COALESCE(customer_code, '') AS nominee_customer_code,
+                       customer_type
+                FROM customers
+                WHERE is_deleted = 0
+                ORDER BY id ASC
+            ");
+            foreach ($stmt->fetchAll() as $s) {
+                $sid = (int)$s['nominee_id'];
+                $sNameKey = strtolower(trim((string)$s['nominee_name']));
+                $idCnt = $idCounts[$sid] ?? 0;
+                $legCnt = ($sNameKey !== '' && isset($legacyCounts[$sNameKey])) ? $legacyCounts[$sNameKey] : 0;
+                if ($idCnt > 0 || $legCnt > 0) {
+                    $s['id_linked_count'] = $idCnt;
+                    $s['legacy_linked_count'] = $legCnt;
+                    $rows[] = $s;
+                }
+            }
+        }
 
         $groupedMap = [];
         foreach ($rows as $r) {

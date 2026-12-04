@@ -35,7 +35,7 @@ export default function CustomerPage() {
 
   const fetchNomineeList = async () => {
     try {
-      const data = await api.getCustomers();
+      const data = await api.getCustomers({ compact: 1 });
       setNomineeList(Array.isArray(data) ? data : (data.data || []));
     } catch (err) {
       console.error('Failed to load nominees list:', err);
@@ -343,7 +343,7 @@ export default function CustomerPage() {
                   overflowY: 'auto',
                   marginTop: '4px'
                 }}>
-                  {filteredCustomerNames.map((custName) => (
+                  {filteredCustomerNames.slice(0, 50).map((custName) => (
                     <div
                       key={custName}
                       onMouseDown={(e) => e.preventDefault()}

@@ -173,20 +173,24 @@ CREATE INDEX IF NOT EXISTS idx_cust_deleted ON customers (is_deleted);
 CREATE INDEX IF NOT EXISTS idx_cust_type ON customers (customer_type);
 CREATE INDEX IF NOT EXISTS idx_cust_name ON customers (name);
 CREATE INDEX IF NOT EXISTS idx_cust_mobile ON customers (mobile);
+CREATE INDEX IF NOT EXISTS idx_cust_nominee_name ON customers (nominee_name(100));
 
 CREATE INDEX IF NOT EXISTS idx_loans_deleted ON loans (is_deleted);
 CREATE INDEX IF NOT EXISTS idx_loans_type ON loans (loan_type);
 CREATE INDEX IF NOT EXISTS idx_loans_status ON loans (status);
 CREATE INDEX IF NOT EXISTS idx_loans_cust_del ON loans (customer_id, is_deleted);
+CREATE INDEX IF NOT EXISTS idx_loans_del_status ON loans (is_deleted, status);
 
 CREATE INDEX IF NOT EXISTS idx_emi_deleted ON emi_schedules (is_deleted);
 CREATE INDEX IF NOT EXISTS idx_emi_status ON emi_schedules (status);
 CREATE INDEX IF NOT EXISTS idx_emi_due_date ON emi_schedules (due_date);
 CREATE INDEX IF NOT EXISTS idx_emi_loan_del ON emi_schedules (loan_id, is_deleted);
+CREATE INDEX IF NOT EXISTS idx_emi_del_status_due ON emi_schedules (is_deleted, status, due_date);
 
 CREATE INDEX IF NOT EXISTS idx_coll_deleted ON collections (is_deleted);
 CREATE INDEX IF NOT EXISTS idx_coll_payment_date ON collections (payment_date);
 CREATE INDEX IF NOT EXISTS idx_coll_group ON collections (collection_group);
 CREATE INDEX IF NOT EXISTS idx_coll_loan_del ON collections (loan_id, is_deleted);
 CREATE INDEX IF NOT EXISTS idx_coll_cancelled ON collections (is_deleted, cancelled_at);
+CREATE INDEX IF NOT EXISTS idx_coll_del_date ON collections (is_deleted, payment_date);
 CREATE INDEX IF NOT EXISTS idx_disb_loan_del ON loan_disbursements (loan_id, is_deleted);

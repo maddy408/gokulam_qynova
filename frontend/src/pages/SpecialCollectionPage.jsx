@@ -29,25 +29,52 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
   const [nomineeSearchLoading, setNomineeSearchLoading] = useState(false);
   const nomineeDropdownRef = useRef(null);
 
-  const handleNomineeSearchChange = async (val) => {
+  const nomineeSearchTimerRef = useRef(null);
+  const nomineeSearchAbortRef = useRef(null);
+  const loanSearchTimerRef = useRef(null);
+  const loanSearchAbortRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (nomineeSearchTimerRef.current) clearTimeout(nomineeSearchTimerRef.current);
+      if (nomineeSearchAbortRef.current) nomineeSearchAbortRef.current.abort();
+      if (loanSearchTimerRef.current) clearTimeout(loanSearchTimerRef.current);
+      if (loanSearchAbortRef.current) loanSearchAbortRef.current.abort();
+    };
+  }, []);
+
+  const handleNomineeSearchChange = (val) => {
     setSelectedNomineeSearch(val);
     setSelectedNomineeId('');
     setShowNomineeDropdown(true);
 
-    if (!val.trim()) {
+    if (nomineeSearchTimerRef.current) clearTimeout(nomineeSearchTimerRef.current);
+    if (nomineeSearchAbortRef.current) nomineeSearchAbortRef.current.abort();
+
+    const trimmed = val.trim();
+    if (!trimmed) {
       setSearchedLoansList([]);
+      setNomineeSearchLoading(false);
       return;
     }
 
     setNomineeSearchLoading(true);
-    try {
-      const data = await api.searchLoans(val.trim());
-      setSearchedLoansList(data || []);
-    } catch (err) {
-      console.error('Error searching loans for nominee dropdown:', err);
-    } finally {
-      setNomineeSearchLoading(false);
-    }
+    nomineeSearchTimerRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      nomineeSearchAbortRef.current = controller;
+      try {
+        const data = await api.searchLoans(trimmed, undefined, { signal: controller.signal });
+        setSearchedLoansList(data || []);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          console.error('Error searching loans for nominee dropdown:', err);
+        }
+      } finally {
+        if (nomineeSearchAbortRef.current === controller) {
+          setNomineeSearchLoading(false);
+        }
+      }
+    }, 250);
   };
 
   // Added loans for bulk collections
@@ -374,7 +401,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
     const fetchNominees = async () => {
       try {
         const [allCusts, nomineeRes] = await Promise.all([
-          api.getCustomers(),
+          api.getCustomers({ compact: 1 }),
           api.getNominees().catch(() => ({ data: [] }))
         ]);
         const custsList = Array.isArray(allCusts) ? allCusts : (allCusts.data || []);
@@ -423,29 +450,41 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
     };
   }, []);
 
-  // Search loans logic
-  const handleSearchChange = async (e) => {
+  // Search loans logic (debounced + abortable to avoid spamming API on every keystroke)
+  const handleSearchChange = (e) => {
     const val = e.target.value;
     setSearchQuery(val);
     setSearchError('');
 
+    if (loanSearchTimerRef.current) clearTimeout(loanSearchTimerRef.current);
+    if (loanSearchAbortRef.current) loanSearchAbortRef.current.abort();
+
     if (!val.trim()) {
       setSearchResults([]);
       setShowDropdown(false);
+      setSearchLoading(false);
       return;
     }
 
     setSearchLoading(true);
-    try {
-      const data = await api.searchLoans(val);
-      setSearchResults(data || []);
-      setShowDropdown(true);
-    } catch (err) {
-      console.error(err);
-      setSearchError('தேடலில் பிழை: ' + err.message);
-    } finally {
-      setSearchLoading(false);
-    }
+    loanSearchTimerRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      loanSearchAbortRef.current = controller;
+      try {
+        const data = await api.searchLoans(val.trim(), undefined, { signal: controller.signal });
+        setSearchResults(data || []);
+        setShowDropdown(true);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          console.error(err);
+          setSearchError('தேடலில் பிழை: ' + err.message);
+        }
+      } finally {
+        if (loanSearchAbortRef.current === controller) {
+          setSearchLoading(false);
+        }
+      }
+    }, 250);
   };
 
   // Add a loan to the batch list

@@ -25,7 +25,8 @@ function getDbConnection() {
     static $pdo = null;
     if ($pdo === null) {
         try {
-            $dsn = "mysql:host=" . DB_HOST . ";dbname=" . DB_NAME . ";charset=utf8mb4";
+            $host = (PHP_OS_FAMILY === 'Windows' && DB_HOST === 'localhost') ? '127.0.0.1' : DB_HOST;
+            $dsn = "mysql:host=" . $host . ";dbname=" . DB_NAME . ";charset=utf8mb4";
             $options = [
                 PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -51,12 +52,8 @@ function collectionsHasCancelTracking() {
     static $hasTracking = null;
     if ($hasTracking === null) {
         try {
-            $stmt = getDbConnection()->query("
-                SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'collections'
-                  AND COLUMN_NAME IN ('cancelled_at', 'cancelled_by', 'cancel_reason', 'restored_at', 'restored_by')
-            ");
-            $hasTracking = ((int)$stmt->fetchColumn() === 5);
+            $stmt = getDbConnection()->query("SHOW COLUMNS FROM collections LIKE 'cancelled_at'");
+            $hasTracking = ($stmt->fetch() !== false);
         } catch (Throwable $e) {
             $hasTracking = false;
         }

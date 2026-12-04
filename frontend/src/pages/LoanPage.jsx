@@ -155,7 +155,7 @@ export default function LoanPage() {
 
   const fetchCustomers = async () => {
     try {
-      const data = await api.getCustomers();
+      const data = await api.getCustomers({ compact: 1 });
       setCustomers(Array.isArray(data) ? data : (data.data || []));
     } catch (err) {
       console.error('Error fetching customers:', err);
@@ -178,7 +178,7 @@ export default function LoanPage() {
   }, [customers, customerId]);
 
   // Filter list based on search term
-  const filteredCustomers = customers.filter(c => {
+  const filteredCustomers = React.useMemo(() => customers.filter(c => {
     const q = customerSearch.toLowerCase().trim();
     if (!q) return true;
     const name = (c.name || '').toLowerCase();
@@ -191,7 +191,7 @@ export default function LoanPage() {
       mobile.includes(q) ||
       idStr.includes(q)
     );
-  });
+  }), [customers, customerSearch]);
 
   const handleSelectCustomer = (c) => {
     setCustomerId(c.id.toString());
@@ -541,7 +541,7 @@ export default function LoanPage() {
                     {t.noCustomersFound}
                   </div>
                 ) : (
-                  filteredCustomers.map(c => (
+                  filteredCustomers.slice(0, 50).map(c => (
                     <div
                       key={c.id}
                       onClick={() => handleSelectCustomer(c)}

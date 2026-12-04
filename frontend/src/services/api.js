@@ -40,10 +40,13 @@ const toQuery = (filters = {}) => {
   return qs ? `?${qs}` : '';
 };
 
-const request = async (path, { method = 'GET', body } = {}) => {
+const request = async (path, { method = 'GET', body, signal } = {}) => {
   const options = { method, headers: getHeaders() };
   if (body !== undefined) {
     options.body = JSON.stringify(body);
+  }
+  if (signal) {
+    options.signal = signal;
   }
   const res = await fetch(`${API_URL}${path}`, options);
   return handleResponse(res);
@@ -117,12 +120,12 @@ export const api = {
   updateLoan: (id, payload) => request(`/loans/${id}`, { method: 'PUT', body: payload }),
   deleteLoan: (id) => request(`/loans/${id}`, { method: 'DELETE' }),
 
-  searchLoans: (query, customerType) => {
+  searchLoans: (query, customerType, { signal } = {}) => {
     const params = new URLSearchParams({ q: query });
     if (customerType) {
       params.append('customer_type', customerType);
     }
-    return request(`/loans/search?${params.toString()}`);
+    return request(`/loans/search?${params.toString()}`, { signal });
   },
 
   getLoansByNominee: (nomineeId) => request(`/loans/by-nominee?nominee_id=${nomineeId}`),

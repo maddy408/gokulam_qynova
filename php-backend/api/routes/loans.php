@@ -117,30 +117,26 @@ function handleGetLoans() {
     $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'asc' ? 'ASC' : 'DESC';
 
     try {
-        $disbursedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
-        $disbursedAmountQuery = 'SELECT IFNULL(SUM(l.disbursed_amount), 0) as amount FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0';
-        $pendingCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
-        $completedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.status = \'completed\'';
-        $totalCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
+        $statsQuery = "
+            SELECT
+                COUNT(*) AS totalCount,
+                SUM(CASE WHEN l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0 THEN 1 ELSE 0 END) AS disbursedCount,
+                IFNULL(SUM(CASE WHEN l.disbursed_amount IS NOT NULL AND l.disbursed_amount > 0 THEN l.disbursed_amount ELSE 0 END), 0) AS disbursedAmount,
+                SUM(CASE WHEN l.disbursed_amount IS NULL OR l.disbursed_amount = 0 THEN 1 ELSE 0 END) AS pendingCount,
+                SUM(CASE WHEN l.status = 'completed' THEN 1 ELSE 0 END) AS completedCount
+            FROM loans l
+            JOIN customers c ON l.customer_id = c.id
+            WHERE l.is_deleted = 0
+        ";
         $countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
         $listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number, COALESCE(c.nominee_name, nom.name) as nominee_name FROM loans l JOIN customers c ON l.customer_id = c.id LEFT JOIN customers nom ON c.nominee_id = nom.id WHERE l.is_deleted = 0';
         
         $params = [];
         if ($customer_type && $customer_type !== 'all') {
             if ($customer_type === 'default' || $customer_type === 'normal') {
-                $typeFilterClause = " AND c.customer_type IN ('normal', 'default')";
-                $disbursedCountQuery .= $typeFilterClause;
-                $disbursedAmountQuery .= $typeFilterClause;
-                $pendingCountQuery .= $typeFilterClause;
-                $completedCountQuery .= $typeFilterClause;
-                $totalCountQuery .= $typeFilterClause;
+                $statsQuery .= " AND c.customer_type IN ('normal', 'default')";
             } else {
-                $typeFilterClause = " AND c.customer_type = ?";
-                $disbursedCountQuery .= $typeFilterClause;
-                $disbursedAmountQuery .= $typeFilterClause;
-                $pendingCountQuery .= $typeFilterClause;
-                $completedCountQuery .= $typeFilterClause;
-                $totalCountQuery .= $typeFilterClause;
+                $statsQuery .= " AND c.customer_type = ?";
                 $params[] = $customer_type;
             }
         }
@@ -208,26 +204,15 @@ function handleGetLoans() {
         $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'l.id';
         $orderClause = "ORDER BY {$orderCol} {$sortOrder}";
 
-        // Stats calculation
-        $stmt = $pdo->prepare($disbursedCountQuery);
+        // Stats calculation (single query instead of 5 separate scans)
+        $stmt = $pdo->prepare($statsQuery);
         $stmt->execute($params);
-        $disbursedCount = (int)$stmt->fetchColumn();
-
-        $stmt = $pdo->prepare($disbursedAmountQuery);
-        $stmt->execute($params);
-        $disbursedAmount = (float)$stmt->fetchColumn();
-
-        $stmt = $pdo->prepare($pendingCountQuery);
-        $stmt->execute($params);
-        $pendingCount = (int)$stmt->fetchColumn();
-
-        $stmt = $pdo->prepare($completedCountQuery);
-        $stmt->execute($params);
-        $completedCount = (int)$stmt->fetchColumn();
-
-        $stmt = $pdo->prepare($totalCountQuery);
-        $stmt->execute($params);
-        $totalCount = (int)$stmt->fetchColumn();
+        $statsRow = $stmt->fetch();
+        $totalCount = (int)($statsRow['totalCount'] ?? 0);
+        $disbursedCount = (int)($statsRow['disbursedCount'] ?? 0);
+        $disbursedAmount = (float)($statsRow['disbursedAmount'] ?? 0);
+        $pendingCount = (int)($statsRow['pendingCount'] ?? 0);
+        $completedCount = (int)($statsRow['completedCount'] ?? 0);
 
         $loans = [];
         $stmt = $pdo->prepare($countQuery);
@@ -318,7 +303,7 @@ function handleSearchLoans() {
             }
         }
 
-        $query .= " ORDER BY l.id DESC";
+        $query .= " ORDER BY l.id DESC LIMIT 50";
         
         $stmt = $pdo->prepare($query);
         $stmt->execute($params);

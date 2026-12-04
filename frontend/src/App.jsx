@@ -1,17 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { api } from './services/api';
 import { useLanguage } from './i18n/LanguageContext';
 import LoginPage from './pages/LoginPage';
 import CollectionPage from './pages/CollectionPage';
-import SpecialCollectionPage from './pages/SpecialCollectionPage';
-import DashboardPage from './pages/DashboardPage';
-import CustomerPage from './pages/CustomerPage';
-import NomineePage from './pages/NomineePage';
-import LoanPage from './pages/LoanPage';
-import ReportsPage from './pages/ReportsPage';
-import SettingsPage from './pages/SettingsPage';
-import CancelledEntriesPage from './pages/CancelledEntriesPage';
 import { Landmark, UserPlus, UserCheck, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe, Ban } from 'lucide-react';
+
+const SpecialCollectionPage = lazy(() => import('./pages/SpecialCollectionPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const CustomerPage = lazy(() => import('./pages/CustomerPage'));
+const NomineePage = lazy(() => import('./pages/NomineePage'));
+const LoanPage = lazy(() => import('./pages/LoanPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const CancelledEntriesPage = lazy(() => import('./pages/CancelledEntriesPage'));
 
 export default function App() {
   const { lang, setLang, t } = useLanguage();
@@ -197,7 +198,9 @@ export default function App() {
 
       {/* Main Body */}
       <main className="app-main">
-        {renderPage()}
+        <Suspense fallback={<div className="empty-state"><p>{t.loading}</p></div>}>
+          {renderPage()}
+        </Suspense>
       </main>
     </div>
   );

@@ -132,7 +132,7 @@ export default function ReportsPage() {
   useEffect(() => {
     const fetchCustomersList = async () => {
       try {
-        const data = await api.getCustomers();
+        const data = await api.getCustomers({ compact: 1 });
         setCustomers(data);
       } catch (err) {
         console.error('Error fetching customers in reports:', err);
@@ -151,7 +151,7 @@ export default function ReportsPage() {
   }, []);
 
   // Filter customers matching text search query
-  const filteredCustomers = customers.filter(c => {
+  const filteredCustomers = React.useMemo(() => customers.filter(c => {
     const q = customerSearch.toLowerCase().trim();
     if (!q) return true;
     const name = (c.name || '').toLowerCase();
@@ -164,7 +164,7 @@ export default function ReportsPage() {
       mobile.includes(q) ||
       idStr.includes(q)
     );
-  });
+  }), [customers, customerSearch]);
 
   // Fetch report data based on active tab and filters
   const fetchReportData = async (pageNumber = currentPage, overrideParams = {}) => {
@@ -782,7 +782,7 @@ export default function ReportsPage() {
                         {t.noCustomersFound}
                       </div>
                     ) : (
-                      filteredCustomers.map(c => (
+                      filteredCustomers.slice(0, 50).map(c => (
                         <div
                           key={c.id}
                           onClick={() => {
