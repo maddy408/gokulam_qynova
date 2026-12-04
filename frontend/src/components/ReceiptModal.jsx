@@ -3,6 +3,7 @@ import { Printer, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { buildReceiptHtml } from '../utils/receipt';
+import { getPrinterSettings, printReceipt } from '../utils/printer';
 
 /**
  * Shows a customer receipt (single payment or bulk entry) with Print support.
@@ -19,6 +20,10 @@ export default function ReceiptModal({ collectionId = null, groupCode = null, no
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [perCustomer, setPerCustomer] = useState(false);
+  const [savedPrinter] = useState(() => getPrinterSettings());
+  const [printMode, setPrintMode] = useState(savedPrinter.printMode);
+  const [paperSize, setPaperSize] = useState(savedPrinter.paperSize);
+  const [printing, setPrinting] = useState(false);
   const iframeRef = useRef(null);
 
   useEffect(() => {
@@ -39,15 +44,29 @@ export default function ReceiptModal({ collectionId = null, groupCode = null, no
   }, [collectionId, groupCode, lang]);
 
   const html = useMemo(
-    () => (receipt ? buildReceiptHtml(receipt, { lang, perCustomer }) : ''),
-    [receipt, lang, perCustomer]
+    () => (receipt ? buildReceiptHtml(receipt, { lang, perCustomer, printMode, paperSize }) : ''),
+    [receipt, lang, perCustomer, printMode, paperSize]
   );
 
-  const handlePrint = () => {
-    const frame = iframeRef.current;
-    if (!frame || !frame.contentWindow) return;
-    frame.contentWindow.focus();
-    frame.contentWindow.print();
+  const handlePrint = async () => {
+    if (!receipt) return;
+    setError('');
+    setPrinting(true);
+    try {
+      await printReceipt({
+        iframeEl: iframeRef.current,
+        receipt,
+        lang,
+        perCustomer,
+        printMode,
+        paperSize,
+        settings: savedPrinter
+      });
+    } catch (err) {
+      setError(err.message || (lang === 'ta' ? 'அச்சிட முடியவில்லை' : 'Unable to print receipt'));
+    } finally {
+      setPrinting(false);
+    }
   };
 
   return (
@@ -78,12 +97,43 @@ export default function ReceiptModal({ collectionId = null, groupCode = null, no
           </div>
         ) : receipt && (
           <>
-            {receipt.customer_count > 1 && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', marginBottom: '0.5rem', cursor: 'pointer' }}>
-                <input type="checkbox" checked={perCustomer} onChange={(e) => setPerCustomer(e.target.checked)} />
-                {t.separateReceiptPerCustomer} ({receipt.customer_count})
-              </label>
-            )}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${printMode === 'standard' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setPrintMode('standard')}
+                >
+                  {t.standardPrint}
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${printMode === 'thermal' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setPrintMode('thermal')}
+                >
+                  {t.thermalPrint}
+                </button>
+                {printMode === 'thermal' && (
+                  <select
+                    className="form-control"
+                    value={paperSize}
+                    onChange={(e) => setPaperSize(e.target.value)}
+                    aria-label={t.paperSize}
+                    style={{ width: 'auto', padding: '0.25rem 0.5rem', height: '31px', fontSize: '0.82rem' }}
+                  >
+                    <option value="58mm">58mm</option>
+                    <option value="80mm">80mm</option>
+                  </select>
+                )}
+              </div>
+
+              {receipt.customer_count > 1 && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={perCustomer} onChange={(e) => setPerCustomer(e.target.checked)} />
+                  {t.separateReceiptPerCustomer} ({receipt.customer_count})
+                </label>
+              )}
+            </div>
             <iframe
               ref={iframeRef}
               title="receipt-preview"
@@ -108,7 +158,7 @@ export default function ReceiptModal({ collectionId = null, groupCode = null, no
             type="button"
             className="btn btn-primary"
             onClick={handlePrint}
-            disabled={loading || !receipt}
+            disabled={loading || printing || !receipt}
             style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
           >
             <Printer size={16} /> {t.printReceipt}

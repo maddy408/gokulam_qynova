@@ -1,7 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Settings, CheckCircle2, AlertCircle, Globe, Key, Eye, EyeOff } from 'lucide-react';
+import { Settings, CheckCircle2, AlertCircle, Globe, Key, Eye, EyeOff, Printer } from 'lucide-react';
+import { buildReceiptHtml, getSampleReceipt } from '../utils/receipt';
+import {
+  getPrinterSettings,
+  savePrinterSettings,
+  getPrinterCapabilities,
+  connectSerialPrinter,
+  connectUsbPrinter,
+  printReceipt
+} from '../utils/printer';
 
 export default function SettingsPage() {
   const { lang, setLang, t } = useLanguage();
@@ -26,6 +35,73 @@ export default function SettingsPage() {
   const [showOldPassword, setShowOldPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  // Printer & Receipt Settings State (saved locally without touching loan_settings DB)
+  const [printerSettings, setPrinterSettings] = useState(() => getPrinterSettings());
+  const [printerSuccess, setPrinterSuccess] = useState('');
+  const [printerError, setPrinterError] = useState('');
+  const [testPrinting, setTestPrinting] = useState(false);
+  const previewIframeRef = useRef(null);
+  const printerCaps = useMemo(() => getPrinterCapabilities(), []);
+  const sampleReceipt = useMemo(() => getSampleReceipt(), []);
+  const sampleReceiptHtml = useMemo(
+    () => buildReceiptHtml(sampleReceipt, {
+      lang,
+      printMode: printerSettings.printMode,
+      paperSize: printerSettings.paperSize
+    }),
+    [sampleReceipt, lang, printerSettings.printMode, printerSettings.paperSize]
+  );
+
+  const handlePrinterField = (field, value) => {
+    setPrinterSettings((prev) => ({ ...prev, [field]: value }));
+    setPrinterSuccess('');
+    setPrinterError('');
+  };
+
+  const handleSavePrinter = (e) => {
+    e.preventDefault();
+    setPrinterError('');
+    const saved = savePrinterSettings(printerSettings);
+    setPrinterSettings(saved);
+    setPrinterSuccess(t.printerSettingsSaved);
+  };
+
+  const handleConnectPrinter = async () => {
+    setPrinterError('');
+    setPrinterSuccess('');
+    try {
+      const result = printerSettings.connectionType === 'serial'
+        ? await connectSerialPrinter(printerSettings.baudRate)
+        : await connectUsbPrinter();
+      const updated = savePrinterSettings({ ...printerSettings, deviceLabel: result.label });
+      setPrinterSettings(updated);
+      setPrinterSuccess(`${t.connectedDevice}: ${result.label}`);
+    } catch (err) {
+      setPrinterError(err.message || 'Unable to connect printer.');
+    }
+  };
+
+  const handleTestPrint = async () => {
+    setPrinterError('');
+    setPrinterSuccess('');
+    setTestPrinting(true);
+    try {
+      await printReceipt({
+        iframeEl: previewIframeRef.current,
+        receipt: sampleReceipt,
+        lang,
+        printMode: printerSettings.printMode,
+        paperSize: printerSettings.paperSize,
+        settings: printerSettings
+      });
+      setPrinterSuccess(t.testPrintSuccess);
+    } catch (err) {
+      setPrinterError(err.message || 'Test print failed.');
+    } finally {
+      setTestPrinting(false);
+    }
+  };
 
   // Fetch active settings on mount
   useEffect(() => {
@@ -128,6 +204,171 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      {/* Printer & Receipt Settings Card */}
+      <div className="card" style={{ margin: 0 }}>
+        <h3 className="card-title">
+          <Printer size={20} className="brand-icon" /> {t.printerSettings}
+        </h3>
+
+        {printerSuccess && <div className="alert alert-success"><CheckCircle2 size={18} /> {printerSuccess}</div>}
+        {printerError && <div className="alert alert-danger"><AlertCircle size={18} /> {printerError}</div>}
+
+        <form onSubmit={handleSavePrinter}>
+          <div className="form-group">
+            <label className="form-label">{t.defaultPrintMode}</label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginTop: '0.35rem' }}>
+              <button
+                type="button"
+                className={`btn ${printerSettings.printMode === 'standard' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => handlePrinterField('printMode', 'standard')}
+              >
+                {t.standardPrint}
+              </button>
+              <button
+                type="button"
+                className={`btn ${printerSettings.printMode === 'thermal' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => handlePrinterField('printMode', 'thermal')}
+              >
+                {t.thermalPrint}
+              </button>
+            </div>
+          </div>
+
+          {printerSettings.printMode === 'thermal' && (
+            <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem', marginTop: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div className="form-group">
+                  <label className="form-label">{t.paperSize}</label>
+                  <select
+                    className="form-control"
+                    value={printerSettings.paperSize}
+                    onChange={(e) => handlePrinterField('paperSize', e.target.value)}
+                  >
+                    <option value="58mm">58mm</option>
+                    <option value="80mm">80mm</option>
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">{t.connectionType}</label>
+                  <select
+                    className="form-control"
+                    value={printerSettings.connectionType}
+                    onChange={(e) => handlePrinterField('connectionType', e.target.value)}
+                  >
+                    <option value="browser">{t.browserDriver}</option>
+                    <option value="serial" disabled={!printerCaps.serial}>{t.serialPort}</option>
+                    <option value="webusb" disabled={!printerCaps.webusb}>{t.usbDirect}</option>
+                    <option value="network">{t.networkPrinter}</option>
+                  </select>
+                </div>
+              </div>
+
+              {printerSettings.connectionType === 'serial' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '0.75rem', alignItems: 'end' }}>
+                  <div className="form-group">
+                    <label className="form-label">{t.baudRate}</label>
+                    <select
+                      className="form-control"
+                      value={printerSettings.baudRate}
+                      onChange={(e) => handlePrinterField('baudRate', parseInt(e.target.value, 10))}
+                    >
+                      <option value={9600}>9600</option>
+                      <option value={19200}>19200</option>
+                      <option value={38400}>38400</option>
+                      <option value={115200}>115200</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <button type="button" className="btn btn-secondary" onClick={handleConnectPrinter}>
+                      {t.connectPrinter}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {printerSettings.connectionType === 'webusb' && (
+                <div className="form-group" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                    {printerSettings.deviceLabel ? `${t.connectedDevice}: ${printerSettings.deviceLabel}` : t.usbDirect}
+                  </span>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={handleConnectPrinter}>
+                    {t.connectPrinter}
+                  </button>
+                </div>
+              )}
+
+              {printerSettings.connectionType === 'network' && (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.75rem' }}>
+                    <div className="form-group">
+                      <label className="form-label">{t.printerIp}</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="192.168.1.100"
+                        value={printerSettings.networkHost}
+                        onChange={(e) => handlePrinterField('networkHost', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">{t.printerPort}</label>
+                      <input
+                        type="number"
+                        className="form-control"
+                        value={printerSettings.networkPort}
+                        onChange={(e) => handlePrinterField('networkPort', parseInt(e.target.value, 10) || 9100)}
+                      />
+                    </div>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">{t.bridgeUrl}</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="http://localhost:9101/print"
+                      value={printerSettings.bridgeUrl}
+                      onChange={(e) => handlePrinterField('bridgeUrl', e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="form-group" style={{ marginTop: '0.75rem' }}>
+            <label className="form-label">{t.liveReceiptPreview}</label>
+            <iframe
+              ref={previewIframeRef}
+              title="settings-receipt-preview"
+              srcDoc={sampleReceiptHtml}
+              style={{
+                width: '100%',
+                height: '260px',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--border-radius-sm)',
+                background: '#fff'
+              }}
+            />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginTop: '0.75rem' }}>
+            <button type="submit" className="btn btn-primary" style={{ height: '42px' }}>
+              {t.savePrinterSettings}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ height: '42px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
+              onClick={handleTestPrint}
+              disabled={testPrinting}
+            >
+              <Printer size={16} /> {t.testPrint}
+            </button>
+          </div>
+        </form>
+      </div>
+
       {/* Loan Scheduling Settings Card */}
       <div className="card" style={{ margin: 0 }}>
         <h3 className="card-title">
@@ -139,8 +380,8 @@ export default function SettingsPage() {
 
         <form onSubmit={handleSubmit}>
           {/* Weekly configuration */}
-          <div style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '1.25rem', marginBottom: '1.25rem' }}>
-            <h4 style={{ color: 'var(--primary)', marginBottom: '0.75rem', fontWeight: 600 }}>{t.weeklyChitSettings}</h4>
+          <div style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem', marginBottom: '0.75rem' }}>
+            <h4 style={{ color: 'var(--primary)', marginBottom: '0.5rem', fontWeight: 600 }}>{t.weeklyChitSettings}</h4>
             <div className="form-group">
               <label className="form-label">{t.weeklyCollectionDay}</label>
               <select
@@ -161,7 +402,7 @@ export default function SettingsPage() {
 
           {/* Monthly configuration */}
           <div>
-            <h4 style={{ color: 'var(--primary)', marginBottom: '0.75rem', fontWeight: 600 }}>{t.monthlyChitSettings}</h4>
+            <h4 style={{ color: 'var(--primary)', marginBottom: '0.5rem', fontWeight: 600 }}>{t.monthlyChitSettings}</h4>
             <div className="form-group">
               <label className="form-label">{t.monthlyCollectionBasis}</label>
               <select

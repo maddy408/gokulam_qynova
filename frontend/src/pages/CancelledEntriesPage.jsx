@@ -6,6 +6,8 @@ import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import DataTablePagination from '../components/DataTablePagination';
 import ReceiptModal from '../components/ReceiptModal';
+import { useTableSelection } from '../hooks/useTableSelection';
+import { TableSelectionSummary, SelectAllCheckbox, RowCheckbox } from '../components/TableSelectionSummary';
 
 const money = (v) => `₹${(parseFloat(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
@@ -26,7 +28,7 @@ const emptyFilters = {
 };
 
 export default function CancelledEntriesPage() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [filters, setFilters] = useState(emptyFilters);
   const [appliedFilters, setAppliedFilters] = useState(emptyFilters);
   const [entries, setEntries] = useState([]);
@@ -43,9 +45,17 @@ export default function CancelledEntriesPage() {
   const [restoringKey, setRestoringKey] = useState(null);
   const [receiptTarget, setReceiptTarget] = useState(null);
 
+  const cancelledSelection = useTableSelection({
+    rows: entries,
+    getRowKey: (entry) => String(entry.entry_key),
+    getAmount: (entry) => entry.amount_received,
+    resetTrigger: `${JSON.stringify(appliedFilters)}|${page}|${pageSize}`,
+  });
+
   const fetchEntries = async (f = appliedFilters, p = page, size = pageSize) => {
     setLoading(true);
     setError('');
+    cancelledSelection.clearSelection();
     try {
       const res = await api.getCancelledCollections({ ...f, page: p, limit: size });
       setEntries(res.data || []);
@@ -147,8 +157,8 @@ export default function CancelledEntriesPage() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+    <div className="page-fixed-shell" style={{ gap: '0.45rem' }}>
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: 0 }}>
         <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <Ban size={22} className="brand-icon" /> {t.cancelledEntries}
         </h1>
@@ -167,8 +177,8 @@ export default function CancelledEntriesPage() {
       {error && <div className="alert alert-danger"><AlertCircle size={18} /> {error}</div>}
 
       {/* Filters */}
-      <form className="card" onSubmit={handleApply} style={{ padding: '0.85rem' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.65rem', alignItems: 'end' }}>
+      <form className="card" onSubmit={handleApply} style={{ padding: '0.55rem 0.75rem', marginBottom: 0 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.45rem', alignItems: 'end' }}>
           <div>
             <label className="form-label">{t.statusLabel}</label>
             <select className="form-control" value={filters.status} onChange={(e) => setFilter('status', e.target.value)}>
@@ -229,27 +239,41 @@ export default function CancelledEntriesPage() {
       </form>
 
       {/* Summary */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem' }}>
-        <div className="card" style={{ margin: 0, padding: '0.75rem 1rem' }}>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.totalEntries}</div>
-          <strong style={{ fontSize: '1.25rem' }}>{summary.total_entries}</strong>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.5rem' }}>
+        <div className="card" style={{ margin: 0, padding: '0.4rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t.totalEntries}</span>
+          <strong style={{ fontSize: '1.1rem' }}>{summary.total_entries}</strong>
         </div>
-        <div className="card" style={{ margin: 0, padding: '0.75rem 1rem' }}>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.totalPayments}</div>
-          <strong style={{ fontSize: '1.25rem' }}>{summary.total_payments}</strong>
+        <div className="card" style={{ margin: 0, padding: '0.4rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t.totalPayments}</span>
+          <strong style={{ fontSize: '1.1rem' }}>{summary.total_payments}</strong>
         </div>
-        <div className="card" style={{ margin: 0, padding: '0.75rem 1rem' }}>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.totalAmountLabel}</div>
-          <strong style={{ fontSize: '1.25rem', color: 'var(--danger)' }}>{money(summary.total_amount)}</strong>
+        <div className="card" style={{ margin: 0, padding: '0.4rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t.totalAmountLabel}</span>
+          <strong style={{ fontSize: '1.1rem', color: 'var(--danger)' }}>{money(summary.total_amount)}</strong>
         </div>
       </div>
 
       {/* Entries */}
-      <div className="card" style={{ padding: '0.75rem' }}>
-        <div className="table-wrapper" style={{ maxWidth: '100%', overflowX: 'auto' }}>
+      <div className="card table-card" style={{ padding: '0.75rem', margin: 0 }}>
+        <TableSelectionSummary
+          selectedCount={cancelledSelection.selectedCount}
+          totalAmount={cancelledSelection.selectedTotalAmount}
+          amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்தத் தொகை:' : 'Selected Total Amount:'}
+          onClear={cancelledSelection.clearSelection}
+        />
+        <div className="table-wrapper">
           <table className="table" style={{ fontSize: '0.85rem' }}>
             <thead>
               <tr>
+                <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                  <SelectAllCheckbox
+                    checked={cancelledSelection.allDisplayedSelected}
+                    indeterminate={cancelledSelection.someDisplayedSelected}
+                    disabled={entries.length === 0}
+                    onChange={cancelledSelection.toggleAll}
+                  />
+                </th>
                 <th>{t.receiptNo}</th>
                 <th>{t.cancelledOn}</th>
                 <th>{t.paymentDate}</th>
@@ -265,19 +289,26 @@ export default function CancelledEntriesPage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                  <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                     <RefreshCw size={18} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
                   </td>
                 </tr>
               ) : entries.length === 0 ? (
                 <tr>
-                  <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                  <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                     {t.noCancelledEntries}
                   </td>
                 </tr>
-              ) : entries.map(entry => (
+              ) : entries.map((entry, idx) => (
                 <React.Fragment key={entry.entry_key}>
                   <tr>
+                    <td className="no-print" style={{ textAlign: 'center' }}>
+                      <RowCheckbox
+                        checked={cancelledSelection.isSelected(entry, idx)}
+                        onChange={(checked) => cancelledSelection.toggleRow(entry, idx, checked)}
+                        ariaLabel={`Select ${entry.receipt_no || `entry ${idx + 1}`}`}
+                      />
+                    </td>
                     <td>
                       <span className="badge badge-info" style={{ fontSize: '0.7rem', textTransform: 'none' }}>{entry.receipt_no}</span>
                       <div style={{ marginTop: '3px' }}>
@@ -350,7 +381,7 @@ export default function CancelledEntriesPage() {
                   </tr>
                   {expanded[entry.entry_key] && (
                     <tr>
-                      <td colSpan="10" style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem' }}>
+                      <td colSpan="11" style={{ backgroundColor: 'var(--bg-tertiary)', padding: '0.5rem 0.75rem' }}>
                         <table className="table" style={{ fontSize: '0.8rem', margin: 0, background: 'transparent' }}>
                           <thead>
                             <tr>

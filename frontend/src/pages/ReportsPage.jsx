@@ -8,6 +8,8 @@ import { getPaginationRange } from '../utils/pagination';
 import DataTablePagination from '../components/DataTablePagination';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
 import { printReport, downloadReportPdf, exportReportExcel } from '../utils/reportExport';
+import { useTableSelection } from '../hooks/useTableSelection';
+import { TableSelectionSummary, SelectAllCheckbox, RowCheckbox } from '../components/TableSelectionSummary';
 
 export default function ReportsPage() {
   const { t, lang } = useLanguage();
@@ -57,19 +59,61 @@ export default function ReportsPage() {
   const [totalItems, setTotalItems] = useState(0);
   const [pageSize, setPageSize] = useState(20);
 
+  const getDefaultSortForTab = (tab) => {
+    if (tab === 'logs') return { field: 'action_date', order: 'desc' };
+    if (tab === 'collected' || tab === 'customer_collected' || tab === 'nominee_collected') {
+      return { field: 'created_at', order: 'asc' };
+    }
+    return { field: 'loan_code', order: 'asc' };
+  };
+
   // Sort state
-  const [sortField, setSortField] = useState('loan_code');
+  const [sortField, setSortField] = useState('created_at');
   const [sortOrder, setSortOrder] = useState('asc');
+
+  const reportResetTrigger = `${activeTab}|${startDate}|${endDate}|${loanType}|${statusFilter}|${selectedCustomerId}|${selectedStaffId}|${sortField}|${sortOrder}`;
+
+  const collectedSelection = useTableSelection({
+    rows: collectedData,
+    getRowKey: (c, idx) => (c.id !== undefined && c.id !== null ? String(c.id) : `col-${idx}`),
+    getAmount: (c) => c.amount_received,
+    resetTrigger: reportResetTrigger,
+  });
+
+  const customerSelection = useTableSelection({
+    rows: customerCollectedData,
+    getRowKey: (c, idx) => (c.customer_id !== undefined && c.customer_id !== null ? String(c.customer_id) : `row-${idx}`),
+    getAmount: (c) => c.total_amount_paid,
+    resetTrigger: reportResetTrigger,
+  });
+
+  const pendingSelection = useTableSelection({
+    rows: pendingData,
+    getRowKey: (p, idx) => (p.id !== undefined && p.id !== null ? String(p.id) : `pend-${idx}`),
+    getAmount: (p) => (parseFloat(p.amount_due) || 0) - (parseFloat(p.amount_paid) || 0),
+    resetTrigger: reportResetTrigger,
+  });
+
+  const pendingSummarySelection = useTableSelection({
+    rows: pendingSummaryData,
+    getRowKey: (row, idx) => (row.loan_id !== undefined && row.loan_id !== null ? String(row.loan_id) : `ps-${idx}`),
+    getAmount: (row) => row.pending_amount,
+    resetTrigger: reportResetTrigger,
+  });
+
+  const clearAllSelections = () => {
+    collectedSelection.clearSelection();
+    customerSelection.clearSelection();
+    pendingSelection.clearSelection();
+    pendingSummarySelection.clearSelection();
+  };
 
   const handleTabChange = (newTab) => {
     setActiveTab(newTab);
-    if (newTab === 'logs') {
-      setSortField('action_date');
-      setSortOrder('desc');
-    } else {
-      setSortField('loan_code');
-      setSortOrder('asc');
-    }
+    clearAllSelections();
+    const def = getDefaultSortForTab(newTab);
+    setSortField(def.field);
+    setSortOrder(def.order);
   };
 
   const handleSort = (field, order) => {
@@ -127,6 +171,7 @@ export default function ReportsPage() {
     const page = typeof pageNumber === 'number' ? pageNumber : 1;
     if (page === 1) {
       setLoading(true);
+      clearAllSelections();
     } else {
       setScrollLoading(true);
     }
@@ -143,7 +188,7 @@ export default function ReportsPage() {
       limit: pageSize,
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
       ...(selectedStaffId ? { staffId: selectedStaffId } : {}),
-      ...(sb ? { sortBy: sb, sortOrder: so } : { sortBy: 'loan_code', sortOrder: 'asc' })
+      ...(sb ? { sortBy: sb, sortOrder: so } : { sortBy: getDefaultSortForTab(activeTab).field, sortOrder: getDefaultSortForTab(activeTab).order })
     };
 
     try {
@@ -267,7 +312,7 @@ export default function ReportsPage() {
       ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
       ...(activeTab !== 'customer_collected' && selectedStaffId ? { staffId: selectedStaffId } : {}),
       ...(activeTab === 'logs' && statusFilter ? { status: statusFilter } : {}),
-      ...(sortField ? { sortBy: sortField, sortOrder } : (activeTab === 'logs' ? { sortBy: 'action_date', sortOrder: 'desc' } : { sortBy: 'loan_code', sortOrder: 'asc' }))
+      ...(sortField ? { sortBy: sortField, sortOrder } : { sortBy: getDefaultSortForTab(activeTab).field, sortOrder: getDefaultSortForTab(activeTab).order })
     };
     const today = getTodayDateString();
     const sNoLabel = lang === 'ta' ? 'வ.எண்' : 'S.No';
@@ -474,7 +519,7 @@ export default function ReportsPage() {
   };
 
   return (
-    <div>
+    <div className="page-fixed-shell">
       {/* Print Only Banner Header - Official Banking Statement Style */}
       <div className="print-banner">
         <div className="print-header-top">
@@ -576,8 +621,8 @@ export default function ReportsPage() {
       </div>
 
       {/* Filters Card */}
-      <div className="card no-print" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="card no-print" style={{ padding: '0.5rem 0.75rem', marginBottom: '0.5rem', display: 'flex', gap: '0.5rem 0.75rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', gap: '0.5rem 0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
           {activeTab === 'customer_collected' || activeTab === 'nominee_collected' ? (
             <div className="filter-group">
               <span className="filter-label"><Calendar size={16} /> {t.date || (lang === 'ta' ? 'தேதி' : 'Date')}:</span>
@@ -797,102 +842,102 @@ export default function ReportsPage() {
       {reportSummary && activeTab !== 'logs' && (
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '1rem',
-          marginBottom: '1.5rem'
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+          gap: '0.5rem',
+          marginBottom: '0.5rem'
         }}>
           {activeTab === 'collected' ? (
             <>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollection}</span>
-                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>₹{parseFloat(reportSummary.totalCollected || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollection}</span>
+                <strong style={{ fontSize: '1.15rem', color: 'var(--primary)' }}>₹{parseFloat(reportSummary.totalCollected || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.cashCollection}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.cashCollection}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.upiCollection}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalUpi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.upiCollection}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalUpi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
           ) : activeTab === 'customer_collected' ? (
             <>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalPayingCustomers}</span>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
-                  <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{reportSummary.totalPaidLoans || reportSummary.totalPaidCustomers || 0}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalPayingCustomers}</span>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem' }}>
+                  <strong style={{ fontSize: '1.15rem', color: 'var(--primary)' }}>{reportSummary.totalPaidLoans || reportSummary.totalPaidCustomers || 0}</strong>
                   {reportSummary.totalPaidCustomers && reportSummary.totalPaidCustomers !== reportSummary.totalPaidLoans && (
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                       ({reportSummary.totalPaidCustomers} {lang === 'ta' ? 'வாடிக்கையாளர்கள்' : 'Customers'})
                     </span>
                   )}
                 </div>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollectionAmount}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCollectedAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollectionAmount}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCollectedAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.cashCollection}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalCash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.cashCollection}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalCash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--warning)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.upiCollection}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--warning)' }}>₹{parseFloat(reportSummary.totalUpi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--warning)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.upiCollection}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--warning)' }}>₹{parseFloat(reportSummary.totalUpi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
           ) : activeTab === 'nominee_collected' ? (
             <>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalPayingNominees}</span>
-                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{reportSummary.totalPayingNominees || 0}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalPayingNominees}</span>
+                <strong style={{ fontSize: '1.15rem', color: 'var(--primary)' }}>{reportSummary.totalPayingNominees || 0}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollectionAmount}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCollectedAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalCollectionAmount}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalCollectedAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.cashCollection}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalCash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.cashCollection}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalCash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--warning)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.upiCollection}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--warning)' }}>₹{parseFloat(reportSummary.totalUpi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--warning)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.upiCollection}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--warning)' }}>₹{parseFloat(reportSummary.totalUpi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
           ) : activeTab === 'pending' ? (
             <>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--danger)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalOutstandingDue}</span>
-                <strong style={{ fontSize: '1.5rem', color: 'var(--danger)' }}>₹{parseFloat(reportSummary.totalOutstanding).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--danger)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalOutstandingDue}</span>
+                <strong style={{ fontSize: '1.15rem', color: 'var(--danger)' }}>₹{parseFloat(reportSummary.totalOutstanding).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalExpectedDue}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--primary)' }}>₹{parseFloat(reportSummary.totalDue).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.totalExpectedDue}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--primary)' }}>₹{parseFloat(reportSummary.totalDue).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.paidPartialAmount}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalPaid).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{t.paidPartialAmount}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalPaid).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
           ) : (
             <>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'மொத்தக் கடன்கள்' : 'Total Active Loans'}</span>
-                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>{reportSummary.totalLoans || 0}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'மொத்தக் கடன்கள்' : 'Total Active Loans'}</span>
+                <strong style={{ fontSize: '1.15rem', color: 'var(--primary)' }}>{reportSummary.totalLoans || 0}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'மொத்தக் கடன் தொகை' : 'Total Loan Amount'}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalLoanAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--info)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'மொத்தக் கடன் தொகை' : 'Total Loan Amount'}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--info)' }}>₹{parseFloat(reportSummary.totalLoanAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'மொத்த வசூலான தொகை' : 'Total Collected So Far'}</span>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalPaid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'மொத்த வசூலான தொகை' : 'Total Collected So Far'}</span>
+                <strong style={{ fontSize: '1.1rem', color: 'var(--success)' }}>₹{parseFloat(reportSummary.totalPaid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
-              <div className="card" style={{ padding: '1rem', margin: 0, borderLeft: '4px solid var(--danger)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'வசூல் செய்ய வேண்டிய நிலுவை' : 'Pending Amount To Collect'}</span>
-                <strong style={{ fontSize: '1.5rem', color: 'var(--danger)' }}>₹{parseFloat(reportSummary.totalPending || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--danger)', display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{lang === 'ta' ? 'வசூல் செய்ய வேண்டிய நிலுவை' : 'Pending Amount To Collect'}</span>
+                <strong style={{ fontSize: '1.15rem', color: 'var(--danger)' }}>₹{parseFloat(reportSummary.totalPending || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
             </>
           )}
@@ -923,16 +968,29 @@ export default function ReportsPage() {
                 <p>{t.loading}</p>
               </div>
             ) : activeTab === 'collected' ? (
-              <div className="card" style={{ margin: 0, padding: '1rem' }}>
+              <div className="card table-card" style={{ margin: 0, padding: '0.65rem 0.8rem' }}>
                 <h3 className="card-title print-only">{t.collectedPaymentsLedger}</h3>
+                <TableSelectionSummary
+                  selectedCount={collectedSelection.selectedCount}
+                  totalAmount={collectedSelection.selectedTotalAmount}
+                  amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த வசூல் தொகை:' : 'Selected Total Collection Amount:'}
+                  onClear={collectedSelection.clearSelection}
+                />
                 <div
                   className="table-wrapper"
                   onScroll={handleTableScroll}
-                  style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', overflowY: 'auto' }}
                 >
                   <table className="table">
                     <thead>
                       <tr>
+                        <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                          <SelectAllCheckbox
+                            checked={collectedSelection.allDisplayedSelected}
+                            indeterminate={collectedSelection.someDisplayedSelected}
+                            disabled={collectedData.length === 0}
+                            onChange={collectedSelection.toggleAll}
+                          />
+                        </th>
                         <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                         <SortableHeader label={t.date} field="payment_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
@@ -952,13 +1010,20 @@ export default function ReportsPage() {
                     <tbody>
                       {collectedData.length === 0 && !loading && !scrollLoading ? (
                         <tr>
-                          <td colSpan="14" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                          <td colSpan="15" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                             {t.noCollectionRecords}
                           </td>
                         </tr>
                       ) : (
                         collectedData.map((c, idx) => (
                           <tr key={`col-${c.id}-${idx}`}>
+                            <td className="no-print" style={{ textAlign: 'center' }}>
+                              <RowCheckbox
+                                checked={collectedSelection.isSelected(c, idx)}
+                                onChange={(checked) => collectedSelection.toggleRow(c, idx, checked)}
+                                ariaLabel={`Select ${c.customer_name || c.loan_code || `row ${idx + 1}`}`}
+                              />
+                            </td>
                             <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
                             <td>{formatDate(c.payment_date)}</td>
                             <td><strong>{c.customer_name}</strong></td>
@@ -993,7 +1058,7 @@ export default function ReportsPage() {
                       )}
                       {(loading || scrollLoading) && (
                         <tr>
-                          <td colSpan="14" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                          <td colSpan="15" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
                             <RefreshCw size={18} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
                           </td>
                         </tr>
@@ -1009,102 +1074,142 @@ export default function ReportsPage() {
                 </div>
               </div>
             ) : activeTab === 'customer_collected' ? (
-              <div className="card" style={{ margin: 0, padding: '1rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                  <h3 className="card-title" style={{ margin: 0 }}>
-                    {t.customerCollectedReport}
-                    {loanType !== 'all' && (
-                      <span className="badge badge-primary" style={{ marginLeft: '10px', fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}>
-                        {loanType === 'weekly' 
-                          ? (lang === 'ta' ? 'வாராந்திரம் மட்டும்' : 'Weekly Only') 
-                          : (loanType === 'weekly_80' 
-                            ? (lang === 'ta' ? '80 வார சீட்டு மட்டும்' : '80 Week Chit Only') 
-                            : (lang === 'ta' ? 'மாதாந்திரம் மட்டும்' : 'Monthly Only'))}
-                      </span>
-                    )}
-                  </h3>
-                </div>
-                <div
-                  className="table-wrapper"
-                  onScroll={handleTableScroll}
-                  style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', overflowY: 'auto' }}
-                >
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
-                        <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <SortableHeader label={t.loanCode} field="loan_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <SortableHeader label={t.mobileNumber} field="mobile" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <SortableHeader label={t.totalCollectionAmount} field="total_amount_paid" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                        <th>{t.cashPortion}</th>
-                        <th>{t.upiPortion}</th>
-                        <SortableHeader label={t.paidDate} field="last_payment_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {customerCollectedData.length === 0 && !loading && !scrollLoading ? (
-                        <tr>
-                          <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                            {t.noCollectionRecords}
-                          </td>
-                        </tr>
-                      ) : (
-                        customerCollectedData.map((c, idx) => (
-                          <tr key={`cust-${c.customer_id}-${idx}`}>
-                            <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{idx + 1}</td>
-                            <td><span className="badge badge-info">{c.customer_code}</span></td>
-                            <td>
-                              {c.loan_code ? (
-                                String(c.loan_code).split(',').map((code, bIdx) => (
-                                  <span key={bIdx} className="badge badge-warning" style={{ marginRight: '4px', marginBottom: '2px', display: 'inline-block' }}>
-                                    {code.trim()}
-                                  </span>
-                                ))
-                              ) : (
-                                '-'
-                              )}
-                            </td>
-                            <td><strong>{c.customer_name}</strong></td>
-                            <td>{c.mobile || '-'}</td>
-                            <td>{c.nominee_name || '-'}</td>
-                            <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{(c.total_amount_paid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                            <td>₹{(c.total_cash || 0).toLocaleString('en-IN')}</td>
-                            <td>₹{(c.total_upi || 0).toLocaleString('en-IN')}</td>
-                            <td>{formatDate(c.last_payment_date)}</td>
-                          </tr>
-                        ))
+                <div className="card table-card" style={{ margin: 0, padding: '0.65rem 0.8rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                    <h3 className="card-title" style={{ margin: 0 }}>
+                      {t.customerCollectedReport}
+                      {loanType !== 'all' && (
+                        <span className="badge badge-primary" style={{ marginLeft: '10px', fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}>
+                          {loanType === 'weekly' 
+                            ? (lang === 'ta' ? 'வாராந்திரம் மட்டும்' : 'Weekly Only') 
+                            : (loanType === 'weekly_80' 
+                              ? (lang === 'ta' ? '80 வார சீட்டு மட்டும்' : '80 Week Chit Only') 
+                              : (lang === 'ta' ? 'மாதாந்திரம் மட்டும்' : 'Monthly Only'))}
+                        </span>
                       )}
-                      {(loading || scrollLoading) && (
-                        <tr>
-                          <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
-                            <RefreshCw size={18} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                    </h3>
+                  </div>
 
-                <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'right' }}>
-                  {lang === 'ta'
-                    ? `காண்பிக்கப்படுவது ${customerCollectedData.length} / ${totalItems} பதிவுகள் (மேலும் காண கீழே உருட்டவும்)`
-                    : `Showing ${customerCollectedData.length} of ${totalItems} entries (Scroll down to load more)`}
+                  {/* Selected Rows Summary */}
+                  <TableSelectionSummary
+                    selectedCount={customerSelection.selectedCount}
+                    totalAmount={customerSelection.selectedTotalAmount}
+                    amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த வசூல் தொகை:' : 'Selected Total Collection Amount:'}
+                    onClear={customerSelection.clearSelection}
+                    showWhenEmpty={true}
+                    containerTestId="customer-selection-summary"
+                  />
+
+                  <div
+                    className="table-wrapper"
+                    onScroll={handleTableScroll}
+                  >
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                            <SelectAllCheckbox
+                              checked={customerSelection.allDisplayedSelected}
+                              indeterminate={customerSelection.someDisplayedSelected}
+                              disabled={customerCollectedData.length === 0}
+                              onChange={customerSelection.toggleAll}
+                            />
+                          </th>
+                          <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
+                          <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.loanCode} field="loan_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.mobileNumber} field="mobile" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.nominee} field="nominee_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <SortableHeader label={t.totalCollectionAmount} field="total_amount_paid" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                          <th>{t.cashPortion}</th>
+                          <th>{t.upiPortion}</th>
+                          <SortableHeader label={t.paidDate} field="last_payment_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {customerCollectedData.length === 0 && !loading && !scrollLoading ? (
+                          <tr>
+                            <td colSpan="11" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                              {t.noCollectionRecords}
+                            </td>
+                          </tr>
+                        ) : (
+                          customerCollectedData.map((c, idx) => {
+                            return (
+                              <tr key={`cust-${c.customer_id}-${idx}`}>
+                                <td className="no-print" style={{ textAlign: 'center' }}>
+                                  <RowCheckbox
+                                    checked={customerSelection.isSelected(c, idx)}
+                                    onChange={(checked) => customerSelection.toggleRow(c, idx, checked)}
+                                    ariaLabel={`Select ${c.customer_name || c.customer_code || `row ${idx + 1}`}`}
+                                  />
+                                </td>
+                                <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{idx + 1}</td>
+                                <td><span className="badge badge-info">{c.customer_code}</span></td>
+                                <td>
+                                  {c.loan_code ? (
+                                    String(c.loan_code).split(',').map((code, bIdx) => (
+                                      <span key={bIdx} className="badge badge-warning" style={{ marginRight: '4px', marginBottom: '2px', display: 'inline-block' }}>
+                                        {code.trim()}
+                                      </span>
+                                    ))
+                                  ) : (
+                                    '-'
+                                  )}
+                                </td>
+                                <td><strong>{c.customer_name}</strong></td>
+                                <td>{c.mobile || '-'}</td>
+                                <td>{c.nominee_name || '-'}</td>
+                                <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{(c.total_amount_paid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                                <td>₹{(c.total_cash || 0).toLocaleString('en-IN')}</td>
+                                <td>₹{(c.total_upi || 0).toLocaleString('en-IN')}</td>
+                                <td>{formatDate(c.last_payment_date)}</td>
+                              </tr>
+                            );
+                          })
+                        )}
+                        {(loading || scrollLoading) && (
+                          <tr>
+                            <td colSpan="12" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                              <RefreshCw size={18} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'right' }}>
+                    {lang === 'ta'
+                      ? `காண்பிக்கப்படுவது ${customerCollectedData.length} / ${totalItems} பதிவுகள் (மேலும் காண கீழே உருட்டவும்)`
+                      : `Showing ${customerCollectedData.length} of ${totalItems} entries (Scroll down to load more)`}
+                  </div>
                 </div>
-              </div>
             ) : activeTab === 'pending' ? (
-              <div className="card" style={{ margin: 0, padding: '1rem' }}>
+              <div className="card table-card" style={{ margin: 0, padding: '0.65rem 0.8rem' }}>
                 <h3 className="card-title print-only">{t.pendingDuesLedger}</h3>
+                <TableSelectionSummary
+                  selectedCount={pendingSelection.selectedCount}
+                  totalAmount={pendingSelection.selectedTotalAmount}
+                  amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த நிலுவைத் தொகை:' : 'Selected Total Pending Amount:'}
+                  onClear={pendingSelection.clearSelection}
+                />
                 <div
                   className="table-wrapper"
                   onScroll={handleTableScroll}
-                  style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', overflowY: 'auto' }}
                 >
                   <table className="table">
                     <thead>
                       <tr>
+                        <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                          <SelectAllCheckbox
+                            checked={pendingSelection.allDisplayedSelected}
+                            indeterminate={pendingSelection.someDisplayedSelected}
+                            disabled={pendingData.length === 0}
+                            onChange={pendingSelection.toggleAll}
+                          />
+                        </th>
                         <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                         <SortableHeader label={t.dueDate} field="due_date" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                         <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
@@ -1123,7 +1228,7 @@ export default function ReportsPage() {
                     <tbody>
                       {pendingData.length === 0 && !loading && !scrollLoading ? (
                         <tr>
-                          <td colSpan="13" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                          <td colSpan="14" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                             {t.noPendingRecords}
                           </td>
                         </tr>
@@ -1132,6 +1237,13 @@ export default function ReportsPage() {
                           const outstanding = parseFloat(p.amount_due) - parseFloat(p.amount_paid);
                           return (
                             <tr key={`pend-${p.id}-${idx}`}>
+                              <td className="no-print" style={{ textAlign: 'center' }}>
+                                <RowCheckbox
+                                  checked={pendingSelection.isSelected(p, idx)}
+                                  onChange={(checked) => pendingSelection.toggleRow(p, idx, checked)}
+                                  ariaLabel={`Select ${p.customer_name || p.loan_code || `row ${idx + 1}`}`}
+                                />
+                              </td>
                               <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{getSNo(idx)}</td>
                               <td>{formatDate(p.due_date)}</td>
                               <td><strong>{p.customer_name}</strong></td>
@@ -1151,7 +1263,7 @@ export default function ReportsPage() {
                       )}
                       {(loading || scrollLoading) && (
                         <tr>
-                          <td colSpan="13" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                          <td colSpan="14" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
                             <RefreshCw size={18} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
                           </td>
                         </tr>
@@ -1191,16 +1303,29 @@ export default function ReportsPage() {
               }
 
               return (
-                <div className="card" style={{ margin: 0, padding: '1rem' }}>
+                <div className="card table-card" style={{ margin: 0, padding: '0.65rem 0.8rem' }}>
                   <h3 className="card-title print-only">{lang === 'ta' ? 'வசூல் செய்ய வேண்டியவை (வாடிக்கையாளர் வாரியாக)' : 'Pending Collections List (By Customer)'}</h3>
+                  <TableSelectionSummary
+                    selectedCount={pendingSummarySelection.selectedCount}
+                    totalAmount={pendingSummarySelection.selectedTotalAmount}
+                    amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த நிலுவைத் தொகை:' : 'Selected Total Pending Amount:'}
+                    onClear={pendingSummarySelection.clearSelection}
+                  />
                   <div
                     className="table-wrapper"
                     onScroll={handleTableScroll}
-                    style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', overflowY: 'auto' }}
                   >
                     <table className="table">
                       <thead>
                         <tr>
+                          <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                            <SelectAllCheckbox
+                              checked={pendingSummarySelection.allDisplayedSelected}
+                              indeterminate={pendingSummarySelection.someDisplayedSelected}
+                              disabled={pendingSummaryData.length === 0}
+                              onChange={pendingSummarySelection.toggleAll}
+                            />
+                          </th>
                           <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                           <SortableHeader label={t.fullName} field="customer_name" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
                           <SortableHeader label={t.customerCode} field="customer_code" currentSortField={sortField} currentSortOrder={sortOrder} onSort={handleSort} />
@@ -1217,13 +1342,20 @@ export default function ReportsPage() {
                       <tbody>
                         {pendingSummaryData.length === 0 && !loading && !scrollLoading ? (
                           <tr>
-                            <td colSpan="11" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                            <td colSpan="12" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                               {t.noPendingRecords}
                             </td>
                           </tr>
                         ) : (
                           pendingSummaryData.map((row, index) => (
                             <tr key={`ps-${row.loan_id}-${index}`}>
+                              <td className="no-print" style={{ textAlign: 'center' }}>
+                                <RowCheckbox
+                                  checked={pendingSummarySelection.isSelected(row, index)}
+                                  onChange={(checked) => pendingSummarySelection.toggleRow(row, index, checked)}
+                                  ariaLabel={`Select ${row.customer_name || row.loan_code || `row ${index + 1}`}`}
+                                />
+                              </td>
                               {!customerRowSpans[index].skip && (
                                 <>
                                   <td
@@ -1307,7 +1439,7 @@ export default function ReportsPage() {
                         )}
                         {(loading || scrollLoading) && (
                           <tr>
-                            <td colSpan="11" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                            <td colSpan="12" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
                               <RefreshCw size={18} className="spin-icon" style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
                             </td>
                           </tr>
@@ -1324,12 +1456,11 @@ export default function ReportsPage() {
                 </div>
               );
             })() : (
-              <div className="card" style={{ margin: 0, padding: '1rem' }}>
+              <div className="card table-card" style={{ margin: 0, padding: '0.65rem 0.8rem' }}>
                 <h3 className="card-title print-only">{t.auditLogsLedger}</h3>
                 <div
                   className="table-wrapper"
                   onScroll={handleTableScroll}
-                  style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', overflowY: 'auto' }}
                 >
                   <table className="table">
                     <thead>

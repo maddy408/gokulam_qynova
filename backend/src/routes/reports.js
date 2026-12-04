@@ -50,6 +50,7 @@ router.get('/collected', auth, async (req, res) => {
     }
 
     const sortMap = {
+      created_at: 'c.created_at',
       payment_date: 'c.payment_date',
       customer_name: 'cust.name',
       customer_code: 'cust.customer_code',
@@ -60,11 +61,13 @@ router.get('/collected', auth, async (req, res) => {
       collector_name: 'u.name'
     };
 
-    const orderCol = sortMap[sortBy] || 'l.loan_code';
+    const orderCol = sortMap[sortBy] || 'c.created_at';
     const orderDir = String(sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
-    const orderClause = (sortBy === 'loan_code' || orderCol === 'l.loan_code')
-      ? `ORDER BY LENGTH(l.loan_code) ${orderDir}, l.loan_code ${orderDir}, c.id DESC`
-      : `ORDER BY ${orderCol} ${orderDir}, c.id DESC`;
+    const orderClause = (orderCol === 'c.created_at')
+      ? `ORDER BY c.created_at ${orderDir}, c.id ${orderDir}`
+      : ((sortBy === 'loan_code' || orderCol === 'l.loan_code')
+        ? `ORDER BY LENGTH(l.loan_code) ${orderDir}, l.loan_code ${orderDir}, c.created_at ASC, c.id ASC`
+        : `ORDER BY ${orderCol} ${orderDir}, c.created_at ASC, c.id ASC`);
 
     const countQuery = `
       SELECT COUNT(*) as total
@@ -160,6 +163,7 @@ router.get('/nominee-collected', auth, async (req, res) => {
     }
 
     const sortMap = {
+      created_at: 'MIN(c.created_at)',
       nominee_name: 'nominee_name',
       nominee_mobile: 'nominee_mobile',
       total_amount_paid: 'total_amount_paid',
@@ -169,8 +173,11 @@ router.get('/nominee-collected', auth, async (req, res) => {
       total_customers_paid: 'total_customers_paid'
     };
 
-    const orderCol = sortMap[sortBy] || 'total_amount_paid';
-    const orderDir = String(sortOrder).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const orderCol = sortMap[sortBy] || 'MIN(c.created_at)';
+    const orderDir = String(sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+    const orderClause = (orderCol === 'MIN(c.created_at)')
+      ? `ORDER BY MIN(c.created_at) ${orderDir}, MIN(c.id) ${orderDir}`
+      : `ORDER BY ${orderCol} ${orderDir}, MIN(c.created_at) ASC, MIN(c.id) ASC`;
 
     const groupQuery = `
       SELECT 
@@ -192,7 +199,7 @@ router.get('/nominee-collected', auth, async (req, res) => {
       ${baseWhere}
       GROUP BY nominee_key, cust.nominee_id, nominee_name, nominee_mobile, nominee_code
       HAVING total_amount_paid > 0
-      ORDER BY ${orderCol} ${orderDir}
+      ${orderClause}
     `;
 
     const [allRows] = await db.query(groupQuery, params);
@@ -577,6 +584,7 @@ router.get('/customer-collected', auth, async (req, res) => {
     }
 
     const sortMap = {
+      created_at: 'MIN(c.created_at)',
       loan_code: 'MIN(l.loan_code)',
       customer_name: 'cust.name',
       customer_code: 'cust.customer_code',
@@ -587,11 +595,13 @@ router.get('/customer-collected', auth, async (req, res) => {
       last_payment_date: 'last_payment_date'
     };
 
-    const orderCol = sortMap[sortBy] || 'MIN(l.loan_code)';
+    const orderCol = sortMap[sortBy] || 'MIN(c.created_at)';
     const orderDir = String(sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
-    const orderClause = (sortBy === 'loan_code' || orderCol === 'MIN(l.loan_code)')
-      ? `ORDER BY LENGTH(MIN(l.loan_code)) ${orderDir}, MIN(l.loan_code) ${orderDir}, cust.id DESC`
-      : `ORDER BY ${orderCol} ${orderDir}, cust.id DESC`;
+    const orderClause = (orderCol === 'MIN(c.created_at)')
+      ? `ORDER BY MIN(c.created_at) ${orderDir}, MIN(c.id) ${orderDir}`
+      : ((sortBy === 'loan_code' || orderCol === 'MIN(l.loan_code)')
+        ? `ORDER BY LENGTH(MIN(l.loan_code)) ${orderDir}, MIN(l.loan_code) ${orderDir}, MIN(c.created_at) ASC, MIN(c.id) ASC`
+        : `ORDER BY ${orderCol} ${orderDir}, MIN(c.created_at) ASC, MIN(c.id) ASC`);
 
     const groupQuery = `
       SELECT 

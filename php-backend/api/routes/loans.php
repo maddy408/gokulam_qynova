@@ -381,7 +381,7 @@ function handleGetLoanById($id) {
             LEFT JOIN users u ON c.created_by = u.id
             LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
             WHERE c.loan_id = ? AND c.is_deleted = 0
-            ORDER BY c.payment_date DESC, c.id DESC
+            ORDER BY c.created_at ASC, c.id ASC
         ");
         $stmt->execute([$id]);
         $collections = $stmt->fetchAll();
@@ -403,7 +403,7 @@ function handleGetLoanById($id) {
                 LEFT JOIN users uc ON c.cancelled_by = uc.id
                 LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
                 WHERE c.loan_id = ? AND c.is_deleted = 1 AND c.cancelled_at IS NOT NULL
-                ORDER BY c.cancelled_at DESC, c.id DESC
+                ORDER BY c.created_at ASC, c.id ASC
             ");
             $stmt->execute([$id]);
             $cancelled = $stmt->fetchAll();

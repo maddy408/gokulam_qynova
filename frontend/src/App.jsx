@@ -72,7 +72,7 @@ export default function App() {
       case 'customer':
         return <CustomerPage />;
       case 'nominees':
-        return <NomineePage />;
+        return <NomineePage onCollectLoan={handleSelectIndividualLoanFromSpecial} />;
       case 'loan':
         return <LoanPage />;
       case 'reports':

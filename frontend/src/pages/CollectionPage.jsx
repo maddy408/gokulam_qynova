@@ -8,6 +8,8 @@ import { getPaginationRange } from '../utils/pagination';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
 import ReceiptModal from '../components/ReceiptModal';
 import CancelEntryModal from '../components/CancelEntryModal';
+import { useTableSelection } from '../hooks/useTableSelection';
+import { TableSelectionSummary, SelectAllCheckbox, RowCheckbox } from '../components/TableSelectionSummary';
 
 export default function CollectionPage({ customerType = 'normal', initialLoan = null, onClearInitialLoan = null }) {
   const { lang, t } = useLanguage();
@@ -95,6 +97,9 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
   const fetchRecentLoans = async (overrideParams = {}) => {
     setListLoading(true);
     const p = overrideParams.page !== undefined ? overrideParams.page : currentPage;
+    if (p === 1) {
+      recentLoanSelection.clearSelection();
+    }
     const l = overrideParams.limit !== undefined ? overrideParams.limit : pageSize;
     const sb = overrideParams.sortBy !== undefined ? overrideParams.sortBy : sortField;
     const so = overrideParams.sortOrder !== undefined ? overrideParams.sortOrder : sortOrder;
@@ -798,6 +803,45 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
     return result;
   };
 
+  const filteredRecentLoans = loansList.filter(loan => {
+    if (typeFilter !== 'all' && loan.loan_type !== typeFilter) return false;
+    if (statusFilter === 'disbursed' && (!loan.disbursed_amount || parseFloat(loan.disbursed_amount) <= 0)) return false;
+    if (statusFilter === 'completed' && loan.status !== 'completed') return false;
+    return true;
+  });
+  const sortedRecentLoans = sortTableData(filteredRecentLoans, sortField, sortOrder);
+
+  const recentLoanSelection = useTableSelection({
+    rows: sortedRecentLoans,
+    getRowKey: (loan) => String(loan.id),
+    getAmount: (loan) => loan.loan_amount,
+    resetTrigger: `${typeFilter}|${statusFilter}|${sortField}|${sortOrder}|${customerType}`,
+  });
+
+  const disbursementRows = selectedLoan?.disbursements || [];
+  const disbursementSelection = useTableSelection({
+    rows: disbursementRows,
+    getRowKey: (log, idx) => String(log.id || idx),
+    getAmount: (log) => log.disbursed_amount,
+    resetTrigger: `${selectedLoan?.id || ''}|${disbursementRows.length}`,
+  });
+
+  const groupedCollectionRows = selectedLoan ? getGroupedCollections() : [];
+  const collectionHistorySelection = useTableSelection({
+    rows: groupedCollectionRows,
+    getRowKey: (c) => String(c.collection_group || c.id),
+    getAmount: (c) => c.amount_received,
+    resetTrigger: `${selectedLoan?.id || ''}|${groupedCollectionRows.length}`,
+  });
+
+  const groupedCancelledRows = selectedLoan ? getGroupedCancelledCollections() : [];
+  const cancelledHistorySelection = useTableSelection({
+    rows: groupedCancelledRows,
+    getRowKey: (c) => String(c.collection_group || c.id),
+    getAmount: (c) => c.amount_received,
+    resetTrigger: `${selectedLoan?.id || ''}|${groupedCancelledRows.length}`,
+  });
+
   const handlePrintReceipt = (collection) => {
     if (collection.collection_group) {
       setReceiptTarget({ groupCode: collection.collection_group });
@@ -949,7 +993,7 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
   };
 
   return (
-    <div>
+    <div className={!selectedLoan ? 'page-fixed-shell' : ''}>
       {selectedLoan && (
         <div className="print-banner">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -1019,7 +1063,7 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
 
           {/* Multiple Loans Picker */}
           {loans.length > 1 && (
-            <div className="card" style={{ marginBottom: '1.5rem' }}>
+            <div className="card" style={{ marginBottom: '0.6rem' }}>
               <h3 className="card-title">{t.search}</h3>
               <div className="table-wrapper">
                 <table className="table">
@@ -1059,8 +1103,8 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
           )}
 
           {/* Recent Loan Agreements Table */}
-          <div className="card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+          <div className="card table-card" style={{ margin: 0 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.45rem' }}>
               <h3 className="card-title" style={{ margin: 0 }}>
                 <FileText size={20} className="brand-icon" />
                 {t.collectionLedger}
@@ -1091,10 +1135,25 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
               </div>
             </div>
 
-            <div className="table-wrapper" onScroll={handleListScroll} style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
+            <TableSelectionSummary
+              selectedCount={recentLoanSelection.selectedCount}
+              totalAmount={recentLoanSelection.selectedTotalAmount}
+              amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த கடன் தொகை:' : 'Selected Total Loan Amount:'}
+              onClear={recentLoanSelection.clearSelection}
+            />
+
+            <div className="table-wrapper" onScroll={handleListScroll}>
               <table className="table" style={{ fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
+                    <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                      <SelectAllCheckbox
+                        checked={recentLoanSelection.allDisplayedSelected}
+                        indeterminate={recentLoanSelection.someDisplayedSelected}
+                        disabled={sortedRecentLoans.length === 0}
+                        onChange={recentLoanSelection.toggleAll}
+                      />
+                    </th>
                     <SortableHeader
                       label={t.code}
                       field="loan_code"
@@ -1149,38 +1208,29 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
                   </tr>
                 </thead>
                 <tbody>
-                  {(() => {
-                    const filtered = loansList.filter(loan => {
-                      if (typeFilter !== 'all' && loan.loan_type !== typeFilter) return false;
-                      if (statusFilter === 'disbursed' && (!loan.disbursed_amount || parseFloat(loan.disbursed_amount) <= 0)) return false;
-                      if (statusFilter === 'completed' && loan.status !== 'completed') return false;
-                      return true;
-                    });
-                    const sorted = sortTableData(filtered, sortField, sortOrder);
-
-                    if (listLoading && currentPage === 1) {
-                      return (
-                        <tr>
-                          <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                            <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
-                          </td>
-                        </tr>
-                      );
-                    }
-
-                    if (sorted.length === 0) {
-                      return (
-                        <tr>
-                          <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                            {t.noLoansFound}
-                          </td>
-                        </tr>
-                      );
-                    }
-
-                    return sorted.map(loan => (
-                        <tr key={loan.id}>
-                          <td><span className="badge badge-info">{loan.loan_code}</span></td>
+                  {listLoading && currentPage === 1 ? (
+                    <tr>
+                      <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                        <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
+                      </td>
+                    </tr>
+                  ) : sortedRecentLoans.length === 0 ? (
+                    <tr>
+                      <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                        {t.noLoansFound}
+                      </td>
+                    </tr>
+                  ) : (
+                    sortedRecentLoans.map((loan, idx) => (
+                      <tr key={loan.id}>
+                        <td className="no-print" style={{ textAlign: 'center' }}>
+                          <RowCheckbox
+                            checked={recentLoanSelection.isSelected(loan, idx)}
+                            onChange={(checked) => recentLoanSelection.toggleRow(loan, idx, checked)}
+                            ariaLabel={`Select ${loan.loan_code || loan.customer_name || `loan ${idx + 1}`}`}
+                          />
+                        </td>
+                        <td><span className="badge badge-info">{loan.loan_code}</span></td>
                           <td><strong>{loan.customer_name}</strong></td>
                           <td>{loan.customer_code}</td>
                           <td><strong>₹{parseFloat(loan.loan_amount).toLocaleString('en-IN')}</strong></td>
@@ -1208,8 +1258,8 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
                             </button>
                           </td>
                         </tr>
-                      ));
-                    })()}
+                      ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1233,8 +1283,8 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
           <div className="split-layout-form" style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 350px) 1fr', gap: '1.25rem', width: '100%', alignItems: 'start' }}>
             
             {/* LEFT COLUMN: Account Information Card */}
-            <div className="card" style={{ margin: 0, padding: '1.25rem' }}>
-              <div style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem', marginBottom: '0.75rem' }}>
+            <div className="card" style={{ margin: 0, padding: '0.75rem 0.9rem' }}>
+              <div style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem', marginBottom: '0.5rem' }}>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.fullName}</div>
                 <div style={{ color: 'var(--primary)', fontSize: '1.15rem', fontWeight: 700 }}>
                   {selectedLoan.customer_name} <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 500 }}>({selectedLoan.customer_code})</span>
@@ -1391,7 +1441,7 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
                 </span>
               </div>
             )}
-            <div className="table-wrapper" style={{ maxWidth: '100%', overflowX: 'auto' }}>
+            <div className="table-wrapper" style={{ maxWidth: '100%', maxHeight: '420px', overflow: 'auto' }}>
               <table className="table">
                 <thead>
                   <tr>
@@ -1725,10 +1775,24 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
               <h3 className="card-title" style={{ margin: 0 }}>📋 {t.disbursementHistory}</h3>
               <span className="badge badge-info">{selectedLoan.disbursements.length} {lang === 'ta' ? 'பதிவுகள்' : 'entries'}</span>
             </div>
+            <TableSelectionSummary
+              selectedCount={disbursementSelection.selectedCount}
+              totalAmount={disbursementSelection.selectedTotalAmount}
+              amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த தொகையளிப்பு:' : 'Selected Total Disbursed:'}
+              onClear={disbursementSelection.clearSelection}
+            />
             <div className="table-wrapper">
               <table className="table" style={{ fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
+                    <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                      <SelectAllCheckbox
+                        checked={disbursementSelection.allDisplayedSelected}
+                        indeterminate={disbursementSelection.someDisplayedSelected}
+                        disabled={disbursementRows.length === 0}
+                        onChange={disbursementSelection.toggleAll}
+                      />
+                    </th>
                     <th>#</th>
                     <th>{t.disbursedDateText}</th>
                     <th>{t.disbursedAmountText}</th>
@@ -1739,8 +1803,15 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedLoan.disbursements.map((log, idx) => (
+                  {disbursementRows.map((log, idx) => (
                     <tr key={log.id || idx}>
+                      <td className="no-print" style={{ textAlign: 'center' }}>
+                        <RowCheckbox
+                          checked={disbursementSelection.isSelected(log, idx)}
+                          onChange={(checked) => disbursementSelection.toggleRow(log, idx, checked)}
+                          ariaLabel={`Select disbursement ${idx + 1}`}
+                        />
+                      </td>
                       <td>{idx + 1}</td>
                       <td>{formatDate(log.disbursed_date)}</td>
                       <td style={{ fontWeight: 700, color: 'var(--success)' }}>₹{parseFloat(log.disbursed_amount).toLocaleString('en-IN')}</td>
@@ -1785,10 +1856,24 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
               <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '1rem', fontWeight: 700 }}>
                 <FileText size={20} className="brand-icon" /> {lang === 'ta' ? 'வசூல் வரலாறு (Collection History)' : 'Collection History'}
               </h3>
+              <TableSelectionSummary
+                selectedCount={collectionHistorySelection.selectedCount}
+                totalAmount={collectionHistorySelection.selectedTotalAmount}
+                amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த வசூல் தொகை:' : 'Selected Total Received:'}
+                onClear={collectionHistorySelection.clearSelection}
+              />
               <div className="table-wrapper">
                 <table className="table" style={{ fontSize: '0.9rem' }}>
                   <thead>
                     <tr>
+                      <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                        <SelectAllCheckbox
+                          checked={collectionHistorySelection.allDisplayedSelected}
+                          indeterminate={collectionHistorySelection.someDisplayedSelected}
+                          disabled={groupedCollectionRows.length === 0}
+                          onChange={collectionHistorySelection.toggleAll}
+                        />
+                      </th>
                       <th>{t.date}</th>
                       <th>{t.installmentNo}</th>
                       <th>{lang === 'ta' ? 'பெறப்பட்ட மொத்தத் தொகை' : 'Total Received'}</th>
@@ -1803,8 +1888,15 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
                     </tr>
                   </thead>
                   <tbody>
-                    {getGroupedCollections().map(c => (
+                    {groupedCollectionRows.map((c, idx) => (
                       <tr key={c.collection_group || c.id}>
+                        <td className="no-print" style={{ textAlign: 'center' }}>
+                          <RowCheckbox
+                            checked={collectionHistorySelection.isSelected(c, idx)}
+                            onChange={(checked) => collectionHistorySelection.toggleRow(c, idx, checked)}
+                            ariaLabel={`Select collection ${c.displayInstallment || idx + 1}`}
+                          />
+                        </td>
                         <td>{formatDate(c.payment_date)}</td>
                         <td><strong>{c.displayInstallment}</strong></td>
                         <td style={{ color: 'var(--primary)', fontWeight: 700 }}>₹{parseFloat(c.amount_received).toLocaleString('en-IN')}</td>
@@ -1844,12 +1936,26 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
         {selectedLoan.cancelled_collections && selectedLoan.cancelled_collections.length > 0 && (
           <div className="card no-print" style={{ marginTop: '0.5rem', width: '100%', borderLeft: '3px solid var(--danger)' }}>
             <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '0.75rem', fontWeight: 700 }}>
-              <Ban size={18} style={{ color: 'var(--danger)' }} /> {t.cancelledPayments} ({getGroupedCancelledCollections().length})
+              <Ban size={18} style={{ color: 'var(--danger)' }} /> {t.cancelledPayments} ({groupedCancelledRows.length})
             </h3>
+            <TableSelectionSummary
+              selectedCount={cancelledHistorySelection.selectedCount}
+              totalAmount={cancelledHistorySelection.selectedTotalAmount}
+              amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட ரத்து தொகை:' : 'Selected Total Cancelled Amount:'}
+              onClear={cancelledHistorySelection.clearSelection}
+            />
             <div className="table-wrapper">
               <table className="table" style={{ fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
+                    <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                      <SelectAllCheckbox
+                        checked={cancelledHistorySelection.allDisplayedSelected}
+                        indeterminate={cancelledHistorySelection.someDisplayedSelected}
+                        disabled={groupedCancelledRows.length === 0}
+                        onChange={cancelledHistorySelection.toggleAll}
+                      />
+                    </th>
                     <th>{t.paymentDate}</th>
                     <th>{t.installmentNo}</th>
                     <th>{lang === 'ta' ? 'தொகை' : 'Amount'}</th>
@@ -1860,8 +1966,15 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
                   </tr>
                 </thead>
                 <tbody>
-                  {getGroupedCancelledCollections().map(c => (
+                  {groupedCancelledRows.map((c, idx) => (
                     <tr key={c.collection_group || c.id}>
+                      <td className="no-print" style={{ textAlign: 'center' }}>
+                        <RowCheckbox
+                          checked={cancelledHistorySelection.isSelected(c, idx)}
+                          onChange={(checked) => cancelledHistorySelection.toggleRow(c, idx, checked)}
+                          ariaLabel={`Select cancelled entry ${idx + 1}`}
+                        />
+                      </td>
                       <td>{formatDate(c.payment_date)}</td>
                       <td>
                         <strong>{c.installmentNumbers.map(n => `#${n}`).join(', ')}</strong>

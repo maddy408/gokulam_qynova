@@ -18,13 +18,17 @@ function handleGetBulkSummary() {
                 SUM(IFNULL(c.amount_excess, 0.00)) as total_excess,
                 MIN(c.payment_mode) as payment_mode,
                 MIN(c.remarks) as remarks,
-                u.name as created_by_name
+                MAX(u.name) as created_by_name,
+                MAX(c.paid_by_nominee_id) as nominee_id,
+                MAX(COALESCE(NULLIF(TRIM(c.paid_by_nominee_name), ''), NULLIF(TRIM(cust.nominee_name), ''), nom.name)) as nominee_name
             FROM collections c
+            JOIN loans l ON c.loan_id = l.id
+            JOIN customers cust ON l.customer_id = cust.id
+            LEFT JOIN customers nom ON cust.nominee_id = nom.id
             LEFT JOIN users u ON c.created_by = u.id
             WHERE c.collection_group IS NOT NULL AND c.is_deleted = 0
             GROUP BY c.collection_group
-            ORDER BY MIN(c.id) DESC
-            LIMIT 20
+            ORDER BY MIN(c.created_at) ASC, MIN(c.id) ASC
         ");
         $groups = $stmt->fetchAll();
 
@@ -36,14 +40,17 @@ function handleGetBulkSummary() {
             $itemStmt = $pdo->prepare("
                 SELECT 
                     c.id, c.collection_group, c.loan_id, c.emi_schedule_id, c.amount_received, c.amount_cash, c.amount_upi, IFNULL(c.amount_excess, 0.00) as amount_excess,
-                    IFNULL(c.document_charges, 0.00) as document_charges, c.payment_mode, c.payment_date,
+                    IFNULL(c.document_charges, 0.00) as document_charges, c.payment_mode, c.payment_date, c.created_at,
+                    c.paid_by_nominee_id, c.paid_by_nominee_name,
+                    COALESCE(NULLIF(TRIM(c.paid_by_nominee_name), ''), NULLIF(TRIM(cust.nominee_name), ''), nom.name) as nominee_name,
                     l.loan_code, cust.name as customer_name, cust.customer_code, cust.mobile, es.installment_number
                 FROM collections c
                 JOIN loans l ON c.loan_id = l.id
                 JOIN customers cust ON l.customer_id = cust.id
+                LEFT JOIN customers nom ON cust.nominee_id = nom.id
                 JOIN emi_schedules es ON c.emi_schedule_id = es.id
                 WHERE c.collection_group IN ($inClause) AND c.is_deleted = 0
-                ORDER BY c.id ASC
+                ORDER BY c.created_at ASC, c.id ASC
             ");
             $itemStmt->execute($codes);
             foreach ($itemStmt->fetchAll() as $item) {
@@ -256,9 +263,22 @@ function handleBulkCreateCollection() {
         return;
     }
 
-    // Verify sum of individual payments matches total_amount_received
+    // Verify sum of individual payments matches total_amount_received and prevent duplicate schedules
     $paymentsSum = 0;
+    $seenScheduleIds = [];
     foreach ($payments as $p) {
+        $schedId = isset($p['emi_schedule_id']) ? (int)$p['emi_schedule_id'] : 0;
+        if ($schedId <= 0) {
+            http_response_code(400);
+            echo json_encode(["error" => "Each payment must include a valid emi_schedule_id"]);
+            return;
+        }
+        if (isset($seenScheduleIds[$schedId])) {
+            http_response_code(400);
+            echo json_encode(["error" => "Duplicate installment (schedule ID {$schedId}) in bulk payment submission"]);
+            return;
+        }
+        $seenScheduleIds[$schedId] = true;
         $paymentsSum += (float)$p['amount_received'];
     }
     if (abs($total_amount_received - $paymentsSum) > 0.01) {
@@ -354,12 +374,12 @@ function handleBulkCreateCollection() {
                     $p_upi = $remAmt - $p_cash;
                 } else {
                     if ($i === $numPayments - 1) {
-                        $p_cash = $amount_cash - $allocatedCash;
+                        $p_cash = max(0.00, round($amount_cash - $allocatedCash, 2));
                     } else {
                         $p_cash = round($amount_cash * ($amt / $total_amount_received), 2);
                         $allocatedCash += $p_cash;
                     }
-                    $p_upi = max(0, $amt - $p_cash);
+                    $p_upi = max(0.00, round($amt - $p_cash, 2));
                 }
             }
 
@@ -671,9 +691,22 @@ function handleUpdateBulkCollection($groupCode) {
         return;
     }
 
-    // Verify sum of individual payments matches total_amount_received
+    // Verify sum of individual payments matches total_amount_received and prevent duplicate schedules
     $paymentsSum = 0;
+    $seenScheduleIds = [];
     foreach ($payments as $p) {
+        $schedId = isset($p['emi_schedule_id']) ? (int)$p['emi_schedule_id'] : 0;
+        if ($schedId <= 0) {
+            http_response_code(400);
+            echo json_encode(["error" => "Each payment must include a valid emi_schedule_id"]);
+            return;
+        }
+        if (isset($seenScheduleIds[$schedId])) {
+            http_response_code(400);
+            echo json_encode(["error" => "Duplicate installment (schedule ID {$schedId}) in bulk payment submission"]);
+            return;
+        }
+        $seenScheduleIds[$schedId] = true;
         $paymentsSum += (float)$p['amount_received'];
     }
     if (abs($total_amount_received - $paymentsSum) > 0.01) {
@@ -840,11 +873,17 @@ function handleUpdateBulkCollection($groupCode) {
                 $affectedLoanIds[] = $ecLoanId;
             } else {
                 $targetLoanId = isset($p['loan_id']) && $p['loan_id'] ? (int)$p['loan_id'] : (int)$existingCollections[0]['loan_id'];
+                $insNomId = isset($p['nominee_id']) && !empty($p['nominee_id'])
+                    ? (int)$p['nominee_id']
+                    : ($existingCollections[0]['paid_by_nominee_id'] ?? null);
+                $insNomName = isset($p['nominee_name']) && !empty($p['nominee_name'])
+                    ? trim($p['nominee_name'])
+                    : ($existingCollections[0]['paid_by_nominee_name'] ?? null);
                 // Insert new collection into this group
                 $stmt = $pdo->prepare("
                     INSERT INTO collections 
-                    (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, document_charges, payment_mode, payment_date, remarks, collection_group, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (loan_id, emi_schedule_id, amount_received, amount_cash, amount_upi, amount_excess, document_charges, payment_mode, payment_date, remarks, collection_group, paid_by_nominee_id, paid_by_nominee_name, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ");
                 $stmt->execute([
                     $targetLoanId,
@@ -858,6 +897,8 @@ function handleUpdateBulkCollection($groupCode) {
                     $payment_date,
                     $remarks,
                     $groupCode,
+                    $insNomId,
+                    $insNomName,
                     $payload['userId']
                 ]);
                 $affectedLoanIds[] = $targetLoanId;
@@ -1484,7 +1525,7 @@ function handleGetCancelledCollections() {
                    MAX(c.paid_by_nominee_name) AS paid_by_nominee_name
             {$from} {$where}
             GROUP BY {$entryKey}
-            ORDER BY MAX(c.cancelled_at) DESC, MIN(c.id) DESC
+            ORDER BY MIN(c.created_at) ASC, MIN(c.id) ASC
         ";
         $entryParams = $params;
         if (strtolower((string)$limitParam) !== 'all') {
@@ -1508,7 +1549,7 @@ function handleGetCancelledCollections() {
                        l.loan_code, l.loan_type, l.is_deleted AS loan_deleted, cust.name AS customer_name, cust.customer_code, cust.mobile,
                        es.installment_number, es.is_deleted AS schedule_deleted
                 {$from} {$where} AND {$entryKey} IN ($inClause)
-                ORDER BY cust.name ASC, l.loan_code ASC, es.installment_number ASC, c.id ASC
+                ORDER BY c.created_at ASC, c.id ASC
             ");
             $stmt->execute(array_merge($params, $keys));
             foreach ($stmt->fetchAll() as $it) {

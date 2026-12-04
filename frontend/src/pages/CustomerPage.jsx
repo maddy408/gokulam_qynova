@@ -5,6 +5,8 @@ import { PlusCircle, Users, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2
 import { getPaginationRange } from '../utils/pagination';
 import DataTablePagination from '../components/DataTablePagination';
 import { SortableHeader } from '../utils/tableUtils';
+import { useTableSelection } from '../hooks/useTableSelection';
+import { TableSelectionSummary, SelectAllCheckbox, RowCheckbox } from '../components/TableSelectionSummary';
 
 export default function CustomerPage() {
   const { lang, t } = useLanguage();
@@ -23,6 +25,8 @@ export default function CustomerPage() {
   const [nomineeSearch, setNomineeSearch] = useState('');
   const [showNomineeDropdown, setShowNomineeDropdown] = useState(false);
   const [nomineeList, setNomineeList] = useState([]);
+  const [showNameDropdown, setShowNameDropdown] = useState(false);
+  const nameDropdownRef = React.useRef(null);
   const nomineeDropdownRef = React.useRef(null);
   const nomineeIdRef = React.useRef('');
   nomineeIdRef.current = nomineeId;
@@ -44,6 +48,9 @@ export default function CustomerPage() {
 
   useEffect(() => {
     function handleClickOutside(event) {
+      if (nameDropdownRef.current && !nameDropdownRef.current.contains(event.target)) {
+        setShowNameDropdown(false);
+      }
       if (nomineeDropdownRef.current && !nomineeDropdownRef.current.contains(event.target)) {
         setShowNomineeDropdown(false);
       }
@@ -53,6 +60,27 @@ export default function CustomerPage() {
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
+
+  const uniqueCustomerNames = React.useMemo(() => {
+    const seen = new Set();
+    const names = [];
+    for (const c of nomineeList) {
+      const trimmed = (c.name || '').trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        names.push(trimmed);
+      }
+    }
+    return names;
+  }, [nomineeList]);
+
+  const filteredCustomerNames = React.useMemo(() => {
+    const q = name.trim().toLowerCase();
+    if (!q) return uniqueCustomerNames;
+    return uniqueCustomerNames.filter((n) => n.toLowerCase().includes(q));
+  }, [uniqueCustomerNames, name]);
 
   // Editing state
   const [editingCustomer, setEditingCustomer] = useState(null);
@@ -73,9 +101,18 @@ export default function CustomerPage() {
   const [sortOrder, setSortOrder] = useState('asc');
   const [nomineeFilter, setNomineeFilter] = useState('all');
 
+  const customerSelection = useTableSelection({
+    rows: customers,
+    getRowKey: (cust) => String(cust.id),
+    resetTrigger: `${searchQuery}|${nomineeFilter}|${sortField}|${sortOrder}|${pageSize}`,
+  });
+
   const fetchCustomers = async (overrideParams = {}) => {
     setListLoading(true);
     const p = overrideParams.page !== undefined ? overrideParams.page : currentPage;
+    if (p === 1) {
+      customerSelection.clearSelection();
+    }
     const l = overrideParams.limit !== undefined ? overrideParams.limit : pageSize;
     const s = overrideParams.search !== undefined ? overrideParams.search : searchQuery;
     const nf = overrideParams.nomineeFilter !== undefined ? overrideParams.nomineeFilter : nomineeFilter;
@@ -252,7 +289,7 @@ export default function CustomerPage() {
   const paginatedCustomers = customers;
 
   return (
-    <div>
+    <div className="page-fixed-shell">
       <button
         className="btn btn-primary mobile-toggle-btn"
         onClick={() => setShowFormMobile(!showFormMobile)}
@@ -262,7 +299,7 @@ export default function CustomerPage() {
         {showFormMobile ? t.hideForm : (editingCustomer ? t.openEditForm : t.registerNewCustomer)}
       </button>
 
-      <div className="split-layout-form">
+      <div className="split-layout-form split-layout-fixed">
         {/* Add/Edit Customer Form */}
         <div className={`card ${showFormMobile ? 'mobile-expanded-form' : 'mobile-collapsed-form'}`} style={{ height: 'fit-content' }}>
           <h3 className="card-title">
@@ -274,7 +311,7 @@ export default function CustomerPage() {
           {error && <div className="alert alert-danger"><AlertCircle size={18} /> {error}</div>}
 
           <form onSubmit={handleSubmit}>
-            <div className="form-group">
+            <div className="form-group" ref={nameDropdownRef} style={{ position: 'relative' }}>
               <label className="form-label" htmlFor="cust-name">{t.fullName} <span style={{ color: 'var(--danger)' }}>*</span></label>
               <input
                 type="text"
@@ -282,9 +319,51 @@ export default function CustomerPage() {
                 className="form-control"
                 placeholder={t.placeholderName}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                autoComplete="off"
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setShowNameDropdown(true);
+                }}
+                onFocus={() => setShowNameDropdown(true)}
+                onBlur={() => setShowNameDropdown(false)}
                 required
               />
+              {showNameDropdown && filteredCustomerNames.length > 0 && (
+                <div style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  backgroundColor: 'var(--bg-secondary)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--border-radius-md)',
+                  boxShadow: 'var(--modal-shadow)',
+                  zIndex: 100,
+                  maxHeight: '180px',
+                  overflowY: 'auto',
+                  marginTop: '4px'
+                }}>
+                  {filteredCustomerNames.map((custName) => (
+                    <div
+                      key={custName}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setName(custName);
+                        setShowNameDropdown(false);
+                      }}
+                      style={{
+                        padding: '0.5rem 0.75rem',
+                        cursor: 'pointer',
+                        borderBottom: '1px solid var(--bg-tertiary)'
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'}
+                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                    >
+                      {custName}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="form-group">
@@ -399,8 +478,8 @@ export default function CustomerPage() {
         </div>
 
         {/* Customers List */}
-        <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
+        <div className="card table-card" style={{ margin: 0 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginBottom: '0.5rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 className="card-title" style={{ margin: 0 }}><Users size={20} className="brand-icon" /> {t.customerDirectory}</h3>
               <button className="btn btn-secondary btn-sm" onClick={() => { setSearchQuery(''); setCurrentPage(1); fetchCustomers(1, false, ''); }} disabled={listLoading}>
@@ -420,13 +499,13 @@ export default function CustomerPage() {
                     fetchCustomers({ page: 1, search: searchQuery });
                   }
                 }}
-                style={{ fontSize: '0.85rem', height: '36px', flex: 1, minWidth: '180px' }}
+                style={{ fontSize: '0.85rem', height: '32px', flex: 1, minWidth: '180px' }}
               />
               <select
                 className="form-control"
                 value={nomineeFilter}
                 onChange={(e) => handleNomineeFilterChange(e.target.value)}
-                style={{ fontSize: '0.85rem', height: '36px', width: 'auto', minWidth: '140px' }}
+                style={{ fontSize: '0.85rem', height: '32px', width: 'auto', minWidth: '140px' }}
               >
                 <option value="all">{t.all || 'All'} (Nominee)</option>
                 <option value="with">{lang === 'ta' ? 'வாரிசுதாரருடன்' : 'With Nominee'}</option>
@@ -446,10 +525,23 @@ export default function CustomerPage() {
             </div>
           </div>
 
-          <div className="table-wrapper" onScroll={handleTableScroll} style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
+          <TableSelectionSummary
+            selectedCount={customerSelection.selectedCount}
+            showAmount={false}
+            onClear={customerSelection.clearSelection}
+          />
+          <div className="table-wrapper" onScroll={handleTableScroll}>
             <table className="table">
               <thead>
                 <tr>
+                  <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                    <SelectAllCheckbox
+                      checked={customerSelection.allDisplayedSelected}
+                      indeterminate={customerSelection.someDisplayedSelected}
+                      disabled={paginatedCustomers.length === 0}
+                      onChange={customerSelection.toggleAll}
+                    />
+                  </th>
                   <SortableHeader
                     label={t.code}
                     field="customer_code"
@@ -484,13 +576,20 @@ export default function CustomerPage() {
               <tbody>
                 {paginatedCustomers.length === 0 ? (
                   <tr>
-                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                    <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                       {t.noCustomerRecords}
                     </td>
                   </tr>
                 ) : (
-                  paginatedCustomers.map(cust => (
+                  paginatedCustomers.map((cust, idx) => (
                     <tr key={cust.id}>
+                      <td className="no-print" style={{ textAlign: 'center' }}>
+                        <RowCheckbox
+                          checked={customerSelection.isSelected(cust, idx)}
+                          onChange={(checked) => customerSelection.toggleRow(cust, idx, checked)}
+                          ariaLabel={`Select ${cust.name || cust.customer_code || `customer ${idx + 1}`}`}
+                        />
+                      </td>
                       <td>
                         <span className="badge badge-info">{cust.customer_code}</span>
                         {cust.active_loan_codes && (

@@ -8,6 +8,8 @@ import DataTablePagination from '../components/DataTablePagination';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
 import ReceiptModal from '../components/ReceiptModal';
 import CancelEntryModal from '../components/CancelEntryModal';
+import { useTableSelection } from '../hooks/useTableSelection';
+import { TableSelectionSummary, SelectAllCheckbox, RowCheckbox } from '../components/TableSelectionSummary';
 
 export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
   const { lang, t } = useLanguage();
@@ -90,8 +92,20 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
   // Pagination & Sorting state for recent summaries
   const [recentPage, setRecentPage] = useState(1);
   const [recentPageSize, setRecentPageSize] = useState(10);
-  const [recentSortField, setRecentSortField] = useState('collection_group');
-  const [recentSortOrder, setRecentSortOrder] = useState('desc');
+  const [recentSortField, setRecentSortField] = useState('created_at');
+  const [recentSortOrder, setRecentSortOrder] = useState('asc');
+
+  const sortedRecentSummaries = sortTableData(recentSummaries, recentSortField, recentSortOrder);
+  const recentNumPageSize = recentPageSize === 'all' ? sortedRecentSummaries.length : Number(recentPageSize || 10);
+  const recentStartIndex = (recentPage - 1) * recentNumPageSize;
+  const recentPageItems = sortedRecentSummaries.slice(recentStartIndex, recentStartIndex + recentNumPageSize);
+
+  const recentSelection = useTableSelection({
+    rows: recentPageItems,
+    getRowKey: (s) => String(s.collection_group),
+    getAmount: (s) => s.total_amount,
+    resetTrigger: `${recentPage}|${recentPageSize}|${recentSortField}|${recentSortOrder}|${recentSummaries.length}`,
+  });
 
   // Multi-Installment Selection Modal State
   const [showEmiModal, setShowEmiModal] = useState(false);
@@ -367,7 +381,13 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
         const nomineeMap = {};
         const nomArray = Array.isArray(nomineeRes) ? nomineeRes : (nomineeRes.data || []);
         nomArray.forEach(n => {
-          if (n.nominee_id) nomineeMap[n.nominee_id] = n.linked_customer_count;
+          if (Array.isArray(n.nominee_ids)) {
+            n.nominee_ids.forEach(id => {
+              if (id) nomineeMap[id] = n.linked_customer_count;
+            });
+          } else if (n.nominee_id) {
+            nomineeMap[n.nominee_id] = n.linked_customer_count;
+          }
           if (n.nominee_name) nomineeMap[n.nominee_name.toLowerCase().trim()] = n.linked_customer_count;
         });
 
@@ -810,18 +830,20 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
     }
   };
 
+  const isDefaultListOnly = groupedBasketLoans.length === 0 && searchedLoansList.length === 0;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+    <div className={isDefaultListOnly ? 'page-fixed-shell' : ''} style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: 0 }}>
         <h1 className="page-title">{t.navSpecialCollection} ({t.bulkPay})</h1>
         
         {recentSummaries.length > 0 && (
           <button 
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-secondary btn-sm"
             onClick={handleLoadLastBulkBatch}
             disabled={loadLastLoading}
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}
             title={t.loadPreviousBatch}
           >
             {loadLastLoading ? (
@@ -839,10 +861,10 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
       {searchError && <div className="alert alert-danger"><AlertCircle size={18} /> {searchError}</div>}
 
       {/* Top Search bar */}
-      <div className="card" style={{ zIndex: 10, padding: '0.65rem 0.85rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', flexWrap: 'wrap', gap: '0.35rem' }}>
-          <h3 className="card-title" style={{ margin: 0, fontSize: '0.9rem' }}>
-            <PlusCircle size={16} className="brand-icon" /> {t.specialCollectionLedger}
+      <div className="card" style={{ zIndex: 10, padding: '0.45rem 0.75rem', marginBottom: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem', flexWrap: 'wrap', gap: '0.35rem' }}>
+          <h3 className="card-title" style={{ margin: 0, fontSize: '0.88rem' }}>
+            <PlusCircle size={15} className="brand-icon" /> {t.specialCollectionLedger}
           </h3>
           {recentSummaries.length > 0 && (
             <button 
@@ -850,14 +872,14 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
               className="btn btn-secondary btn-sm"
               onClick={handleLoadLastBulkBatch}
               disabled={loadLastLoading}
-              style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
+              style={{ fontSize: '0.73rem', padding: '0.15rem 0.45rem' }}
             >
               + {t.loadPreviousBatch} ({recentSummaries[0]?.total_loans || 0})
             </button>
           )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', marginTop: '0.4rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.5rem', marginTop: 0 }}>
           
           {/* Column 1: Search Individual Loan (Hidden for now) */}
           {/* 
@@ -956,15 +978,15 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
 
           {/* Column 2: Load by Nominee / Search */}
           <div ref={nomineeDropdownRef} style={{ position: 'relative' }}>
-            <label className="form-label" style={{ fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem', display: 'block' }}>
+            <label className="form-label" style={{ fontSize: '0.72rem', fontWeight: 600, marginBottom: '0.15rem', display: 'block' }}>
               {t.loadByNominee}
             </label>
             <div className="search-input-wrapper" style={{ margin: 0 }}>
-              <User className="search-icon" size={20} />
+              <User className="search-icon" size={17} />
               <input
                 type="text"
                 className="form-control"
-                style={{ height: '36px' }}
+                style={{ height: '32px' }}
                 placeholder={lang === 'ta' ? 'பெயர், தொலைபேசி எண், சீட்டு எண் (1000W) மூலமாக தேடவும்...' : 'Search by Name, Mobile, or Chit No (1000W)...'}
                 value={selectedNomineeSearch}
                 onChange={(e) => handleNomineeSearchChange(e.target.value)}
@@ -1077,7 +1099,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
         <form onSubmit={handleSubmit} className="split-layout-basket">
           
           {/* Left Side: Added Loans Table */}
-          <div className="card" style={{ margin: 0, minHeight: '350px', display: 'flex', flexDirection: 'column' }}>
+          <div className="card" style={{ margin: 0, minHeight: '260px', display: 'flex', flexDirection: 'column' }}>
             <h3 className="card-title">{t.basketSummary} ({groupedBasketLoans.length})</h3>
             <div className="table-wrapper" style={{ flex: 1, maxHeight: '500px', maxWidth: '100%', overflowX: 'auto' }}>
               <table className="table">
@@ -1165,7 +1187,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
               </table>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '2rem', padding: '1rem 0 0 0', borderTop: '1px solid var(--border-color)', marginTop: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1.5rem', padding: '0.5rem 0 0 0', borderTop: '1px solid var(--border-color)', marginTop: '0.5rem' }}>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.totalOutstandingBalance}</div>
                 <strong style={{ fontSize: '1.1rem', color: 'var(--text-secondary)' }}>₹{totalPendingDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
@@ -1270,12 +1292,12 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
               />
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border-color)', margin: '1rem 0', paddingTop: '1rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+            <div style={{ borderTop: '1px solid var(--border-color)', margin: '0.55rem 0', paddingTop: '0.55rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>{t.selectedAccounts}</span>
                 <strong>{groupedBasketLoans.length}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>{t.totalCollectionAmount}</span>
                 <strong style={{ color: 'var(--primary)', fontSize: '1.25rem' }}>₹{totalAmountToCollect.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
@@ -1299,22 +1321,26 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
         </form>
       ) : (
         /* Empty basket view */
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '1.75rem 1rem', color: 'var(--text-muted)', textAlign: 'center', border: '1.5px dashed #cbd5e1', background: '#ffffff' }}>
-          <User size={32} style={{ strokeWidth: '1.5px', marginBottom: '0.5rem', color: 'var(--text-muted)' }} />
-          <h4 style={{ fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.25rem', fontSize: '0.95rem' }}>{t.basketEmpty}</h4>
-          <p style={{ maxWidth: '400px', fontSize: '0.8rem', marginBottom: '0.85rem' }}>
-            {t.basketEmptyNotice}
-          </p>
+        <div className="card" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.65rem', padding: '0.5rem 0.85rem', marginBottom: 0, color: 'var(--text-muted)', border: '1.5px dashed #cbd5e1', background: '#ffffff' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
+            <User size={20} style={{ strokeWidth: '1.75px', color: 'var(--text-muted)', flexShrink: 0 }} />
+            <div style={{ textAlign: 'left' }}>
+              <h4 style={{ fontWeight: 700, color: 'var(--text-secondary)', margin: 0, fontSize: '0.88rem', lineHeight: 1.25 }}>{t.basketEmpty}</h4>
+              <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.3 }}>
+                {t.basketEmptyNotice}
+              </p>
+            </div>
+          </div>
 
           {recentSummaries.length > 0 && (
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               onClick={handleLoadLastBulkBatch}
               disabled={loadLastLoading}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', whiteSpace: 'nowrap' }}
             >
-              {loadLastLoading ? <RefreshCw size={16} style={{ animation: 'spin 1.5s linear infinite' }} /> : <RotateCcw size={16} />}
+              {loadLastLoading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : <RotateCcw size={14} />}
               {t.loadPreviousBatch} ({recentSummaries[0]?.total_loans || 0})
             </button>
           )}
@@ -1322,8 +1348,8 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
       )}
 
       {/* Recent Bulk Repayments Summary Card */}
-      <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+      <div className={isDefaultListOnly ? 'card table-card' : 'card'} style={isDefaultListOnly ? { margin: 0, padding: '0.55rem 0.8rem' } : { padding: '0.55rem 0.8rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
           <h3 className="card-title" style={{ margin: 0 }}>
             <Calendar size={20} className="brand-icon" /> {t.recentBatchSummary}
           </h3>
@@ -1332,10 +1358,25 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
           </button>
         </div>
 
-        <div className="table-wrapper" style={{ maxHeight: '450px', maxWidth: '100%', overflowX: 'auto' }}>
+        <TableSelectionSummary
+          selectedCount={recentSelection.selectedCount}
+          totalAmount={recentSelection.selectedTotalAmount}
+          amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த வசூல் தொகை:' : 'Selected Total Collection Amount:'}
+          onClear={recentSelection.clearSelection}
+        />
+
+        <div className="table-wrapper" style={isDefaultListOnly ? undefined : { maxHeight: '450px', maxWidth: '100%', overflow: 'auto' }}>
           <table className="table" style={{ fontSize: '0.85rem' }}>
             <thead>
               <tr>
+                <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                  <SelectAllCheckbox
+                    checked={recentSelection.allDisplayedSelected}
+                    indeterminate={recentSelection.someDisplayedSelected}
+                    disabled={recentPageItems.length === 0}
+                    onChange={recentSelection.toggleAll}
+                  />
+                </th>
                 <SortableHeader label={t.batchCode} field="collection_group" currentSortField={recentSortField} currentSortOrder={recentSortOrder} onSort={handleRecentSort} />
                 <SortableHeader label={t.paymentDate} field="payment_date" currentSortField={recentSortField} currentSortOrder={recentSortOrder} onSort={handleRecentSort} />
                 <SortableHeader label={t.accounts} field="total_loans" currentSortField={recentSortField} currentSortOrder={recentSortOrder} onSort={handleRecentSort} />
@@ -1349,31 +1390,39 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
             <tbody>
               {recentLoading ? (
                 <tr>
-                  <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                  <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                     <RefreshCw size={20} style={{ animation: 'spin 1.5s linear infinite' }} /> {t.loading}
                   </td>
                 </tr>
               ) : recentSummaries.length === 0 ? (
                 <tr>
-                  <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                  <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                     {t.noCollectionRecords}
                   </td>
                 </tr>
               ) : (
-                (() => {
-                  const sortedSummaries = sortTableData(recentSummaries, recentSortField, recentSortOrder);
-                  const numPageSize = recentPageSize === 'all' ? sortedSummaries.length : Number(recentPageSize);
-                  const startIndex = (recentPage - 1) * numPageSize;
-                  const pageItems = sortedSummaries.slice(startIndex, startIndex + numPageSize);
-
-                  return pageItems.map((summary, idx) => (
+                recentPageItems.map((summary, idx) => (
                     <tr key={summary.collection_group}>
+                      <td className="no-print" style={{ textAlign: 'center' }}>
+                        <RowCheckbox
+                          checked={recentSelection.isSelected(summary, idx)}
+                          onChange={(checked) => recentSelection.toggleRow(summary, idx, checked)}
+                          ariaLabel={`Select ${summary.collection_group || `batch ${idx + 1}`}`}
+                        />
+                      </td>
                       <td>
                         <span className="badge badge-info">{summary.collection_group}</span>
-                        {(startIndex + idx) === 0 && <span className="badge badge-success" style={{ marginLeft: '4px', fontSize: '0.65rem' }}>Latest</span>}
+                        {(recentStartIndex + idx) === 0 && <span className="badge badge-success" style={{ marginLeft: '4px', fontSize: '0.65rem' }}>Latest</span>}
                       </td>
                       <td>{formatDate(summary.payment_date)}</td>
-                      <td><strong>{summary.total_loans} {t.accounts}</strong></td>
+                      <td>
+                        <strong>{summary.total_loans} {t.accounts}</strong>
+                        {summary.nominee_name && (
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                            {t.nominee || 'Nominee'}: <strong>{summary.nominee_name}</strong>
+                          </div>
+                        )}
+                      </td>
                       <td style={{ color: 'var(--primary)', fontWeight: 700 }}>
                         ₹{summary.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
@@ -1424,8 +1473,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
                         </div>
                       </td>
                     </tr>
-                  ));
-                })()
+                  ))
               )}
             </tbody>
           </table>

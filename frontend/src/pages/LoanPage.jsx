@@ -7,6 +7,8 @@ import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
 import DataTablePagination from '../components/DataTablePagination';
 import { SortableHeader } from '../utils/tableUtils';
+import { useTableSelection } from '../hooks/useTableSelection';
+import { TableSelectionSummary, SelectAllCheckbox, RowCheckbox } from '../components/TableSelectionSummary';
 
 export default function LoanPage() {
   const { t, lang } = useLanguage();
@@ -61,9 +63,19 @@ export default function LoanPage() {
   const [disburseError, setDisburseError] = useState('');
   const [editingDisbursementLog, setEditingDisbursementLog] = useState(null);
 
+  const loanSelection = useTableSelection({
+    rows: loansList,
+    getRowKey: (loan) => String(loan.id),
+    getAmount: (loan) => loan.loan_amount,
+    resetTrigger: `${statusFilter}|${typeFilter}|${searchQuery}|${sortField}|${sortOrder}|${pageSize}`,
+  });
+
   const fetchLoans = async (overrideParams = {}) => {
     setListLoading(true);
     const p = overrideParams.page !== undefined ? overrideParams.page : currentPage;
+    if (p === 1) {
+      loanSelection.clearSelection();
+    }
     const l = overrideParams.limit !== undefined ? overrideParams.limit : pageSize;
     const st = overrideParams.status !== undefined ? overrideParams.status : statusFilter;
     const lt = overrideParams.loan_type !== undefined ? overrideParams.loan_type : typeFilter;
@@ -419,7 +431,7 @@ export default function LoanPage() {
   const endIndex = Math.min(startIndex + pageSize, totalItems);
 
   return (
-    <div>
+    <div className="page-fixed-shell">
       <button 
         className="btn btn-primary mobile-toggle-btn"
         onClick={() => setShowFormMobile(!showFormMobile)}
@@ -429,7 +441,7 @@ export default function LoanPage() {
         {showFormMobile ? t.hideForm : t.startNewLoan}
       </button>
 
-      <div className="split-layout-form">
+      <div className="split-layout-form split-layout-fixed">
         {/* Create / Edit Loan Agreement Form */}
         <div className={`card ${showFormMobile ? 'mobile-expanded-form' : 'mobile-collapsed-form'}`} style={{ height: 'fit-content' }}>
         <h3 className="card-title" style={{ fontSize: '1.05rem', justifyContent: 'space-between' }}>
@@ -642,8 +654,8 @@ export default function LoanPage() {
       </div>
 
       {/* Loan Agreements List & Stats */}
-      <div className="card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+      <div className="card table-card" style={{ margin: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
           <h3 className="card-title" style={{ margin: 0 }}>
             <FileText size={18} className="brand-icon" /> {t.loanMasterLedger}
           </h3>
@@ -653,12 +665,12 @@ export default function LoanPage() {
         </div>
 
         {/* Clickable Micro Stats Panel */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.5rem', marginBottom: '0.75rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.45rem', marginBottom: '0.45rem' }}>
           <div 
             onClick={() => handleStatusFilterChange(statusFilter === 'disbursed' ? 'all' : 'disbursed')}
             style={{ 
               backgroundColor: statusFilter === 'disbursed' ? 'var(--info-light)' : 'var(--bg-tertiary)', 
-              padding: '0.5rem 0.65rem', 
+              padding: '0.35rem 0.55rem', 
               borderRadius: 'var(--border-radius-sm)', 
               border: statusFilter === 'disbursed' ? '1.5px solid var(--info)' : '1px solid var(--border-color)', 
               textAlign: 'center',
@@ -666,14 +678,14 @@ export default function LoanPage() {
             }}
           >
             <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>{t.dueAccounts}</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--info)', marginTop: '0.15rem' }}>{stats.disbursedCount}</div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--info)', marginTop: '0.05rem' }}>{stats.disbursedCount}</div>
           </div>
 
           <div 
             onClick={() => handleStatusFilterChange(statusFilter === 'disbursed' ? 'all' : 'disbursed')}
             style={{ 
               backgroundColor: statusFilter === 'disbursed' ? 'var(--primary-light)' : 'var(--bg-tertiary)', 
-              padding: '0.5rem 0.65rem', 
+              padding: '0.35rem 0.55rem', 
               borderRadius: 'var(--border-radius-sm)', 
               border: statusFilter === 'disbursed' ? '1.5px solid var(--primary)' : '1px solid var(--border-color)', 
               textAlign: 'center',
@@ -681,14 +693,14 @@ export default function LoanPage() {
             }}
           >
             <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>{t.disbursedAmount}</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--primary)', marginTop: '0.15rem' }}>₹{stats.disbursedAmount.toLocaleString('en-IN')}</div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--primary)', marginTop: '0.05rem' }}>₹{stats.disbursedAmount.toLocaleString('en-IN')}</div>
           </div>
 
           <div 
             onClick={() => handleStatusFilterChange(statusFilter === 'pending' ? 'all' : 'pending')}
             style={{ 
               backgroundColor: statusFilter === 'pending' ? 'var(--warning-light)' : 'var(--bg-tertiary)', 
-              padding: '0.5rem 0.65rem', 
+              padding: '0.35rem 0.55rem', 
               borderRadius: 'var(--border-radius-sm)', 
               border: statusFilter === 'pending' ? '1.5px solid var(--warning)' : '1px solid var(--border-color)', 
               textAlign: 'center',
@@ -696,11 +708,11 @@ export default function LoanPage() {
             }}
           >
             <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase' }}>{t.totalOutstandingBalance}</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--warning)', marginTop: '0.15rem' }}>{stats.pendingCount}</div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--warning)', marginTop: '0.05rem' }}>{stats.pendingCount}</div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.45rem' }}>
           <input
             type="text"
             className="form-control"
@@ -713,7 +725,7 @@ export default function LoanPage() {
                 fetchLoans({ page: 1, search: searchQuery });
               }
             }}
-            style={{ fontSize: '0.85rem', height: '36px' }}
+            style={{ fontSize: '0.85rem', height: '32px' }}
           />
           <button 
             type="button" 
@@ -722,7 +734,7 @@ export default function LoanPage() {
               setCurrentPage(1);
               fetchLoans({ page: 1, search: searchQuery });
             }}
-            style={{ height: '36px', padding: '0 1rem' }}
+            style={{ height: '32px', padding: '0 0.85rem' }}
           >
             {lang === 'ta' ? 'தேடு' : 'Search'}
           </button>
@@ -734,14 +746,14 @@ export default function LoanPage() {
               setCurrentPage(1);
               fetchLoans({ page: 1, search: '' });
             }}
-            style={{ height: '36px', padding: '0 0.75rem' }}
+            style={{ height: '32px', padding: '0 0.7rem' }}
           >
             {t.refresh}
           </button>
         </div>
 
         {/* Status & Type Filter Toolbar */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.45rem' }}>
           <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
             <button 
               type="button"
@@ -792,10 +804,24 @@ export default function LoanPage() {
         </div>
 
         {/* Agreements Table */}
-        <div className="table-wrapper" onScroll={handleTableScroll} style={{ flex: 1, maxHeight: 'calc(100vh - 260px)', minHeight: '350px', maxWidth: '100%', overflow: 'auto' }}>
+        <TableSelectionSummary
+          selectedCount={loanSelection.selectedCount}
+          totalAmount={loanSelection.selectedTotalAmount}
+          amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த கடன் தொகை:' : 'Selected Total Loan Amount:'}
+          onClear={loanSelection.clearSelection}
+        />
+        <div className="table-wrapper" onScroll={handleTableScroll}>
           <table className="table" style={{ fontSize: '0.8rem' }}>
             <thead>
               <tr>
+                <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
+                  <SelectAllCheckbox
+                    checked={loanSelection.allDisplayedSelected}
+                    indeterminate={loanSelection.someDisplayedSelected}
+                    disabled={loansList.length === 0}
+                    onChange={loanSelection.toggleAll}
+                  />
+                </th>
                 <SortableHeader
                   label={t.code}
                   field="loan_code"
@@ -845,13 +871,20 @@ export default function LoanPage() {
             <tbody>
               {loansList.length === 0 ? (
                 <tr>
-                  <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
+                  <td colSpan="9" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
                     {t.noLoansFound}
                   </td>
                 </tr>
               ) : (
-                loansList.map(loan => (
+                loansList.map((loan, idx) => (
                   <tr key={loan.id}>
+                    <td className="no-print" style={{ textAlign: 'center' }}>
+                      <RowCheckbox
+                        checked={loanSelection.isSelected(loan, idx)}
+                        onChange={(checked) => loanSelection.toggleRow(loan, idx, checked)}
+                        ariaLabel={`Select ${loan.loan_code || loan.customer_name || `loan ${idx + 1}`}`}
+                      />
+                    </td>
                     <td><span className="badge badge-info">{loan.loan_code}</span></td>
                     <td>
                       <div><strong>{loan.customer_name}</strong></div>

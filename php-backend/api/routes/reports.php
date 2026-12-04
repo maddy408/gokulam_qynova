@@ -15,7 +15,7 @@ function handleGetCollectedReport() {
     $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
     $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
-    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'loan_code';
+    $sortBy = isset($_GET['sortBy']) && trim($_GET['sortBy']) !== '' ? trim($_GET['sortBy']) : 'created_at';
     $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
@@ -60,6 +60,7 @@ function handleGetCollectedReport() {
         }
 
         $sortMap = [
+            'created_at' => 'c.created_at',
             'payment_date' => 'c.payment_date',
             'customer_name' => 'cust.name',
             'customer_code' => 'cust.customer_code',
@@ -71,11 +72,13 @@ function handleGetCollectedReport() {
             'collector_name' => 'u.name'
         ];
 
-        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'l.loan_code';
-        if ($sortBy === 'loan_code' || $orderCol === 'l.loan_code') {
-            $orderClause = "ORDER BY LENGTH(l.loan_code) {$sortOrder}, l.loan_code {$sortOrder}, c.id DESC";
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'c.created_at';
+        if ($orderCol === 'c.created_at') {
+            $orderClause = "ORDER BY c.created_at {$sortOrder}, c.id {$sortOrder}";
+        } else if ($sortBy === 'loan_code' || $orderCol === 'l.loan_code') {
+            $orderClause = "ORDER BY LENGTH(l.loan_code) {$sortOrder}, l.loan_code {$sortOrder}, c.created_at ASC, c.id ASC";
         } else {
-            $orderClause = "ORDER BY {$orderCol} {$sortOrder}, c.id DESC";
+            $orderClause = "ORDER BY {$orderCol} {$sortOrder}, c.created_at ASC, c.id ASC";
         }
 
         $countQuery = "
@@ -180,7 +183,7 @@ function handleGetPendingReport() {
     $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
     $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
-    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'loan_code';
+    $sortBy = isset($_GET['sortBy']) && trim($_GET['sortBy']) !== '' ? trim($_GET['sortBy']) : 'created_at';
     $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
@@ -518,7 +521,7 @@ function handleGetPendingSummaryReport() {
     $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
     $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
-    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'loan_code';
+    $sortBy = isset($_GET['sortBy']) && trim($_GET['sortBy']) !== '' ? trim($_GET['sortBy']) : 'created_at';
     $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
@@ -669,7 +672,7 @@ function handleGetCustomerCollectedReport() {
     $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
     $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : '';
-    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'loan_code';
+    $sortBy = isset($_GET['sortBy']) && trim($_GET['sortBy']) !== '' ? trim($_GET['sortBy']) : 'created_at';
     $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
@@ -714,6 +717,7 @@ function handleGetCustomerCollectedReport() {
         }
 
         $sortMap = [
+            'created_at' => 'MIN(c.created_at)',
             'loan_code' => 'MIN(l.loan_code)',
             'customer_name' => 'cust.name',
             'customer_code' => 'cust.customer_code',
@@ -724,11 +728,13 @@ function handleGetCustomerCollectedReport() {
             'last_payment_date' => 'last_payment_date'
         ];
 
-        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'MIN(l.loan_code)';
-        if ($sortBy === 'loan_code' || $orderCol === 'MIN(l.loan_code)') {
-            $orderClause = "ORDER BY LENGTH(MIN(l.loan_code)) {$sortOrder}, MIN(l.loan_code) {$sortOrder}, cust.id DESC";
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'MIN(c.created_at)';
+        if ($orderCol === 'MIN(c.created_at)') {
+            $orderClause = "ORDER BY MIN(c.created_at) {$sortOrder}, MIN(c.id) {$sortOrder}";
+        } else if ($sortBy === 'loan_code' || $orderCol === 'MIN(l.loan_code)') {
+            $orderClause = "ORDER BY LENGTH(MIN(l.loan_code)) {$sortOrder}, MIN(l.loan_code) {$sortOrder}, MIN(c.created_at) ASC, MIN(c.id) ASC";
         } else {
-            $orderClause = "ORDER BY {$orderCol} {$sortOrder}, cust.id DESC";
+            $orderClause = "ORDER BY {$orderCol} {$sortOrder}, MIN(c.created_at) ASC, MIN(c.id) ASC";
         }
 
         $groupQuery = "
@@ -824,8 +830,8 @@ function handleGetNomineeCollectedReport() {
     $page = isset($_GET['page']) ? (int)$_GET['page'] : null;
     $limitParam = isset($_GET['limit']) ? $_GET['limit'] : null;
     $search = isset($_GET['search']) ? trim($_GET['search']) : '';
-    $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'total_amount_paid';
-    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'asc' ? 'ASC' : 'DESC';
+    $sortBy = isset($_GET['sortBy']) && trim($_GET['sortBy']) !== '' ? trim($_GET['sortBy']) : 'created_at';
+    $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'desc' ? 'DESC' : 'ASC';
 
     try {
         $baseWhere = " WHERE c.is_deleted = 0 AND l.is_deleted = 0 AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND TRIM(cust.nominee_name) != ''))";
@@ -856,6 +862,7 @@ function handleGetNomineeCollectedReport() {
         }
 
         $sortMap = [
+            'created_at' => 'MIN(c.created_at)',
             'nominee_name' => 'nominee_name',
             'nominee_mobile' => 'nominee_mobile',
             'total_amount_paid' => 'total_amount_paid',
@@ -865,8 +872,12 @@ function handleGetNomineeCollectedReport() {
             'total_customers_paid' => 'total_customers_paid'
         ];
 
-        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'total_amount_paid';
-        $orderClause = "ORDER BY {$orderCol} {$sortOrder}";
+        $orderCol = isset($sortMap[$sortBy]) ? $sortMap[$sortBy] : 'MIN(c.created_at)';
+        if ($orderCol === 'MIN(c.created_at)') {
+            $orderClause = "ORDER BY MIN(c.created_at) {$sortOrder}, MIN(c.id) {$sortOrder}";
+        } else {
+            $orderClause = "ORDER BY {$orderCol} {$sortOrder}, MIN(c.created_at) ASC, MIN(c.id) ASC";
+        }
 
         $groupQuery = "
             SELECT 

@@ -27,13 +27,24 @@ export function sortTableData(data, sortField, sortOrder = 'asc') {
       return sortOrder === 'asc' ? numA - numB : numB - numA;
     }
 
-    // Attempt code-style numeric extraction (e.g. "LOAN-12" vs "LOAN-2")
-    const codeMatchA = String(valA).match(/\d+/);
-    const codeMatchB = String(valB).match(/\d+/);
-    if (codeMatchA && codeMatchB && String(valA).replace(/\d+/g, '') === String(valB).replace(/\d+/g, '')) {
-      const nA = parseInt(codeMatchA[0], 10);
-      const nB = parseInt(codeMatchB[0], 10);
-      return sortOrder === 'asc' ? nA - nB : nB - nA;
+    // Compare ISO / SQL date or timestamp strings chronologically before code-number extraction
+    const isDateLikeA = /^\d{4}-\d{2}-\d{2}/.test(String(valA));
+    const isDateLikeB = /^\d{4}-\d{2}-\d{2}/.test(String(valB));
+    if (isDateLikeA && isDateLikeB) {
+      const tA = Date.parse(String(valA).replace(' ', 'T'));
+      const tB = Date.parse(String(valB).replace(' ', 'T'));
+      if (!isNaN(tA) && !isNaN(tB) && tA !== tB) {
+        return sortOrder === 'asc' ? tA - tB : tB - tA;
+      }
+    } else {
+      // Attempt code-style numeric extraction (e.g. "LOAN-12" vs "LOAN-2")
+      const codeMatchA = String(valA).match(/\d+/);
+      const codeMatchB = String(valB).match(/\d+/);
+      if (codeMatchA && codeMatchB && String(valA).replace(/\d+/g, '') === String(valB).replace(/\d+/g, '')) {
+        const nA = parseInt(codeMatchA[0], 10);
+        const nB = parseInt(codeMatchB[0], 10);
+        return sortOrder === 'asc' ? nA - nB : nB - nA;
+      }
     }
 
     // Default string comparison
@@ -42,6 +53,11 @@ export function sortTableData(data, sortField, sortOrder = 'asc') {
 
     if (strA < strB) return sortOrder === 'asc' ? -1 : 1;
     if (strA > strB) return sortOrder === 'asc' ? 1 : -1;
+
+    // Secondary tiebreaker by transaction ID when timestamps are identical
+    if (sortField === 'created_at' && a.id !== undefined && b.id !== undefined) {
+      return sortOrder === 'asc' ? Number(a.id) - Number(b.id) : Number(b.id) - Number(a.id);
+    }
     return 0;
   });
 
