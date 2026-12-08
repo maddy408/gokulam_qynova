@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../utils/audit.php';
+require_once __DIR__ . '/../utils/idempotency.php';
 
 function handleGetCustomers() {
     getAuthPayload();
@@ -117,9 +118,22 @@ function handleCreateCustomer() {
         return;
     }
 
+    try {
+        $idemKey = getIdempotencyKeyFromRequest($body);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
+
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'POST', '/api/customers', computeIdempotencyHash('POST', '/api/customers', $body));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         // Lock the newest customer row so two users adding customers at the same time
         // cannot generate the same customer code
@@ -167,9 +181,7 @@ function handleCreateCustomer() {
         // Audit Log
         logActivity($pdo, $payload['userId'], 'Customer Added', "Registered new customer {$name} ({$customer_code}) as {$finalType} customer.");
 
-        $pdo->commit();
-
-        echo json_encode([
+        $responseData = [
             "message" => "Customer created successfully",
             "customer" => [
                 "id" => $customerId,
@@ -185,9 +197,14 @@ function handleCreateCustomer() {
                 "nominee_name" => $nominee_name,
                 "aadhaar_number" => $aadhaar_number
             ]
-        ]);
+        ];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
+        $pdo->commit();
+        echo $responseJson;
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -333,7 +350,9 @@ function handleDeleteCustomer($id) {
         $pdo->commit();
         echo json_encode(["message" => "Customer deleted successfully"]);
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }

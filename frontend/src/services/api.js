@@ -1,4 +1,25 @@
-const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://api.gokulfinance.qynova.in/api' : 'https://devapi.gokulfinance.qynova.in/api');
+import { clearCachedDataOnLogout, getActiveUserId, initOfflineDb, resetOfflineDbConnection, setMeta } from './offlineDb.js';
+import { getNetworkStatusSnapshot, refreshOfflineMeta } from './networkStatus.js';
+import { executeCrashSafeMutation } from './syncQueue.js';
+import {
+  hydrateOfflineCache,
+  cacheLoanDetail,
+  cacheDashboardStats,
+  getOfflineCustomers,
+  getOfflineLoans,
+  getOfflineLoanById,
+  searchOfflineLoans,
+  getOfflineLoansByNominee,
+  getOfflineNominees,
+  getOfflineNomineeCustomers,
+  getOfflineBulkSummary,
+  getOfflineReceipt,
+  getOfflineSettings,
+  getOfflineDisbursementRules,
+  getOfflineDashboardStats,
+} from './offlineCache.js';
+
+const API_URL = import.meta.env?.VITE_API_URL || (import.meta.env?.PROD ? 'https://api.gokulfinance.qynova.in/api' : 'https://devapi.gokulfinance.qynova.in/api');
 
 const getHeaders = () => {
   const token = localStorage.getItem('gokulam_token');
@@ -10,10 +31,18 @@ const getHeaders = () => {
 
 const handleResponse = async (response, { isLogin = false } = {}) => {
   if (response.status === 401 && !isLogin) {
-    // Session is invalid (e.g. logged in on another device, logged out or expired)
+    // Session is invalid (e.g. logged in on another device, logged out or expired).
+    // Preserve IndexedDB and any pending sync_queue records; notify App to show login.
+    const hadSession = !!localStorage.getItem('gokulam_token');
     localStorage.removeItem('gokulam_token');
     localStorage.removeItem('gokulam_user');
-    window.location.reload();
+    await resetOfflineDbConnection();
+    if (hadSession) {
+      window.dispatchEvent(new CustomEvent('gokulam:auth-expired'));
+    }
+    const err = new Error('Session expired. Please sign in again.');
+    err.status = 401;
+    throw err;
   }
   if (!response.ok) {
     let errorMsg = 'Something went wrong';
@@ -23,7 +52,9 @@ const handleResponse = async (response, { isLogin = false } = {}) => {
     } catch (e) {
       // Ignore JSON parse error
     }
-    throw new Error(errorMsg);
+    const err = new Error(errorMsg);
+    err.status = response.status;
+    throw err;
   }
   return response.json();
 };
@@ -40,8 +71,8 @@ const toQuery = (filters = {}) => {
   return qs ? `?${qs}` : '';
 };
 
-const request = async (path, { method = 'GET', body, signal } = {}) => {
-  const options = { method, headers: getHeaders() };
+const request = async (path, { method = 'GET', body, signal, headers = {} } = {}) => {
+  const options = { method, headers: { ...getHeaders(), ...headers } };
   if (body !== undefined) {
     options.body = JSON.stringify(body);
   }
@@ -51,6 +82,39 @@ const request = async (path, { method = 'GET', body, signal } = {}) => {
   const res = await fetch(`${API_URL}${path}`, options);
   return handleResponse(res);
 };
+
+const isNetworkFailure = (err) => {
+  if (!err) return false;
+  if (err.name === 'AbortError') return false;
+  if (err.status !== undefined) return false; // Never fall back on HTTP 400/401/404/500 responses
+  return err instanceof TypeError;
+};
+
+const readWithOfflineFallback = async (path, offlineFn, { signal, onOnlineSuccess } = {}) => {
+  const { isOnline } = getNetworkStatusSnapshot();
+  if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return offlineFn();
+  }
+  try {
+    const data = await request(path, { method: 'GET', signal });
+    if (onOnlineSuccess) {
+      Promise.resolve(onOnlineSuccess(data)).catch(() => {});
+    }
+    return data;
+  } catch (err) {
+    if (isNetworkFailure(err)) {
+      return offlineFn();
+    }
+    throw err;
+  }
+};
+
+export const sendQueuedMutationRequest = ({ endpoint, method = 'POST', payload, clientTxId }) =>
+  request(endpoint, {
+    method,
+    body: payload,
+    headers: { 'X-Idempotency-Key': clientTxId },
+  });
 
 export const api = {
   // Authentication
@@ -65,11 +129,25 @@ export const api = {
     if (data.token) {
       localStorage.setItem('gokulam_token', data.token);
       localStorage.setItem('gokulam_user', JSON.stringify(data.user));
+      await initOfflineDb(data.user?.id);
+      // Non-blocking bootstrap hydration of offline read cache
+      void hydrateOfflineCache((path) => request(path), {
+        onComplete: () => refreshOfflineMeta(),
+      }).catch((err) => console.warn('Initial offline cache hydration failed:', err));
     }
     return data;
   },
 
+  syncOfflineCache: () =>
+    hydrateOfflineCache((path) => request(path), {
+      onComplete: async () => {
+        await setMeta('reconciliationPending', false);
+        await refreshOfflineMeta();
+      },
+    }),
+
   logout: async () => {
+    const userId = getActiveUserId();
     try {
       await fetch(`${API_URL}/auth/logout`, {
         method: 'POST',
@@ -79,6 +157,7 @@ export const api = {
     } catch (e) {
       console.error('Logout request failed:', e);
     }
+    await clearCachedDataOnLogout(userId);
     localStorage.removeItem('gokulam_token');
     localStorage.removeItem('gokulam_user');
   },
@@ -104,18 +183,23 @@ export const api = {
   },
 
   // Settings
-  getSettings: () => request('/app-settings'),
+  getSettings: () => readWithOfflineFallback('/app-settings', () => getOfflineSettings()),
   updateSettings: (settings) => request('/app-settings', { method: 'PUT', body: settings }),
 
   // Customers
-  getCustomers: (filters = {}) => request(`/customers${toQuery(filters)}`),
+  getCustomers: (filters = {}) =>
+    readWithOfflineFallback(`/customers${toQuery(filters)}`, () => getOfflineCustomers(filters)),
   createCustomer: (customer) => request('/customers', { method: 'POST', body: customer }),
   updateCustomer: (id, customer) => request(`/customers/${id}`, { method: 'PUT', body: customer }),
   deleteCustomer: (id, cascade) => request(`/customers/${id}?cascade=${cascade}`, { method: 'DELETE' }),
 
   // Loans
-  getLoans: (filters = {}) => request(`/loans${toQuery(filters)}`),
-  getLoanById: (id) => request(`/loans/${id}`),
+  getLoans: (filters = {}) =>
+    readWithOfflineFallback(`/loans${toQuery(filters)}`, () => getOfflineLoans(filters)),
+  getLoanById: (id) =>
+    readWithOfflineFallback(`/loans/${id}`, () => getOfflineLoanById(id), {
+      onOnlineSuccess: (data) => cacheLoanDetail(data),
+    }),
   createLoan: (loan) => request('/loans', { method: 'POST', body: loan }),
   updateLoan: (id, payload) => request(`/loans/${id}`, { method: 'PUT', body: payload }),
   deleteLoan: (id) => request(`/loans/${id}`, { method: 'DELETE' }),
@@ -125,10 +209,17 @@ export const api = {
     if (customerType) {
       params.append('customer_type', customerType);
     }
-    return request(`/loans/search?${params.toString()}`, { signal });
+    return readWithOfflineFallback(
+      `/loans/search?${params.toString()}`,
+      () => searchOfflineLoans(query, customerType),
+      { signal }
+    );
   },
 
-  getLoansByNominee: (nomineeId) => request(`/loans/by-nominee?nominee_id=${nomineeId}`),
+  getLoansByNominee: (nomineeId) =>
+    readWithOfflineFallback(`/loans/by-nominee?nominee_id=${nomineeId}`, () =>
+      getOfflineLoansByNominee(nomineeId)
+    ),
 
   updateLoanExcessBalance: (loanId, payload) =>
     request(`/loans/${loanId}/excess-balance`, { method: 'PUT', body: payload }),
@@ -142,9 +233,33 @@ export const api = {
     request(`/loans/disbursements/${disbursementId}`, { method: 'DELETE' }),
 
   // Collections
-  collectPayment: (payment) => request('/collections', { method: 'POST', body: payment }),
-  collectBulkPayments: (payload) => request('/collections/bulk', { method: 'POST', body: payload }),
-  getBulkSummary: () => request('/collections/bulk-summary'),
+  collectPayment: (payment) =>
+    executeCrashSafeMutation({
+      entityType: 'collection',
+      method: 'POST',
+      endpoint: '/collections',
+      payload: payment,
+      sendRequest: ({ clientTxId, payload }) =>
+        request('/collections', {
+          method: 'POST',
+          body: payload,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
+  collectBulkPayments: (payload) =>
+    executeCrashSafeMutation({
+      entityType: 'bulk_collection',
+      method: 'POST',
+      endpoint: '/collections/bulk',
+      payload,
+      sendRequest: ({ clientTxId, payload: body }) =>
+        request('/collections/bulk', {
+          method: 'POST',
+          body,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
+  getBulkSummary: () => readWithOfflineFallback('/collections/bulk-summary', () => getOfflineBulkSummary()),
   updateCollection: (id, payload) => request(`/collections/${id}`, { method: 'PUT', body: payload }),
   updateBulkCollection: (groupCode, payload) =>
     request(`/collections/bulk/${groupCode}`, { method: 'PUT', body: payload }),
@@ -162,14 +277,39 @@ export const api = {
     request(`/collections/bulk/${groupCode}/restore`, { method: 'POST', body: {} }),
 
   // Receipt data for a single payment (id) or a bulk entry (group)
-  getReceipt: ({ id, group } = {}) => request(`/collections/receipt${toQuery({ id, group })}`),
+  getReceipt: async ({ id, group } = {}) => {
+    const isProvisionalRef =
+      (typeof id === 'string' && id.startsWith('provisional:')) ||
+      (typeof group === 'string' && group.startsWith('OFFLINE-'));
+    if (isProvisionalRef) {
+      return getOfflineReceipt({ id, group });
+    }
+    return readWithOfflineFallback(`/collections/receipt${toQuery({ id, group })}`, () =>
+      getOfflineReceipt({ id, group })
+    );
+  },
 
   // Nominees Directory
-  getNominees: (filters = {}) => request(`/nominees?${new URLSearchParams(filters).toString()}`),
-  getNomineeCustomers: (params = {}) => request(`/nominees/customers?${new URLSearchParams(params).toString()}`),
+  getNominees: (filters = {}) =>
+    readWithOfflineFallback(`/nominees?${new URLSearchParams(filters).toString()}`, () =>
+      getOfflineNominees(filters)
+    ),
+  getNomineeCustomers: (params = {}) =>
+    readWithOfflineFallback(`/nominees/customers?${new URLSearchParams(params).toString()}`, () =>
+      getOfflineNomineeCustomers(params)
+    ),
 
   // Dashboard
-  getDashboardStats: () => request('/dashboard/stats'),
+  getDashboardStats: () =>
+    readWithOfflineFallback(
+      '/dashboard/stats',
+      async () => {
+        const cached = await getOfflineDashboardStats();
+        if (cached && cached.stats) return cached.stats;
+        throw new Error('Offline mode: dashboard statistics have not been synced yet.');
+      },
+      { onOnlineSuccess: (data) => cacheDashboardStats(data) }
+    ),
 
   // Reports
   getCollectedReport: (filters) => request(`/reports/collected?${new URLSearchParams(filters).toString()}`),
@@ -183,7 +323,8 @@ export const api = {
   getAuditLogs: (filters = {}) => request(`/reports/audit-logs${toQuery(filters)}`),
 
   // Chit Disbursement Settings
-  getDisbursementRules: () => request('/app-settings/disbursement'),
+  getDisbursementRules: () =>
+    readWithOfflineFallback('/app-settings/disbursement', () => getOfflineDisbursementRules()),
   saveDisbursementRule: (rule) => request('/app-settings/disbursement', { method: 'POST', body: rule }),
   deleteDisbursementRule: (id) => request(`/app-settings/disbursement/${id}`, { method: 'DELETE' })
 };

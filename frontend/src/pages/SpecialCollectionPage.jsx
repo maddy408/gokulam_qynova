@@ -785,6 +785,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
   // Submit bulk collection
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitLoading) return;
     setErrorMsg('');
     setSuccessMsg('');
     setSubmitLoading(true);
@@ -849,11 +850,22 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
 
     try {
       const res = await api.collectBulkPayments(payload);
-      setSuccessMsg(lang === 'ta'
-        ? `${addedLoans.length} தவணைகள் வெற்றிகரமாக வசூலிக்கப்பட்டன! தொகுதி குறியீடு: ${res.bulk_group}`
-        : `${addedLoans.length} installments collected successfully! Batch code: ${res.bulk_group}`);
+      if (res?.is_provisional) {
+        setSuccessMsg(
+          lang === 'ta'
+            ? `${addedLoans.length} தவணைகள் ஆஃப்லைனில் சேமிக்கப்பட்டன (ஒத்திசைவு நிலுவையில்)! தற்காலிக ரசீது: ${res.bulk_group}`
+            : `${addedLoans.length} installments saved offline (Pending Sync)! Provisional Batch: ${res.bulk_group}`
+        );
+      } else {
+        setSuccessMsg(lang === 'ta'
+          ? `${addedLoans.length} தவணைகள் வெற்றிகரமாக வசூலிக்கப்பட்டன! தொகுதி குறியீடு: ${res.bulk_group}`
+          : `${addedLoans.length} installments collected successfully! Batch code: ${res.bulk_group}`);
+      }
       if (res && res.bulk_group) {
-        setReceiptTarget({ groupCode: res.bulk_group, notice: t.collectionSavedGiveReceipt });
+        setReceiptTarget({
+          groupCode: res.bulk_group,
+          notice: res.is_provisional ? 'PROVISIONAL RECEIPT – PENDING SYNC' : t.collectionSavedGiveReceipt,
+        });
       }
       
       setAddedLoans([]);

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Wallet, RefreshCw, CalendarRange, Clock, TrendingUp, AlertCircle } from 'lucide-react';
+import { Wallet, RefreshCw, CalendarRange, Clock, TrendingUp, AlertCircle, WifiOff } from 'lucide-react';
+import { subscribeNetworkStatus } from '../services/networkStatus';
 
 export default function DashboardPage() {
   const { t } = useLanguage();
@@ -12,6 +13,11 @@ export default function DashboardPage() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [isOnline, setIsOnline] = useState(true);
+
+  useEffect(() => {
+    return subscribeNetworkStatus((s) => setIsOnline(s.isOnline));
+  }, []);
 
   const fetchStats = async () => {
     setLoading(true);
@@ -60,6 +66,13 @@ export default function DashboardPage() {
           <RefreshCw size={16} /> {t.refresh}
         </button>
       </div>
+
+      {!isOnline && (
+        <div className="alert alert-warning" style={{ marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <WifiOff size={18} />
+          <span>Offline Mode — Showing last synced dashboard snapshot. Live totals require an internet connection.</span>
+        </div>
+      )}
 
       {error && <div className="alert alert-danger"><AlertCircle size={18} /> {error}</div>}
 

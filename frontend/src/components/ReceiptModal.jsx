@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Printer, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Printer, RefreshCw, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { buildReceiptHtml } from '../utils/receipt';
@@ -79,7 +79,19 @@ export default function ReceiptModal({ collectionId = null, groupCode = null, no
           <button type="button" className="modal-close" onClick={onClose} aria-label={t.close}>×</button>
         </div>
 
-        {notice && (
+        {receipt?.is_provisional && (
+          <div className="alert alert-warning" style={{ padding: '0.55rem 0.75rem', marginBottom: '0.5rem' }}>
+            <Clock size={18} />
+            <div>
+              <strong>PROVISIONAL RECEIPT – PENDING SYNC</strong>
+              <div style={{ fontSize: '0.78rem', marginTop: '0.15rem' }}>
+                Receipt: <code>{receipt.receipt_no}</code> · TX: <code>{receipt.client_tx_id}</code> · Status: <strong>{receipt.sync_status || 'pending'}</strong>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {notice && !receipt?.is_provisional && (
           <div className="alert alert-success" style={{ padding: '0.5rem 0.75rem' }}>
             <CheckCircle2 size={18} /> {notice}
           </div>

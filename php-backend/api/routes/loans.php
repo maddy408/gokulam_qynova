@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../utils/audit.php';
+require_once __DIR__ . '/../utils/idempotency.php';
 
 // Helper to get N-th occurrence of a weekday in a month
 function getNthWeekdayOfMonth($year, $month, $dayOfWeek, $n) {
@@ -102,6 +103,91 @@ function attachSchedulesToLoans($pdo, $loans) {
     return $loans;
 }
 
+// Batch-fetches active collections, cancelled collections, and disbursements for multiple loans
+// using chunked IN (...) queries (avoids N+1 queries and parameter limits).
+function attachDetailsToLoans($pdo, $loans) {
+    if (empty($loans)) {
+        return $loans;
+    }
+
+    $loanIds = array_values(array_unique(array_map(function ($l) { return (int)$l['id']; }, $loans)));
+    $collectionsByLoan = [];
+    $cancelledByLoan = [];
+    $disbursementsByLoan = [];
+    $hasCancelTracking = collectionsHasCancelTracking();
+
+    foreach (array_chunk($loanIds, 500) as $chunk) {
+        $inClause = implode(',', array_fill(0, count($chunk), '?'));
+
+        // 1. Active collections
+        $stmt = $pdo->prepare("
+            SELECT c.*, u.name as collector_name, es.installment_number
+            FROM collections c
+            LEFT JOIN users u ON c.created_by = u.id
+            LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+            WHERE c.loan_id IN ($inClause) AND c.is_deleted = 0
+            ORDER BY c.loan_id ASC, c.created_at ASC, c.id ASC
+        ");
+        $stmt->execute($chunk);
+        foreach ($stmt->fetchAll() as $c) {
+            $c['amount_received'] = (float)$c['amount_received'];
+            $c['amount_cash'] = (float)$c['amount_cash'];
+            $c['amount_upi'] = (float)$c['amount_upi'];
+            $c['amount_excess'] = (float)($c['amount_excess'] ?? 0.00);
+            $c['document_charges'] = (float)($c['document_charges'] ?? 0.00);
+            $collectionsByLoan[(int)$c['loan_id']][] = $c;
+        }
+
+        // 2. Cancelled collections
+        if ($hasCancelTracking) {
+            $stmt = $pdo->prepare("
+                SELECT c.*, u.name as collector_name, uc.name as cancelled_by_name, es.installment_number
+                FROM collections c
+                LEFT JOIN users u ON c.created_by = u.id
+                LEFT JOIN users uc ON c.cancelled_by = uc.id
+                LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+                WHERE c.loan_id IN ($inClause) AND c.is_deleted = 1 AND c.cancelled_at IS NOT NULL
+                ORDER BY c.loan_id ASC, c.created_at ASC, c.id ASC
+            ");
+            $stmt->execute($chunk);
+            foreach ($stmt->fetchAll() as $cc) {
+                $cc['amount_received'] = (float)$cc['amount_received'];
+                $cc['amount_cash'] = (float)$cc['amount_cash'];
+                $cc['amount_upi'] = (float)$cc['amount_upi'];
+                $cc['amount_excess'] = (float)($cc['amount_excess'] ?? 0.00);
+                $cc['document_charges'] = (float)($cc['document_charges'] ?? 0.00);
+                $cancelledByLoan[(int)$cc['loan_id']][] = $cc;
+            }
+        }
+
+        // 3. Disbursements
+        $stmt = $pdo->prepare("
+            SELECT ld.*, u.name as created_by_name
+            FROM loan_disbursements ld
+            LEFT JOIN users u ON ld.created_by = u.id
+            WHERE ld.loan_id IN ($inClause) AND ld.is_deleted = 0
+            ORDER BY ld.loan_id ASC, ld.disbursed_date ASC, ld.id ASC
+        ");
+        $stmt->execute($chunk);
+        foreach ($stmt->fetchAll() as $d) {
+            $d['disbursed_amount'] = (float)$d['disbursed_amount'];
+            $d['document_charges'] = (float)$d['document_charges'];
+            $d['new_emi_amount'] = $d['new_emi_amount'] !== null ? (float)$d['new_emi_amount'] : null;
+            $d['remaining_balance'] = (float)$d['remaining_balance'];
+            $disbursementsByLoan[(int)$d['loan_id']][] = $d;
+        }
+    }
+
+    foreach ($loans as $idx => $loan) {
+        $lid = (int)$loan['id'];
+        $loan['collections'] = isset($collectionsByLoan[$lid]) ? $collectionsByLoan[$lid] : [];
+        $loan['cancelled_collections'] = isset($cancelledByLoan[$lid]) ? $cancelledByLoan[$lid] : [];
+        $loan['disbursements'] = isset($disbursementsByLoan[$lid]) ? $disbursementsByLoan[$lid] : [];
+        $loans[$idx] = $loan;
+    }
+    return $loans;
+}
+
 function handleGetLoans() {
     getAuthPayload();
     $pdo = getDbConnection();
@@ -115,6 +201,8 @@ function handleGetLoans() {
     $nomineeFilter = isset($_GET['nomineeFilter']) ? trim($_GET['nomineeFilter']) : null;
     $sortBy = isset($_GET['sortBy']) ? trim($_GET['sortBy']) : 'id';
     $sortOrder = isset($_GET['sortOrder']) && strtolower($_GET['sortOrder']) === 'asc' ? 'ASC' : 'DESC';
+    $includeSchedules = isset($_GET['include_schedules']) && $_GET['include_schedules'] === '1';
+    $includeDetails = isset($_GET['include_details']) && $_GET['include_details'] === '1';
 
     try {
         $statsQuery = "
@@ -244,6 +332,13 @@ function handleGetLoans() {
             }
         }
         unset($loan);
+
+        if ($includeSchedules) {
+            $loans = attachSchedulesToLoans($pdo, $loans);
+        }
+        if ($includeDetails) {
+            $loans = attachDetailsToLoans($pdo, $loans);
+        }
 
         $jsonOutput = json_encode([
             "loans" => $loans,
@@ -444,9 +539,22 @@ function handleCreateLoan() {
         return;
     }
 
+    try {
+        $idemKey = getIdempotencyKeyFromRequest($body);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
+
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'POST', '/api/loans', computeIdempotencyHash('POST', '/api/loans', $body));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         $finalLoanCode = $loan_code;
         if (empty($finalLoanCode)) {
@@ -529,10 +637,14 @@ function handleCreateLoan() {
         
         logActivity($pdo, $payload['userId'], 'Loan Agreement Created', "Created loan agreement {$finalLoanCode} of ₹{$loan_amount} for {$customerName}");
 
+        $responseData = ["message" => "Loan and schedules created successfully", "loan_id" => $loanId, "loan_code" => $finalLoanCode];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
         $pdo->commit();
-        echo json_encode(["message" => "Loan and schedules created successfully", "loan_id" => $loanId, "loan_code" => $finalLoanCode]);
+        echo $responseJson;
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -688,7 +800,9 @@ function handleUpdateLoan($id) {
         $pdo->commit();
         echo json_encode(["message" => "Loan agreement updated successfully", "loan_id" => $id, "loan_code" => $finalLoanCode]);
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -735,9 +849,23 @@ function handleDisburseLoan($id) {
         return;
     }
 
+    try {
+        $idemKey = getIdempotencyKeyFromRequest($body);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
+
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idemEndpoint = "/api/loans/{$id}/disburse";
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'POST', $idemEndpoint, computeIdempotencyHash('POST', $idemEndpoint, $body));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 LIMIT 1");
         $stmt->execute([$id]);
@@ -809,15 +937,19 @@ function handleDisburseLoan($id) {
 
         logActivity($pdo, $payload['userId'], 'Loan Disbursed', "Disbursed ₹{$disbursed_amount} (Total: ₹{$newTotalDisbursed}, Remaining: ₹{$remainingBalance}) for loan {$loan['loan_code']} ({$custName})");
 
-        $pdo->commit();
-        echo json_encode([
+        $responseData = [
             "message" => "Loan disbursed successfully",
             "total_disbursed" => $newTotalDisbursed,
             "remaining_balance" => $remainingBalance,
             "disbursement_status" => $disbursementStatus
-        ]);
+        ];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
+        $pdo->commit();
+        echo $responseJson;
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -910,7 +1042,9 @@ function handleUpdateLoanDisbursement($disbursementId) {
         $pdo->commit();
         echo json_encode(["message" => "Disbursement record updated successfully"]);
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -975,7 +1109,9 @@ function handleDeleteLoanDisbursement($disbursementId) {
         $pdo->commit();
         echo json_encode(["message" => "Disbursement record deleted successfully"]);
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -993,9 +1129,23 @@ function handleUpdateExcessBalance($id) {
         return;
     }
 
+    try {
+        $idemKey = getIdempotencyKeyFromRequest($body);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
+
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idemEndpoint = "/api/loans/{$id}/excess-balance";
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'PUT', $idemEndpoint, computeIdempotencyHash('PUT', $idemEndpoint, $body));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 FOR UPDATE");
         $stmt->execute([$id]);
@@ -1020,10 +1170,14 @@ function handleUpdateExcessBalance($id) {
 
         logActivity($pdo, $payload['userId'], 'Excess Balance Updated', "Updated excess balance for loan {$loan['loan_code']} ({$custName}) to ₹{$newExcess}");
 
+        $responseData = ["message" => "Excess balance updated successfully", "excess_balance" => $newExcess];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
         $pdo->commit();
-        echo json_encode(["message" => "Excess balance updated successfully", "excess_balance" => $newExcess]);
+        echo $responseJson;
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -1066,7 +1220,9 @@ function handleDeleteLoan($id) {
         $pdo->commit();
         echo json_encode(["message" => "Loan agreement and its collections deleted successfully"]);
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }

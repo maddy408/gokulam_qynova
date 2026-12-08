@@ -406,6 +406,7 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
   // Submit collection
   const handleCollectSubmit = async (e) => {
     e.preventDefault();
+    if (collectLoading) return;
     setCollectError('');
     setCollectLoading(true);
 
@@ -459,9 +460,20 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
         };
 
         const bulkRes = await api.collectBulkPayments(payload);
-        setSuccessMsg(lang === 'ta' ? `தேர்ந்தெடுக்கப்பட்ட தவணைகள் வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!` : `Bulk payment of ₹${received} collected successfully for selected installments!`);
+        if (bulkRes?.is_provisional) {
+          setSuccessMsg(
+            lang === 'ta'
+              ? `ஆஃப்லைனில் சேமிக்கப்பட்டது (ஒத்திசைவு நிலுவையில்): ₹${received} · தற்காலிக ரசீது: ${bulkRes.receipt_no}`
+              : `Saved offline (Pending Sync): ₹${received} · Provisional Receipt: ${bulkRes.receipt_no}`
+          );
+        } else {
+          setSuccessMsg(lang === 'ta' ? `தேர்ந்தெடுக்கப்பட்ட தவணைகள் வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!` : `Bulk payment of ₹${received} collected successfully for selected installments!`);
+        }
         if (bulkRes && bulkRes.bulk_group) {
-          setReceiptTarget({ groupCode: bulkRes.bulk_group, notice: t.collectionSavedGiveReceipt });
+          setReceiptTarget({
+            groupCode: bulkRes.bulk_group,
+            notice: bulkRes.is_provisional ? 'PROVISIONAL RECEIPT – PENDING SYNC' : t.collectionSavedGiveReceipt,
+          });
         }
       } else {
         const payload = {
@@ -477,9 +489,20 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
         };
 
         const singleRes = await api.collectPayment(payload);
-        setSuccessMsg(lang === 'ta' ? `தவணை வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!` : `Payment of ₹${received} collected successfully!`);
+        if (singleRes?.is_provisional) {
+          setSuccessMsg(
+            lang === 'ta'
+              ? `ஆஃப்லைனில் சேமிக்கப்பட்டது (ஒத்திசைவு நிலுவையில்): ₹${received} · தற்காலிக ரசீது: ${singleRes.receipt_no}`
+              : `Saved offline (Pending Sync): ₹${received} · Provisional Receipt: ${singleRes.receipt_no}`
+          );
+        } else {
+          setSuccessMsg(lang === 'ta' ? `தவணை வசூல் தொகை ₹${received} வெற்றிகரமாகப் பதிவு செய்யப்பட்டது!` : `Payment of ₹${received} collected successfully!`);
+        }
         if (singleRes && singleRes.collection_id) {
-          setReceiptTarget({ collectionId: singleRes.collection_id, notice: t.collectionSavedGiveReceipt });
+          setReceiptTarget({
+            collectionId: singleRes.collection_id,
+            notice: singleRes.is_provisional ? 'PROVISIONAL RECEIPT – PENDING SYNC' : t.collectionSavedGiveReceipt,
+          });
         }
       }
 

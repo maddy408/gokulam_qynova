@@ -276,6 +276,7 @@ const renderPage = (pageData) => {
 
   return `
   <div class="receipt-card">
+    ${receipt.is_provisional ? `<div class="provisional-banner">PROVISIONAL RECEIPT – PENDING SYNC${receipt.client_tx_id ? ` · TX ${escapeHtml(receipt.client_tx_id)}` : ''}</div>` : ''}
     ${receipt.is_cancelled ? `<div class="cancelled-banner">${L.cancelled}${receipt.cancel_reason ? ` — ${L.cancelReason}: ${escapeHtml(receipt.cancel_reason)}` : ''}</div>` : ''}
     <div class="header">
       <h2>${L.company}</h2>
@@ -359,6 +360,7 @@ const renderThermalPage = (pageData) => {
 
   return `
   <div class="t-receipt">
+    ${receipt.is_provisional ? `<div class="t-cancelled">PROVISIONAL RECEIPT - PENDING SYNC</div>` : ''}
     ${receipt.is_cancelled ? `<div class="t-cancelled">${L.cancelled}${receipt.cancel_reason ? ` - ${escapeHtml(receipt.cancel_reason)}` : ''}</div>` : ''}
     <div class="t-header">
       <h2>${L.company}</h2>
@@ -531,6 +533,18 @@ export function buildReceiptHtml(
       border-radius: 4px;
       margin-bottom: 10px;
       letter-spacing: 0.5px;
+    }
+    .provisional-banner {
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+      text-align: center;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 6px;
+      border-radius: 4px;
+      margin-bottom: 10px;
+      letter-spacing: 0.4px;
     }
     .header { text-align: center; margin-bottom: 14px; border-bottom: 2px dashed #cbd5e1; padding-bottom: 10px; }
     .header h2 { margin: 0; color: #1d4ed8; font-size: 20px; font-weight: 700; letter-spacing: 0.5px; }

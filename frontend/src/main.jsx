@@ -1,8 +1,19 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { registerSW } from 'virtual:pwa-register'
 import './index.css'
 import App from './App.jsx'
 import { LanguageProvider } from './i18n/LanguageContext'
+import { initOfflineDb } from './services/offlineDb'
+
+initOfflineDb();
+
+registerSW({
+  immediate: true,
+  onRegisterError(error) {
+    console.error('Service Worker registration failed:', error);
+  },
+});
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

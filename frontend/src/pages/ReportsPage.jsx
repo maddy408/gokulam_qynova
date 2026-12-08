@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Printer, Filter, Calendar, RefreshCw, User, FileText, FileSpreadsheet } from 'lucide-react';
+import { Printer, Filter, Calendar, RefreshCw, User, FileText, FileSpreadsheet, WifiOff } from 'lucide-react';
+import { subscribeNetworkStatus } from '../services/networkStatus';
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
 import { getPaginationRange } from '../utils/pagination';
@@ -51,7 +52,12 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(false);
   const [scrollLoading, setScrollLoading] = useState(false);
   const [error, setError] = useState('');
+  const [isOnline, setIsOnline] = useState(true);
   const [isPrinting] = useState(false);
+
+  useEffect(() => {
+    return subscribeNetworkStatus((s) => setIsOnline(s.isOnline));
+  }, []);
   const [fullPrintData] = useState([]);
 
   // Pagination states
@@ -579,6 +585,13 @@ export default function ReportsPage() {
           </button>
         </div>
       </div>
+
+      {!isOnline && (
+        <div className="alert alert-warning no-print" style={{ marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <WifiOff size={18} />
+          <span>Offline Mode — Live financial reports and audit logs require an internet connection.</span>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="tabs no-print">

@@ -4,6 +4,10 @@ import { useLanguage } from './i18n/LanguageContext';
 import LoginPage from './pages/LoginPage';
 import CollectionPage from './pages/CollectionPage';
 import { Landmark, UserPlus, UserCheck, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe, Ban } from 'lucide-react';
+import NetworkStatusBadge from './components/NetworkStatusBadge';
+import SyncQueueModal from './components/SyncQueueModal';
+import { refreshOfflineMeta, subscribeNetworkStatus } from './services/networkStatus';
+import { processSyncQueue, resumeSyncQueue } from './services/syncEngine';
 
 const SpecialCollectionPage = lazy(() => import('./pages/SpecialCollectionPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
@@ -19,6 +23,23 @@ export default function App() {
   const [authenticated, setAuthenticated] = useState(api.isAuthenticated());
   const [currentPage, setCurrentPage] = useState('collection'); // collection, dashboard, customer, nominees, loan, reports, settings
   const [currentUser, setCurrentUser] = useState(api.getCurrentUser());
+  const [showSyncModal, setShowSyncModal] = useState(false);
+  const [syncBanner, setSyncBanner] = useState(null);
+
+  const handleSyncOutcome = (res) => {
+    if (!res) return;
+    if (res.conflicted > 0 || res.failed > 0) {
+      setSyncBanner({
+        type: 'danger',
+        text: `Offline sync completed with ${res.conflicted || 0} conflict(s) and ${res.failed || 0} failed item(s). Click the status badge to review.`,
+      });
+    } else if (res.synced > 0) {
+      setSyncBanner({
+        type: 'success',
+        text: `Synchronized ${res.synced} offline collection(s) successfully.`,
+      });
+    }
+  };
 
   useEffect(() => {
     // Re-validate auth state on mount
@@ -26,12 +47,49 @@ export default function App() {
     setAuthenticated(authState);
     if (authState) {
       setCurrentUser(api.getCurrentUser());
+      void processSyncQueue({
+        onComplete: () => api.syncOfflineCache(),
+      })
+        .then(handleSyncOutcome)
+        .catch((err) => console.warn('Mount queue sync skipped:', err))
+        .finally(() => {
+          void api.syncOfflineCache().catch((err) => console.warn('Mount cache hydration skipped:', err));
+        });
     }
+
+    let wasOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    const unsubNetwork = subscribeNetworkStatus((net) => {
+      if (!wasOnline && net.isOnline && api.isAuthenticated()) {
+        void processSyncQueue({
+          onComplete: () => api.syncOfflineCache(),
+        })
+          .then(handleSyncOutcome)
+          .catch((err) => console.warn('Reconnect queue sync failed:', err))
+          .finally(() => {
+            void api.syncOfflineCache().catch((err) => console.warn('Reconnect cache hydration failed:', err));
+          });
+      }
+      wasOnline = net.isOnline;
+    });
+
+    const handleAuthExpired = () => {
+      setAuthenticated(false);
+      setCurrentUser(null);
+    };
+    window.addEventListener('gokulam:auth-expired', handleAuthExpired);
+    return () => {
+      unsubNetwork();
+      window.removeEventListener('gokulam:auth-expired', handleAuthExpired);
+    };
   }, []);
 
   const handleLoginSuccess = () => {
     setAuthenticated(true);
     setCurrentUser(api.getCurrentUser());
+    refreshOfflineMeta();
+    void resumeSyncQueue({ onComplete: () => api.syncOfflineCache() }).catch((err) =>
+      console.warn('Post-login queue resume skipped:', err)
+    );
     setCurrentPage('collection'); // Redirect to home collection page on login
   };
 
@@ -166,6 +224,7 @@ export default function App() {
         </nav>
 
         <div className="user-info" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <NetworkStatusBadge onOpenQueueModal={() => setShowSyncModal(true)} />
           {/* Language Selector */}
           <div className="language-selector" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'var(--bg-tertiary)', padding: '0.25rem 0.6rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)' }}>
             <Globe size={16} style={{ color: 'var(--primary)' }} />
@@ -198,10 +257,31 @@ export default function App() {
 
       {/* Main Body */}
       <main className="app-main">
+        {syncBanner && (
+          <div
+            className={`alert alert-${syncBanner.type} no-print`}
+            style={{ marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+          >
+            <span>{syncBanner.text}</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setSyncBanner(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
         <Suspense fallback={<div className="empty-state"><p>{t.loading}</p></div>}>
           {renderPage()}
         </Suspense>
       </main>
+
+      <SyncQueueModal
+        isOpen={showSyncModal}
+        onClose={() => setShowSyncModal(false)}
+        onQueueChanged={() => api.syncOfflineCache().catch(() => {})}
+      />
     </div>
   );
 }

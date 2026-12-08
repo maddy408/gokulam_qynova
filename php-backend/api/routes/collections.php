@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../utils/audit.php';
+require_once __DIR__ . '/../utils/idempotency.php';
 
 function handleGetBulkSummary() {
     getAuthPayload();
@@ -113,9 +114,22 @@ function handleCreateCollection() {
         return;
     }
 
+    try {
+        $idemKey = getIdempotencyKeyFromRequest($body);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
+
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'POST', '/api/collections', computeIdempotencyHash('POST', '/api/collections', $body));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         // Get loan row for excess balance check
         $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 FOR UPDATE");
@@ -220,16 +234,20 @@ function handleCreateCollection() {
 
         logActivity($pdo, $payload['userId'], 'Payment Collected', "Collected ₹{$amount_received} ({$payment_mode}) from {$custName} for loan {$loanCode}");
 
-        $pdo->commit();
-        echo json_encode([
+        $responseData = [
             "message" => "Payment collected successfully",
             "new_status" => $newStatus,
             "excess_balance" => $updatedExcessBalance,
             "collection_id" => $collectionId,
             "receipt_no" => receiptNumberFor(null, $collectionId)
-        ]);
+        ];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
+        $pdo->commit();
+        echo $responseJson;
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -287,9 +305,22 @@ function handleBulkCreateCollection() {
         return;
     }
 
+    try {
+        $idemKey = getIdempotencyKeyFromRequest($body);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
+
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'POST', '/api/collections/bulk', computeIdempotencyHash('POST', '/api/collections/bulk', $body));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         $bulkGroupCode = "BULK-" . time() . "-" . rand(1000, 9999);
         $allocatedCash = 0;
@@ -463,14 +494,18 @@ function handleBulkCreateCollection() {
             logActivity($pdo, $payload['userId'], 'Payment Collected (Bulk)', "Collected ₹{$amt} ({$payment_mode}) from {$custName} for loan {$loanCode} (Bulk Code: {$bulkGroupCode})");
         }
 
-        $pdo->commit();
-        echo json_encode([
+        $responseData = [
             "message" => "Bulk payments collected successfully", 
             "bulk_group" => $bulkGroupCode,
             "receipt_no" => receiptNumberFor($bulkGroupCode, null)
-        ]);
+        ];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
+        $pdo->commit();
+        echo $responseJson;
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -660,7 +695,9 @@ function handleUpdateCollection($id) {
         $pdo->commit();
         echo json_encode(["message" => "Payment updated successfully", "excess_balance" => $updatedExcess]);
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -924,7 +961,9 @@ function handleUpdateBulkCollection($groupCode) {
         $pdo->commit();
         echo json_encode(["message" => "Bulk payments updated successfully"]);
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -978,7 +1017,9 @@ function handleDeleteCollection($id) {
         $pdo->commit();
         echo json_encode(["message" => "Payment cancelled successfully"]);
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -1041,7 +1082,9 @@ function handleDeleteBulkCollection($groupCode) {
         $pdo->commit();
         echo json_encode(["message" => "Bulk payments cancelled successfully"]);
     } catch (PDOException $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         sendDbError($e);
     }
 }
@@ -1292,9 +1335,22 @@ function handleRestoreCollection($id) {
     if (!requireCancelTracking()) {
         return;
     }
+    try {
+        $idemKey = getIdempotencyKeyFromRequest([]);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idemEndpoint = "/api/collections/{$id}/restore";
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'POST', $idemEndpoint, computeIdempotencyHash('POST', $idemEndpoint, []));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         $stmt = $pdo->prepare("
             SELECT c.*, l.is_deleted AS loan_deleted, l.loan_code, es.is_deleted AS schedule_deleted
@@ -1333,14 +1389,16 @@ function handleRestoreCollection($id) {
 
         logActivity($pdo, $payload['userId'], 'Payment Restored', "Restored cancelled payment ID {$id} for loan {$row['loan_code']}: Amount ₹{$row['amount_received']}");
 
-        $pdo->commit();
-        echo json_encode([
+        $responseData = [
             "message" => "Payment restored successfully",
             "loan_id" => (int)$row['loan_id'],
             "collection_id" => (int)$row['id'],
             "collection_group" => $row['collection_group'],
             "warnings" => $warnings
-        ]);
+        ];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
+        $pdo->commit();
+        echo $responseJson;
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -1355,9 +1413,22 @@ function handleRestoreBulkCollection($groupCode) {
     if (!requireCancelTracking()) {
         return;
     }
+    try {
+        $idemKey = getIdempotencyKeyFromRequest([]);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idemEndpoint = "/api/collections/bulk/{$groupCode}/restore";
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'POST', $idemEndpoint, computeIdempotencyHash('POST', $idemEndpoint, []));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         $stmt = $pdo->prepare("
             SELECT c.*, l.is_deleted AS loan_deleted, l.loan_code, es.is_deleted AS schedule_deleted
@@ -1399,13 +1470,15 @@ function handleRestoreBulkCollection($groupCode) {
         $total = array_sum(array_map(function ($r) { return (float)$r['amount_received']; }, $rows));
         logActivity($pdo, $payload['userId'], 'Bulk Payment Restored', "Restored cancelled bulk entry {$groupCode} (" . count($rows) . " payments, ₹" . number_format($total, 2, '.', '') . ")");
 
-        $pdo->commit();
-        echo json_encode([
+        $responseData = [
             "message" => "Bulk entry restored successfully",
             "restored_count" => count($rows),
             "collection_group" => $groupCode,
             "warnings" => $warnings
-        ]);
+        ];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
+        $pdo->commit();
+        echo $responseJson;
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
