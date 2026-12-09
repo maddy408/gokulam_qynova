@@ -198,7 +198,7 @@ export const api = {
   getCustomers: (filters = {}) =>
     readWithOfflineFallback(`/customers${toQuery(filters)}`, () => getOfflineCustomers(filters), {
       onOnlineSuccess: (data) => {
-        if (filters.compact || filters.search || filters.nomineeFilter) return;
+        if (filters.compact || filters.search || (filters.nomineeFilter && filters.nomineeFilter !== 'all')) return;
         if (Array.isArray(data)) {
           return cacheCustomersList(data);
         }

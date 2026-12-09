@@ -1103,6 +1103,7 @@ export async function hydrateOfflineCache(fetchJson, { onComplete } = {}) {
       metaStore.put({ key: 'usersList', value: usersRes, updatedAt: syncedAt });
     }
     metaStore.put({ key: 'lastSyncAt', value: syncedAt, updatedAt: syncedAt });
+    metaStore.put({ key: 'customersCachedAt', value: syncedAt, updatedAt: syncedAt });
 
     try {
       await tx.done;
@@ -1160,7 +1161,8 @@ export async function cacheCustomersList(customersList) {
   const db = await initOfflineDb();
   if (!db) return;
 
-  const tx = db.transaction(STORES.CUSTOMERS, 'readwrite');
+  const nowIso = new Date().toISOString();
+  const tx = db.transaction([STORES.CUSTOMERS, STORES.META], 'readwrite');
   const custStore = tx.objectStore(STORES.CUSTOMERS);
   await custStore.clear();
   for (const c of customersList) {
@@ -1168,18 +1170,23 @@ export async function cacheCustomersList(customersList) {
       custStore.put(c);
     }
   }
+  tx.objectStore(STORES.META).put({ key: 'customersCachedAt', value: nowIso, updatedAt: nowIso });
   await tx.done;
 }
 
 export async function getOfflineCustomers(filters = {}) {
   const db = await initOfflineDb();
   if (!db) return filters.compact ? [] : { data: [], total: 0 };
-  const tx = db.transaction([STORES.CUSTOMERS, STORES.SYNC_QUEUE], 'readonly');
-  const [all, queueItems] = await Promise.all([
+  const tx = db.transaction([STORES.CUSTOMERS, STORES.SYNC_QUEUE, STORES.META], 'readonly');
+  const [all, queueItems, cachedAtMeta, lastSyncMeta] = await Promise.all([
     tx.objectStore(STORES.CUSTOMERS).getAll(),
     tx.objectStore(STORES.SYNC_QUEUE).getAll(),
+    tx.objectStore(STORES.META).get('customersCachedAt'),
+    tx.objectStore(STORES.META).get('lastSyncAt'),
   ]);
   await tx.done;
+
+  const customersCachedAt = cachedAtMeta?.value || lastSyncMeta?.value || null;
 
   const customerById = new Map();
   for (const c of all) {
@@ -1212,8 +1219,10 @@ export async function getOfflineCustomers(filters = {}) {
           client_tx_id: item.client_tx_id,
         });
       } else if (item.status === 'synced' && item.server_response?.customer) {
+        const syncedAt = String(item.synced_at || item.created_at || '');
+        const isNewerThanCache = !customersCachedAt || (syncedAt && syncedAt > String(customersCachedAt));
         const serverCust = item.server_response.customer;
-        if (serverCust.id != null && !customerById.has(String(serverCust.id))) {
+        if (isNewerThanCache && serverCust.id != null && !customerById.has(String(serverCust.id))) {
           customerById.set(String(serverCust.id), serverCust);
         }
       }
