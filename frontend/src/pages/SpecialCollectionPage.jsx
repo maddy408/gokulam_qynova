@@ -63,7 +63,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
       const controller = new AbortController();
       nomineeSearchAbortRef.current = controller;
       try {
-        const data = await api.searchLoans(trimmed, undefined, { signal: controller.signal });
+        const data = await api.searchLoans(trimmed, 'special', { signal: controller.signal });
         setSearchedLoansList(data || []);
       } catch (err) {
         if (err.name !== 'AbortError') {
@@ -418,13 +418,15 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
           if (n.nominee_name) nomineeMap[n.nominee_name.toLowerCase().trim()] = n.linked_customer_count;
         });
 
-        const merged = custsList.map(c => {
-          const count = nomineeMap[c.id] || (c.name ? nomineeMap[c.name.toLowerCase().trim()] : 0) || 0;
-          return {
-            ...c,
-            linked_customer_count: count
-          };
-        });
+        const merged = custsList
+          .filter(c => c.customer_type === 'special')
+          .map(c => {
+            const count = nomineeMap[c.id] || (c.name ? nomineeMap[c.name.toLowerCase().trim()] : 0) || 0;
+            return {
+              ...c,
+              linked_customer_count: count
+            };
+          });
 
         setNomineesList(merged);
       } catch (err) {
@@ -816,7 +818,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
     }
 
     const selectedNom = nomineesList.find(n => n.id.toString() === selectedNomineeId?.toString());
-    const nomineeName = selectedNom ? selectedNom.name : (selectedNomineeSearch.trim() || null);
+    const nomineeName = selectedNom ? selectedNom.name : null;
 
     // Document charges of a loan are recorded on its first (lowest) installment in the basket
     const firstScheduleByLoan = {};

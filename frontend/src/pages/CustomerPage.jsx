@@ -5,8 +5,6 @@ import { PlusCircle, Users, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2
 import { getPaginationRange } from '../utils/pagination';
 import DataTablePagination from '../components/DataTablePagination';
 import { SortableHeader } from '../utils/tableUtils';
-import { useTableSelection } from '../hooks/useTableSelection';
-import { TableSelectionSummary, SelectAllCheckbox, RowCheckbox } from '../components/TableSelectionSummary';
 
 export default function CustomerPage() {
   const { lang, t } = useLanguage();
@@ -101,18 +99,9 @@ export default function CustomerPage() {
   const [sortOrder, setSortOrder] = useState('asc');
   const [nomineeFilter, setNomineeFilter] = useState('all');
 
-  const customerSelection = useTableSelection({
-    rows: customers,
-    getRowKey: (cust) => String(cust.id),
-    resetTrigger: `${searchQuery}|${nomineeFilter}|${sortField}|${sortOrder}|${pageSize}`,
-  });
-
   const fetchCustomers = async (overrideParams = {}) => {
     setListLoading(true);
     const p = overrideParams.page !== undefined ? overrideParams.page : currentPage;
-    if (p === 1) {
-      customerSelection.clearSelection();
-    }
     const l = overrideParams.limit !== undefined ? overrideParams.limit : pageSize;
     const s = overrideParams.search !== undefined ? overrideParams.search : searchQuery;
     const nf = overrideParams.nomineeFilter !== undefined ? overrideParams.nomineeFilter : nomineeFilter;
@@ -177,6 +166,54 @@ export default function CustomerPage() {
       setError(t.customerRequiredFields);
       setLoading(false);
       return;
+    }
+
+    const trimmedName = name.trim().toLowerCase();
+    const trimmedMobile = mobile.trim();
+    const trimmedAadhaar = aadhaarNumber.trim();
+
+    if (trimmedMobile && !/^\d{10}$/.test(trimmedMobile)) {
+      setError(lang === 'ta' ? 'கைபேசி எண் சரியாக 10 இலக்கங்களாக இருக்க வேண்டும்.' : 'Mobile number must be exactly 10 digits.');
+      setLoading(false);
+      return;
+    }
+
+    if (trimmedAadhaar && !/^\d{12}$/.test(trimmedAadhaar)) {
+      setError(lang === 'ta' ? 'ஆதார் எண் சரியாக 12 இலக்கங்களாக இருக்க வேண்டும்.' : 'Aadhaar number must be exactly 12 digits.');
+      setLoading(false);
+      return;
+    }
+
+    const excludeId = editingCustomer ? String(editingCustomer.id) : null;
+    const knownCustomers = allCustomersList.length > 0 ? allCustomersList : customers;
+
+    const dupMobile = trimmedMobile
+      ? knownCustomers.find(c => String(c.id) !== excludeId && String(c.mobile || '').trim() === trimmedMobile)
+      : null;
+    if (dupMobile) {
+      setError(`Duplicate customer: mobile number ${trimmedMobile} is already registered to ${dupMobile.name} (${dupMobile.customer_code})`);
+      setLoading(false);
+      return;
+    }
+
+    const dupAadhaar = trimmedAadhaar
+      ? customers.find(c => String(c.id) !== excludeId && String(c.aadhaar_number || '').trim() === trimmedAadhaar)
+      : null;
+    if (dupAadhaar) {
+      setError(`Duplicate customer: Aadhaar number ${trimmedAadhaar} is already registered to ${dupAadhaar.name} (${dupAadhaar.customer_code})`);
+      setLoading(false);
+      return;
+    }
+
+    if (!trimmedMobile && !trimmedAadhaar) {
+      const dupName = knownCustomers.find(
+        c => String(c.id) !== excludeId && String(c.name || '').trim().toLowerCase() === trimmedName && !String(c.mobile || '').trim()
+      );
+      if (dupName) {
+        setError(`Duplicate customer: ${dupName.name} (${dupName.customer_code}) already exists`);
+        setLoading(false);
+        return;
+      }
     }
 
     try {
@@ -370,11 +407,13 @@ export default function CustomerPage() {
               <label className="form-label" htmlFor="cust-mobile">{t.mobileNumber}</label>
               <input
                 type="tel"
+                inputMode="numeric"
+                maxLength={10}
                 id="cust-mobile"
                 className="form-control"
                 placeholder={t.placeholderMobile}
                 value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
+                onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
               />
             </div>
 
@@ -382,12 +421,13 @@ export default function CustomerPage() {
               <label className="form-label" htmlFor="cust-aadhaar">{t.aadhaarNumber || 'ஆதார் எண்'}</label>
               <input
                 type="text"
+                inputMode="numeric"
                 id="cust-aadhaar"
                 className="form-control"
                 placeholder={t.placeholderAadhaar || '12-digit Aadhaar number'}
-                maxLength="14"
+                maxLength={12}
                 value={aadhaarNumber}
-                onChange={(e) => setAadhaarNumber(e.target.value)}
+                onChange={(e) => setAadhaarNumber(e.target.value.replace(/\D/g, '').slice(0, 12))}
               />
             </div>
 
@@ -525,23 +565,10 @@ export default function CustomerPage() {
             </div>
           </div>
 
-          <TableSelectionSummary
-            selectedCount={customerSelection.selectedCount}
-            showAmount={false}
-            onClear={customerSelection.clearSelection}
-          />
           <div className="table-wrapper" onScroll={handleTableScroll}>
             <table className="table">
               <thead>
                 <tr>
-                  <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
-                    <SelectAllCheckbox
-                      checked={customerSelection.allDisplayedSelected}
-                      indeterminate={customerSelection.someDisplayedSelected}
-                      disabled={paginatedCustomers.length === 0}
-                      onChange={customerSelection.toggleAll}
-                    />
-                  </th>
                   <SortableHeader
                     label={t.code}
                     field="customer_code"
@@ -576,20 +603,13 @@ export default function CustomerPage() {
               <tbody>
                 {paginatedCustomers.length === 0 ? (
                   <tr>
-                    <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                       {t.noCustomerRecords}
                     </td>
                   </tr>
                 ) : (
-                  paginatedCustomers.map((cust, idx) => (
+                  paginatedCustomers.map((cust) => (
                     <tr key={cust.id}>
-                      <td className="no-print" style={{ textAlign: 'center' }}>
-                        <RowCheckbox
-                          checked={customerSelection.isSelected(cust, idx)}
-                          onChange={(checked) => customerSelection.toggleRow(cust, idx, checked)}
-                          ariaLabel={`Select ${cust.name || cust.customer_code || `customer ${idx + 1}`}`}
-                        />
-                      </td>
                       <td>
                         <span className="badge badge-info">{cust.customer_code}</span>
                         {cust.active_loan_codes && (

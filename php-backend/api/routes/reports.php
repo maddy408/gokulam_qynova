@@ -84,7 +84,7 @@ function handleGetCollectedReport() {
         $summaryQuery = "
             SELECT 
               COUNT(*) as total,
-              COALESCE(SUM(c.amount_received), 0) as totalCollected,
+              COALESCE(SUM(GREATEST(c.amount_received - IFNULL(c.amount_excess, 0), 0)), 0) as totalCollected,
               COALESCE(SUM(c.amount_cash), 0) as totalCash,
               COALESCE(SUM(c.amount_upi), 0) as totalUpi,
               COALESCE(SUM(c.document_charges), 0) as totalDocumentCharges
@@ -749,7 +749,7 @@ function handleGetCustomerCollectedReport() {
                 MIN(l.loan_code) as min_loan_code,
                 GROUP_CONCAT(DISTINCT l.loan_code ORDER BY l.loan_code ASC SEPARATOR ', ') as loan_code,
                 GROUP_CONCAT(DISTINCT l.loan_type ORDER BY l.loan_type ASC SEPARATOR ', ') as loan_type,
-                COALESCE(SUM(c.amount_received), 0) as total_amount_paid,
+                COALESCE(SUM(GREATEST(c.amount_received - IFNULL(c.amount_excess, 0), 0)), 0) as total_amount_paid,
                 COALESCE(SUM(c.amount_cash), 0) as total_cash,
                 COALESCE(SUM(c.amount_upi), 0) as total_upi,
                 COALESCE(SUM(c.document_charges), 0) as total_document_charges,
@@ -761,7 +761,7 @@ function handleGetCustomerCollectedReport() {
             LEFT JOIN customers nom ON cust.nominee_id = nom.id
             {$baseWhere}
             GROUP BY cust.id
-            HAVING total_amount_paid > 0
+            HAVING SUM(c.amount_received) > 0
             {$orderClause}
         ";
 
@@ -889,7 +889,7 @@ function handleGetNomineeCollectedReport() {
                 COALESCE(nom.customer_code, '') AS nominee_code,
                 COUNT(DISTINCT cust.id) AS total_customers_paid,
                 COUNT(c.id) AS payment_count,
-                COALESCE(SUM(c.amount_received), 0) AS total_amount_paid,
+                COALESCE(SUM(GREATEST(c.amount_received - IFNULL(c.amount_excess, 0), 0)), 0) AS total_amount_paid,
                 COALESCE(SUM(c.amount_cash), 0) AS total_cash,
                 COALESCE(SUM(c.amount_upi), 0) AS total_upi,
                 MAX(c.payment_date) AS last_payment_date
@@ -899,7 +899,7 @@ function handleGetNomineeCollectedReport() {
             LEFT JOIN customers nom ON cust.nominee_id = nom.id
             {$baseWhere}
             GROUP BY nominee_key, cust.nominee_id, nominee_name, nominee_mobile, nominee_code
-            HAVING total_amount_paid > 0
+            HAVING SUM(c.amount_received) > 0
             {$orderClause}
         ";
 

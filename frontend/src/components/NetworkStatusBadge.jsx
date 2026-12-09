@@ -153,7 +153,7 @@ export default function NetworkStatusBadge({ onOpenQueueModal }) {
               type="button"
               className="btn btn-primary btn-sm network-popover-btn"
               onClick={handleManualSync}
-              disabled={isSyncingNow || !status.isOnline}
+              disabled={isSyncingNow || (typeof navigator !== 'undefined' && navigator.onLine === false)}
             >
               <RefreshCw size={13} className={isSyncingNow ? 'spin-icon' : ''} />
               {isSyncingNow ? 'Syncing...' : 'Sync Now'}

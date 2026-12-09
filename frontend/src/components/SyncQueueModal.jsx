@@ -5,6 +5,7 @@ import {
   getSyncQueueItems,
   processSyncQueue,
   discardQueueItem,
+  retryQueueItem,
   isSyncing,
 } from '../services/syncEngine.js';
 import { provisionalReceiptNumberFor } from '../services/offlineCache.js';
@@ -21,10 +22,14 @@ export function summarizeSyncQueueItem(item, { loanMap = new Map() } = {}) {
     loan: 'New Loan',
     update_loan: 'Update Loan',
     delete_loan: 'Delete Loan',
+    disburse_loan: 'Loan Disbursement',
+    update_disbursement: 'Update Disbursement',
+    delete_disbursement: 'Delete Disbursement',
     collection: 'Single Collection',
     bulk_collection: 'Bulk Collection',
     update_bulk_collection: 'Update Bulk Collection',
     delete_bulk_collection: 'Cancel Bulk Collection',
+    restore_bulk_collection: 'Restore Bulk Collection',
     update_collection: 'Update Collection',
     delete_collection: 'Cancel Collection',
     restore_collection: 'Restore Collection',
@@ -37,8 +42,15 @@ export function summarizeSyncQueueItem(item, { loanMap = new Map() } = {}) {
   if (isCustomer || item?.entity_type === 'update_customer' || item?.entity_type === 'delete_customer') {
     customerLabel = payload.name || item?.endpoint || '-';
     loanLabel = payload.mobile || '-';
-  } else if (item?.entity_type === 'loan' || item?.entity_type === 'update_loan' || item?.entity_type === 'delete_loan') {
-    amount = Number(payload.loan_amount || 0);
+  } else if (
+    item?.entity_type === 'loan' ||
+    item?.entity_type === 'update_loan' ||
+    item?.entity_type === 'delete_loan' ||
+    item?.entity_type === 'disburse_loan' ||
+    item?.entity_type === 'update_disbursement' ||
+    item?.entity_type === 'delete_disbursement'
+  ) {
+    amount = Number(payload.disbursed_amount ?? payload.loan_amount ?? 0);
     loanLabel = payload.loan_code || item?.endpoint || '-';
     customerLabel = payload.customer_id ? `Customer #${payload.customer_id}` : '-';
   } else if (isBulk) {
@@ -188,6 +200,21 @@ export default function SyncQueueModal({ isOpen, onClose, onQueueChanged }) {
     }
   };
 
+  const handleRetryItem = async (clientTxId) => {
+    setActionError('');
+    setActionMessage('');
+    try {
+      await retryQueueItem(clientTxId, {
+        onComplete: onQueueChanged ? () => onQueueChanged() : undefined,
+      });
+      await loadQueue();
+      if (onQueueChanged) await onQueueChanged();
+      setActionMessage('Transaction re-queued for synchronization.');
+    } catch (err) {
+      setActionError(err.message || 'Unable to retry transaction.');
+    }
+  };
+
   const handleConfirmDiscard = async (clientTxId) => {
     setActionError('');
     setActionMessage('');
@@ -242,7 +269,7 @@ export default function SyncQueueModal({ isOpen, onClose, onQueueChanged }) {
             type="button"
             className="btn btn-primary btn-sm"
             onClick={handleSyncNow}
-            disabled={syncRunning || !isOnline}
+            disabled={syncRunning || (typeof navigator !== 'undefined' && navigator.onLine === false)}
             style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
           >
             {syncRunning ? <RefreshCw size={14} className="spin-icon" /> : <RefreshCw size={14} />}
@@ -316,11 +343,11 @@ export default function SyncQueueModal({ isOpen, onClose, onQueueChanged }) {
                     )}
 
                     {canDiscard && (
-                      <div style={{ marginTop: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <div style={{ marginTop: '0.45rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
                         {confirmDiscardId === item.client_tx_id ? (
                           <>
                             <span style={{ fontSize: '0.78rem', color: '#b91c1c', fontWeight: 600 }}>
-                              Confirm permanent discard?
+                              Confirm permanent discard? (Any collected cash will NOT be synced to server!)
                             </span>
                             <button
                               type="button"
@@ -338,14 +365,25 @@ export default function SyncQueueModal({ isOpen, onClose, onQueueChanged }) {
                             </button>
                           </>
                         ) : (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => setConfirmDiscardId(item.client_tx_id)}
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: '#b91c1c' }}
-                          >
-                            <Trash2 size={13} /> Discard
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => handleRetryItem(item.client_tx_id)}
+                              disabled={syncRunning}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                            >
+                              <RefreshCw size={13} /> Retry
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setConfirmDiscardId(item.client_tx_id)}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: '#b91c1c' }}
+                            >
+                              <Trash2 size={13} /> Discard
+                            </button>
+                          </>
                         )}
                       </div>
                     )}

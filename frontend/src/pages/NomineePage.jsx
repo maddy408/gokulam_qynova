@@ -3,8 +3,6 @@ import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { UserCheck, Users, Search, RefreshCw, ChevronDown, ChevronRight, ShieldCheck, UserPlus, Pencil, Trash2, X, CheckCircle2, Receipt } from 'lucide-react';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
-import { useTableSelection } from '../hooks/useTableSelection';
-import { TableSelectionSummary, SelectAllCheckbox, RowCheckbox } from '../components/TableSelectionSummary';
 
 export default function NomineePage({ onCollectLoan }) {
   const { lang, t } = useLanguage();
@@ -103,26 +101,10 @@ export default function NomineePage({ onCollectLoan }) {
     return Array.from(map.values());
   }, [linkedCustomers]);
 
-  const nomineeSelection = useTableSelection({
-    rows: sortedNominees,
-    getRowKey: (nom) => String(nom.nominee_key),
-    resetTrigger: `${searchQuery}|${sortField}|${sortOrder}`,
-  });
-
-  const linkedCustomerSelection = useTableSelection({
-    rows: groupedLinkedCustomers,
-    getRowKey: (cust) => String(cust.group_key || cust.id),
-    getAmount: (cust) => cust.total_loan_amount || 0,
-    resetTrigger: selectedNominee ? String(selectedNominee.nominee_key) : '',
-  });
-
   const fetchNominees = async (overrideParams = {}) => {
     setLoading(true);
     setError('');
     const p = overrideParams.page !== undefined ? overrideParams.page : currentPage;
-    if (p === 1) {
-      nomineeSelection.clearSelection();
-    }
     const s = overrideParams.search !== undefined ? overrideParams.search : searchQuery;
 
     try {
@@ -246,6 +228,17 @@ export default function NomineePage({ onCollectLoan }) {
       return;
     }
 
+    const trimmedMobile = linkedForm.mobile.trim();
+    const trimmedAadhaar = linkedForm.aadhaar_number.trim();
+    if (trimmedMobile && !/^\d{10}$/.test(trimmedMobile)) {
+      setLinkedFormError(lang === 'ta' ? 'கைபேசி எண் சரியாக 10 இலக்கங்களாக இருக்க வேண்டும்.' : 'Mobile number must be exactly 10 digits.');
+      return;
+    }
+    if (trimmedAadhaar && !/^\d{12}$/.test(trimmedAadhaar)) {
+      setLinkedFormError(lang === 'ta' ? 'ஆதார் எண் சரியாக 12 இலக்கங்களாக இருக்க வேண்டும்.' : 'Aadhaar number must be exactly 12 digits.');
+      return;
+    }
+
     if (!selectedNominee) return;
 
     setLinkedFormLoading(true);
@@ -302,6 +295,17 @@ export default function NomineePage({ onCollectLoan }) {
 
     if (!editForm.name.trim()) {
       setEditFormError(lang === 'ta' ? 'பெயர் கட்டாயமானது' : 'Name is required');
+      return;
+    }
+
+    const trimmedMobile = editForm.mobile.trim();
+    const trimmedAadhaar = editForm.aadhaar_number.trim();
+    if (trimmedMobile && !/^\d{10}$/.test(trimmedMobile)) {
+      setEditFormError(lang === 'ta' ? 'கைபேசி எண் சரியாக 10 இலக்கங்களாக இருக்க வேண்டும்.' : 'Mobile number must be exactly 10 digits.');
+      return;
+    }
+    if (trimmedAadhaar && !/^\d{12}$/.test(trimmedAadhaar)) {
+      setEditFormError(lang === 'ta' ? 'ஆதார் எண் சரியாக 12 இலக்கங்களாக இருக்க வேண்டும்.' : 'Aadhaar number must be exactly 12 digits.');
       return;
     }
 
@@ -438,11 +442,6 @@ export default function NomineePage({ onCollectLoan }) {
             </form>
           </div>
 
-          <TableSelectionSummary
-            selectedCount={nomineeSelection.selectedCount}
-            showAmount={false}
-            onClear={nomineeSelection.clearSelection}
-          />
           <div
             className="table-wrapper"
             onScroll={handleTableScroll}
@@ -450,14 +449,6 @@ export default function NomineePage({ onCollectLoan }) {
             <table className="table">
               <thead>
                 <tr>
-                  <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
-                    <SelectAllCheckbox
-                      checked={nomineeSelection.allDisplayedSelected}
-                      indeterminate={nomineeSelection.someDisplayedSelected}
-                      disabled={sortedNominees.length === 0}
-                      onChange={nomineeSelection.toggleAll}
-                    />
-                  </th>
                   <th style={{ width: '60px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                   <SortableHeader
                     label={lang === 'ta' ? 'வாடிக்கையாளர் பெயர்' : 'Customer Name'}
@@ -486,13 +477,13 @@ export default function NomineePage({ onCollectLoan }) {
               <tbody>
                 {sortedNominees.length === 0 && loading ? (
                   <tr>
-                    <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                       <RefreshCw size={20} className="spin-icon" /> {t.loading}
                     </td>
                   </tr>
                 ) : sortedNominees.length === 0 ? (
                   <tr>
-                    <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                       {lang === 'ta' ? 'வாடிக்கையாளர் பதிவுகள் எதுவுமில்லை' : 'No customer records found'}
                     </td>
                   </tr>
@@ -509,13 +500,6 @@ export default function NomineePage({ onCollectLoan }) {
                             backgroundColor: isExpanded ? 'var(--bg-tertiary)' : 'transparent'
                           }}
                         >
-                          <td className="no-print" style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                            <RowCheckbox
-                              checked={nomineeSelection.isSelected(nom, idx)}
-                              onChange={(checked) => nomineeSelection.toggleRow(nom, idx, checked)}
-                              ariaLabel={`Select ${nom.nominee_name || `row ${idx + 1}`}`}
-                            />
-                          </td>
                           <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{idx + 1}</td>
                           <td>
                             <strong>{nom.nominee_name}</strong>
@@ -551,7 +535,7 @@ export default function NomineePage({ onCollectLoan }) {
 
                         {isExpanded && (
                           <tr className="expanded-nominee-row">
-                            <td colSpan="6" style={{ padding: '1rem', backgroundColor: 'var(--bg-secondary)', borderTop: 'none' }}>
+                            <td colSpan="5" style={{ padding: '1rem', backgroundColor: 'var(--bg-secondary)', borderTop: 'none' }}>
                               <div style={{ borderLeft: '4px solid var(--primary)', paddingLeft: '1rem' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
                                   <div>
@@ -583,25 +567,10 @@ export default function NomineePage({ onCollectLoan }) {
 
                                 {detailsError && <div className="alert alert-danger">{detailsError}</div>}
 
-                                <TableSelectionSummary
-                                  selectedCount={linkedCustomerSelection.selectedCount}
-                                  totalAmount={linkedCustomerSelection.selectedTotalAmount}
-                                  amountLabel={lang === 'ta' ? 'தேர்ந்தெடுக்கப்பட்ட மொத்த கடன் தொகை:' : 'Selected Total Loan Amount:'}
-                                  onClear={linkedCustomerSelection.clearSelection}
-                                />
-
                                 <div className="table-wrapper" style={{ margin: 0 }}>
                                   <table className="table">
                                     <thead>
                                       <tr>
-                                        <th style={{ width: '40px', textAlign: 'center' }} className="no-print">
-                                          <SelectAllCheckbox
-                                            checked={linkedCustomerSelection.allDisplayedSelected}
-                                            indeterminate={linkedCustomerSelection.someDisplayedSelected}
-                                            disabled={groupedLinkedCustomers.length === 0}
-                                            onChange={linkedCustomerSelection.toggleAll}
-                                          />
-                                        </th>
                                         <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
                                         <th>{lang === 'ta' ? 'வாடிக்கையாளர் குறியீடு' : 'Customer Code'}</th>
                                         <th>{t.fullName}</th>
@@ -615,13 +584,13 @@ export default function NomineePage({ onCollectLoan }) {
                                     <tbody>
                                       {detailsLoading ? (
                                         <tr>
-                                          <td colSpan="9" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
+                                          <td colSpan="8" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
                                             <RefreshCw size={18} className="spin-icon" /> {t.loading}
                                           </td>
                                         </tr>
                                       ) : groupedLinkedCustomers.length === 0 ? (
                                         <tr>
-                                          <td colSpan="9" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
+                                          <td colSpan="8" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
                                             {lang === 'ta' ? 'இணைக்கப்பட்ட வாடிக்கையாளர்கள் எவரும் இல்லை' : 'No linked customers found under this person.'}
                                           </td>
                                         </tr>
@@ -640,13 +609,6 @@ export default function NomineePage({ onCollectLoan }) {
                                                   backgroundColor: isCustExpanded ? 'var(--bg-tertiary)' : 'transparent'
                                                 }}
                                               >
-                                                <td className="no-print" style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                                                  <RowCheckbox
-                                                    checked={linkedCustomerSelection.isSelected(cust, cIdx)}
-                                                    onChange={(checked) => linkedCustomerSelection.toggleRow(cust, cIdx, checked)}
-                                                    ariaLabel={`Select ${cust.customer_name || cust.name || `customer ${cIdx + 1}`}`}
-                                                  />
-                                                </td>
                                                 <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{cIdx + 1}</td>
                                                 <td>
                                                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
@@ -702,7 +664,7 @@ export default function NomineePage({ onCollectLoan }) {
 
                                               {isCustExpanded && (
                                                 <tr className="expanded-customer-loans-row">
-                                                  <td colSpan="9" style={{ padding: '0.75rem 1rem 0.75rem 2.25rem', backgroundColor: 'var(--bg-tertiary)' }}>
+                                                  <td colSpan="8" style={{ padding: '0.75rem 1rem 0.75rem 2.25rem', backgroundColor: 'var(--bg-tertiary)' }}>
                                                     {loansList.length === 0 ? (
                                                       <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '0.5rem 0' }}>
                                                         {lang === 'ta' ? 'இந்த வாடிக்கையாளருக்கு கடன் பதிவுகள் எதுவுமில்லை.' : 'No loan records found for this customer.'}
@@ -877,11 +839,13 @@ export default function NomineePage({ onCollectLoan }) {
                   {t.mobileNumber}
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
                   className="form-control"
                   placeholder={t.placeholderMobile}
                   value={linkedForm.mobile}
-                  onChange={(e) => setLinkedForm({ ...linkedForm, mobile: e.target.value })}
+                  onChange={(e) => setLinkedForm({ ...linkedForm, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) })}
                 />
               </div>
 
@@ -891,10 +855,12 @@ export default function NomineePage({ onCollectLoan }) {
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  maxLength={12}
                   className="form-control"
                   placeholder={t.placeholderAadhaar}
                   value={linkedForm.aadhaar_number}
-                  onChange={(e) => setLinkedForm({ ...linkedForm, aadhaar_number: e.target.value })}
+                  onChange={(e) => setLinkedForm({ ...linkedForm, aadhaar_number: e.target.value.replace(/\D/g, '').slice(0, 12) })}
                 />
               </div>
 
@@ -992,11 +958,13 @@ export default function NomineePage({ onCollectLoan }) {
                   {t.mobileNumber}
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
                   className="form-control"
                   placeholder={t.placeholderMobile}
                   value={editForm.mobile}
-                  onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value })}
+                  onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) })}
                 />
               </div>
 
@@ -1006,10 +974,12 @@ export default function NomineePage({ onCollectLoan }) {
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  maxLength={12}
                   className="form-control"
                   placeholder={t.placeholderAadhaar}
                   value={editForm.aadhaar_number}
-                  onChange={(e) => setEditForm({ ...editForm, aadhaar_number: e.target.value })}
+                  onChange={(e) => setEditForm({ ...editForm, aadhaar_number: e.target.value.replace(/\D/g, '').slice(0, 12) })}
                 />
               </div>
 

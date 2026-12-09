@@ -5,9 +5,9 @@ function handleGetDashboardStats() {
     getAuthPayload();
     $pdo = getDbConnection();
     try {
-        // 1. Query collections sum
+        // 1. Query collections sum (count actual external money received only once; exclude internal Excess Balance applications)
         $stmt = $pdo->query("
-            SELECT l.loan_type, SUM(c.amount_received) as collected 
+            SELECT l.loan_type, SUM(GREATEST(c.amount_received - IFNULL(c.amount_excess, 0), 0)) as collected 
             FROM collections c 
             JOIN loans l ON c.loan_id = l.id 
             WHERE c.is_deleted = 0 AND l.is_deleted = 0

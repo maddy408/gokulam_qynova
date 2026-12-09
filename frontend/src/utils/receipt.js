@@ -158,7 +158,7 @@ const renderCustomerBlock = (cust, L, { showNominee }) => {
   const loanRows = cust.loans.map(loan => {
     const status = loan.loan_status;
     const statusLine = status
-      ? `<div class="sub">${L.paidStatus}: ${status.paid_installments}/${status.total_installments} · ${L.balance}: ${money(status.outstanding_amount)} (${L.asOn} ${todayDMY()})</div>`
+      ? `<div class="sub">${L.paidStatus}: ${status.paid_installments}/${status.total_installments} · ${L.balance}: ${money(status.outstanding_amount)}${Number(status.excess_balance || 0) > 0 ? ` · ${L.excess}: ${money(status.excess_balance)}` : ''} (${L.asOn} ${todayDMY()})</div>`
       : '';
     return `
       <tr>

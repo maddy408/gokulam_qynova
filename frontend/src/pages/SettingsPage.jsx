@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Settings, CheckCircle2, AlertCircle, Globe, Key, Eye, EyeOff, Printer } from 'lucide-react';
+import { Settings, CheckCircle2, AlertCircle, Globe, Key, Eye, EyeOff, Printer, WifiOff } from 'lucide-react';
+import { subscribeNetworkStatus } from '../services/networkStatus';
 import { buildReceiptHtml, getSampleReceipt } from '../utils/receipt';
 import {
   getPrinterSettings,
@@ -41,8 +42,13 @@ export default function SettingsPage() {
   const [printerSuccess, setPrinterSuccess] = useState('');
   const [printerError, setPrinterError] = useState('');
   const [testPrinting, setTestPrinting] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
   const previewIframeRef = useRef(null);
   const printerCaps = useMemo(() => getPrinterCapabilities(), []);
+
+  useEffect(() => {
+    return subscribeNetworkStatus((s) => setIsOnline(s.isOnline));
+  }, []);
   const sampleReceipt = useMemo(() => getSampleReceipt(), []);
   const sampleReceiptHtml = useMemo(
     () => buildReceiptHtml(sampleReceipt, {
@@ -176,6 +182,12 @@ export default function SettingsPage() {
 
   return (
     <div style={{ maxWidth: '600px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      {!isOnline && (
+        <div className="alert alert-warning" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <WifiOff size={18} />
+          <span>Offline Mode — Language & printer settings are saved locally. Collection schedule settings and password changes require an internet connection.</span>
+        </div>
+      )}
       {/* Language Settings Card */}
       <div className="card" style={{ margin: 0 }}>
         <h3 className="card-title">
@@ -467,7 +479,7 @@ export default function SettingsPage() {
             type="submit"
             className="btn btn-primary"
             style={{ width: '100%', marginTop: '1.75rem', height: '44px' }}
-            disabled={saveLoading}
+            disabled={saveLoading || !isOnline}
           >
             {saveLoading ? t.loading : t.saveSettings}
           </button>
@@ -585,7 +597,7 @@ export default function SettingsPage() {
             type="submit"
             className="btn btn-primary"
             style={{ width: '100%', marginTop: '1.75rem', height: '44px' }}
-            disabled={pwLoading}
+            disabled={pwLoading || !isOnline}
           >
             {pwLoading ? t.loading : t.updatePasswordBtn}
           </button>

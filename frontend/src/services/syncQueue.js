@@ -1,5 +1,5 @@
 import { initOfflineDb, STORES, getActiveUserId } from './offlineDb.js';
-import { getNetworkStatusSnapshot, refreshOfflineMeta } from './networkStatus.js';
+import { getNetworkStatusSnapshot, markNetworkOffline, refreshOfflineMeta } from './networkStatus.js';
 import { provisionalReceiptNumberFor } from './offlineCache.js';
 
 export const TX_STATUS = {
@@ -106,12 +106,85 @@ export async function getTransactionRecord(clientTxId, userId = getActiveUserId(
   return tx.objectStore(STORES.SYNC_QUEUE).get(clientTxId);
 }
 
+function buildProvisionalMutationResponse(entityType, record, { reason = 'offline' } = {}) {
+  const receiptNo = provisionalReceiptNumberFor(entityType, record.client_tx_id);
+  const offlineNotice =
+    reason === 'network_drop'
+      ? 'Connection lost – saved offline (pending sync)'
+      : null;
+
+  if (entityType === 'customer') {
+    return {
+      message: offlineNotice || 'Customer saved offline – pending sync',
+      offline: true,
+      is_provisional: true,
+      sync_status: TX_STATUS.PENDING,
+      client_tx_id: record.client_tx_id,
+      customer: {
+        id: `provisional:${record.client_tx_id}`,
+        customer_code: receiptNo,
+        ...record.payload,
+        created_at: record.created_at,
+        is_provisional: true,
+        sync_status: TX_STATUS.PENDING,
+      },
+    };
+  }
+  if (entityType === 'loan') {
+    return {
+      message: offlineNotice || 'Loan saved offline – pending sync',
+      offline: true,
+      is_provisional: true,
+      sync_status: TX_STATUS.PENDING,
+      client_tx_id: record.client_tx_id,
+      loan_id: `provisional:${record.client_tx_id}`,
+      loan_code: record.payload?.loan_code || receiptNo,
+    };
+  }
+  if (
+    entityType === 'update_customer' ||
+    entityType === 'delete_customer' ||
+    entityType === 'update_loan' ||
+    entityType === 'delete_loan' ||
+    entityType === 'disburse_loan' ||
+    entityType === 'update_disbursement' ||
+    entityType === 'delete_disbursement' ||
+    entityType === 'update_collection' ||
+    entityType === 'delete_collection' ||
+    entityType === 'restore_collection' ||
+    entityType === 'restore_bulk_collection' ||
+    entityType === 'update_bulk_collection' ||
+    entityType === 'delete_bulk_collection'
+  ) {
+    return {
+      message: offlineNotice || 'Changes saved offline – pending sync',
+      offline: true,
+      is_provisional: true,
+      sync_status: TX_STATUS.PENDING,
+      client_tx_id: record.client_tx_id,
+    };
+  }
+  return {
+    message: offlineNotice || 'PROVISIONAL RECEIPT – PENDING SYNC',
+    offline: true,
+    is_provisional: true,
+    sync_status: TX_STATUS.PENDING,
+    client_tx_id: record.client_tx_id,
+    receipt_no: receiptNo,
+    ...(entityType === 'bulk_collection'
+      ? { bulk_group: receiptNo }
+      : { collection_id: `provisional:${record.client_tx_id}` }),
+  };
+}
+
 /**
  * Executes a crash-safe mutation:
  * 1. Persists record to IndexedDB (PERSISTED) and confirms commit.
  * 2. If offline, transitions to PENDING and aborts fetch cleanly.
  * 3. If online, transitions to SENDING and executes fetch with X-Idempotency-Key.
  * 4. Transitions to SYNCED / PENDING / PAUSED / FAILED / CONFLICT based on outcome.
+ *    On transient network/5xx failures, keeps the record PENDING and returns a provisional
+ *    response so callers never prompt the user to double-submit.
  */
 export async function executeCrashSafeMutation({ entityType, method = 'POST', endpoint, payload, sendRequest }) {
   const record = await persistTransaction({ entityType, method, endpoint, payload });
@@ -128,65 +201,7 @@ export async function executeCrashSafeMutation({ entityType, method = 'POST', en
       ownerUserId
     );
     await refreshOfflineMeta();
-    const receiptNo = provisionalReceiptNumberFor(entityType, record.client_tx_id);
-    if (entityType === 'customer') {
-      return {
-        message: 'Customer saved offline – pending sync',
-        offline: true,
-        is_provisional: true,
-        sync_status: TX_STATUS.PENDING,
-        client_tx_id: record.client_tx_id,
-        customer: {
-          id: `provisional:${record.client_tx_id}`,
-          customer_code: receiptNo,
-          ...record.payload,
-          created_at: record.created_at,
-          is_provisional: true,
-          sync_status: TX_STATUS.PENDING,
-        },
-      };
-    }
-    if (entityType === 'loan') {
-      return {
-        message: 'Loan saved offline – pending sync',
-        offline: true,
-        is_provisional: true,
-        sync_status: TX_STATUS.PENDING,
-        client_tx_id: record.client_tx_id,
-        loan_id: `provisional:${record.client_tx_id}`,
-        loan_code: receiptNo,
-      };
-    }
-    if (
-      entityType === 'update_customer' ||
-      entityType === 'delete_customer' ||
-      entityType === 'update_loan' ||
-      entityType === 'delete_loan' ||
-      entityType === 'update_collection' ||
-      entityType === 'delete_collection' ||
-      entityType === 'restore_collection' ||
-      entityType === 'update_bulk_collection' ||
-      entityType === 'delete_bulk_collection'
-    ) {
-      return {
-        message: 'Changes saved offline – pending sync',
-        offline: true,
-        is_provisional: true,
-        sync_status: TX_STATUS.PENDING,
-        client_tx_id: record.client_tx_id,
-      };
-    }
-    return {
-      message: 'PROVISIONAL RECEIPT – PENDING SYNC',
-      offline: true,
-      is_provisional: true,
-      sync_status: TX_STATUS.PENDING,
-      client_tx_id: record.client_tx_id,
-      receipt_no: receiptNo,
-      ...(entityType === 'bulk_collection'
-        ? { bulk_group: receiptNo }
-        : { collection_id: `provisional:${record.client_tx_id}` }),
-    };
+    return buildProvisionalMutationResponse(entityType, record, { reason: 'offline' });
   }
 
   await updateTransactionState(record.client_tx_id, { status: TX_STATUS.SENDING }, ownerUserId);
@@ -223,7 +238,10 @@ export async function executeCrashSafeMutation({ entityType, method = 'POST', en
         },
         ownerUserId
       );
-    } else if (httpStatus === 409) {
+      await refreshOfflineMeta();
+      throw err;
+    }
+    if (httpStatus === 409) {
       await updateTransactionState(
         record.client_tx_id,
         {
@@ -233,7 +251,10 @@ export async function executeCrashSafeMutation({ entityType, method = 'POST', en
         },
         ownerUserId
       );
-    } else if (httpStatus === 400 || httpStatus === 404) {
+      await refreshOfflineMeta();
+      throw err;
+    }
+    if (httpStatus === 400 || httpStatus === 404) {
       await updateTransactionState(
         record.client_tx_id,
         {
@@ -243,21 +264,24 @@ export async function executeCrashSafeMutation({ entityType, method = 'POST', en
         },
         ownerUserId
       );
-    } else {
-      // Network TypeError, AbortError/timeout, or 5xx: preserve exact key & payload for safe idempotent retry
-      await updateTransactionState(
-        record.client_tx_id,
-        {
-          status: TX_STATUS.PENDING,
-          http_status: httpStatus,
-          retry_count: record.retry_count + 1,
-          last_error: err?.message || 'Network or server error; preserved for idempotent retry.',
-        },
-        ownerUserId
-      );
+      await refreshOfflineMeta();
+      throw err;
     }
 
+    // Network TypeError, AbortError/timeout, or 5xx: preserve exact key & payload for safe idempotent retry
+    // and return provisional response so the UI never triggers a duplicate submission.
+    await updateTransactionState(
+      record.client_tx_id,
+      {
+        status: TX_STATUS.PENDING,
+        http_status: httpStatus,
+        retry_count: record.retry_count + 1,
+        last_error: err?.message || 'Network or server error; preserved for idempotent retry.',
+      },
+      ownerUserId
+    );
+    markNetworkOffline();
     await refreshOfflineMeta();
-    throw err;
+    return buildProvisionalMutationResponse(entityType, record, { reason: 'network_drop' });
   }
 }

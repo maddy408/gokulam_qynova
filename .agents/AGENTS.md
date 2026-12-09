@@ -19,3 +19,4 @@
 - **No Database Resets via Scripts**:
   - Deployments and scripts NEVER reset or clear the database.
   - Automated or script-based database resets are completely disabled. Any structural changes must strictly go through migration SQL files in `migrations/`.
+  - **Narrowly Scoped Local Dev Exception**: With explicit user authorization, manual/interactive cleanup of test transaction records in the **local development** `gokulam_finance` database on `localhost`/`127.0.0.1` is permitted only after taking and verifying a full backup, confirming the active database is `gokulam_finance`, preserving `users` and settings, and without dropping tables or modifying schema/production/client data.

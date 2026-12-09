@@ -167,3 +167,14 @@ export function subscribeNetworkStatus(listener) {
 export function getNetworkStatusSnapshot() {
   return { ...state };
 }
+
+export function markNetworkOffline() {
+  if (!state.isOnline && !state.isChecking) return;
+  state = {
+    ...state,
+    isOnline: false,
+    isChecking: false,
+    lastCheckedAt: new Date().toISOString(),
+  };
+  notify();
+}

@@ -589,7 +589,7 @@ export default function ReportsPage() {
       {!isOnline && (
         <div className="alert alert-warning no-print" style={{ marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <WifiOff size={18} />
-          <span>Offline Mode — Live financial reports and audit logs require an internet connection.</span>
+          <span>Offline Mode — Showing locally computed reports from synced cache and pending offline entries. Audit logs require an internet connection.</span>
         </div>
       )}
 

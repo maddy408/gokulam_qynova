@@ -389,12 +389,10 @@ function handleSearchLoans() {
         
         if ($customer_type && $customer_type !== 'all') {
             if ($customer_type === 'default' || $customer_type === 'normal') {
-                $query .= " AND (c.customer_type IN ('normal', 'default') OR l.loan_code LIKE ?)";
-                $params[] = $queryStr;
+                $query .= " AND c.customer_type IN ('normal', 'default')";
             } else {
-                $query .= " AND (c.customer_type = ? OR l.loan_code LIKE ?)";
+                $query .= " AND c.customer_type = ?";
                 $params[] = $customer_type;
-                $params[] = $queryStr;
             }
         }
 
@@ -626,8 +624,15 @@ function handleCreateLoan() {
             INSERT INTO emi_schedules (loan_id, installment_number, due_date, amount_due, created_by) 
             VALUES (?, ?, ?, ?, ?)
         ");
+        $createdSchedules = [];
         for ($i = 0; $i < count($dueDates); $i++) {
             $schedStmt->execute([$loanId, $i + 1, $dueDates[$i], $emi_amount, $payload['userId']]);
+            $createdSchedules[] = [
+                "id" => (int)$pdo->lastInsertId(),
+                "installment_number" => $i + 1,
+                "due_date" => $dueDates[$i],
+                "amount_due" => (float)$emi_amount,
+            ];
         }
 
         // Audit Log
@@ -637,7 +642,12 @@ function handleCreateLoan() {
         
         logActivity($pdo, $payload['userId'], 'Loan Agreement Created', "Created loan agreement {$finalLoanCode} of ₹{$loan_amount} for {$customerName}");
 
-        $responseData = ["message" => "Loan and schedules created successfully", "loan_id" => $loanId, "loan_code" => $finalLoanCode];
+        $responseData = [
+            "message" => "Loan and schedules created successfully",
+            "loan_id" => $loanId,
+            "loan_code" => $finalLoanCode,
+            "schedules" => $createdSchedules,
+        ];
         $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
         $pdo->commit();
         echo $responseJson;
@@ -920,6 +930,7 @@ function handleDisburseLoan($id) {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ");
         $insStmt->execute([$id, $disbursed_date, $disbursed_amount, $document_charges, $new_emi_amount, $remainingBalance, $remarks, $payload['userId']]);
+        $disbursementId = (int)$pdo->lastInsertId();
 
         // Update Loan
         $updLoanStmt = $pdo->prepare("
@@ -955,6 +966,7 @@ function handleDisburseLoan($id) {
 
         $responseData = [
             "message" => "Loan disbursed successfully",
+            "disbursement_id" => $disbursementId,
             "total_disbursed" => $newTotalDisbursed,
             "remaining_balance" => $remainingBalance,
             "disbursement_status" => $disbursementStatus
@@ -1271,18 +1283,30 @@ function handleGetLoansByNominee() {
     }
 
     try {
+        $nomStmt = $pdo->prepare("SELECT id, name FROM customers WHERE id = ? AND is_deleted = 0 LIMIT 1");
+        $nomStmt->execute([$nominee_id]);
+        $nomineeRow = $nomStmt->fetch();
+        $nomineeName = $nomineeRow ? trim((string)$nomineeRow['name']) : '';
+
+        $nomCondition = "(c.nominee_id = ? OR c.id = ?)";
+        $params = [$nominee_id, $nominee_id];
+        if ($nomineeName !== '') {
+            $nomCondition = "(c.nominee_id = ? OR c.id = ? OR (c.nominee_id IS NULL AND c.nominee_name IS NOT NULL AND TRIM(c.nominee_name) != '' AND LOWER(TRIM(c.nominee_name)) = LOWER(TRIM(?))))";
+            $params[] = $nomineeName;
+        }
+
         $query = "
             SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number,
                    COALESCE(c.nominee_name, nom.name) as nominee_name
             FROM loans l 
             JOIN customers c ON l.customer_id = c.id
             LEFT JOIN customers nom ON c.nominee_id = nom.id
-            WHERE l.is_deleted = 0 AND c.is_deleted = 0 AND l.status = 'active' AND (c.nominee_id = ? OR c.id = ?)
+            WHERE l.is_deleted = 0 AND c.is_deleted = 0 AND l.status = 'active' AND {$nomCondition}
             ORDER BY l.id DESC
         ";
         
         $stmt = $pdo->prepare($query);
-        $stmt->execute([$nominee_id, $nominee_id]);
+        $stmt->execute($params);
         $loans = $stmt->fetchAll();
 
         // Fetch schedules for all loans in one query (instead of one query per loan)

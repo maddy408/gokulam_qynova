@@ -164,7 +164,7 @@ function handleCreateCollection() {
 
         if ($schedule['status'] === 'paid') {
             $pdo->rollBack();
-            http_response_code(400);
+            http_response_code(409);
             echo json_encode(["error" => "This installment is already fully paid"]);
             return;
         }
@@ -178,47 +178,25 @@ function handleCreateCollection() {
         $stmt->execute([$loan_id, $emi_schedule_id, $amount_received, $amount_cash, $amount_upi, $amount_excess, $document_charges, $payment_mode, $payment_date, $remarks, $payload['userId']]);
         $collectionId = (int)$pdo->lastInsertId();
 
-        // Calculate paid amount towards schedule & any surplus overpaid to excess_balance
-        $emiPayment = max(0.00, $amount_received - $document_charges);
-        $remDue = (float)$schedule['amount_due'] - (float)$schedule['amount_paid'];
-        $paidToSchedule = min($emiPayment, $remDue);
-        $surplusOverpaid = max(0.00, $emiPayment - $remDue);
+        // Allocate EMI payment: selected EMI first, then chronologically to unpaid EMIs, then excess_balance
+        $emiPayment = max(0.00, round($amount_received - $document_charges, 2));
+        $allocResult = allocatePaymentToLoanSchedules(
+            $pdo,
+            $loan_id,
+            $schedule,
+            $emiPayment,
+            $payment_date,
+            $payload['userId']
+        );
+        $newStatus = $allocResult['selected_status'];
+        $surplusOverpaid = $allocResult['surplus_to_excess'];
 
-        $newPaidAmount = (float)$schedule['amount_paid'] + $paidToSchedule;
-        $newStatus = 'partially_paid';
-        if ($newPaidAmount >= (float)$schedule['amount_due'] - 0.01) {
-            $newStatus = 'paid';
-        }
-
-        $stmt = $pdo->prepare("
-            UPDATE emi_schedules 
-            SET amount_paid = ?, status = ?, paid_date = ?, updated_by = ? 
-            WHERE id = ?
-        ");
-        $stmt->execute([$newPaidAmount, $newStatus, $payment_date, $payload['userId'], $emi_schedule_id]);
-
-        // Update loan excess balance: subtract amount_excess used, add surplus overpaid
-        $updatedExcessBalance = max(0, $currentExcess - $amount_excess + $surplusOverpaid);
+        // Update loan excess balance: subtract amount_excess used, add surplus overpaid after all EMIs settled
+        $updatedExcessBalance = max(0.00, round($currentExcess - $amount_excess + $surplusOverpaid, 2));
         $stmt = $pdo->prepare("UPDATE loans SET excess_balance = ?, updated_by = ? WHERE id = ?");
         $stmt->execute([$updatedExcessBalance, $payload['userId'], $loan_id]);
 
-        // Check if loan is now fully completed
-        $stmt = $pdo->prepare("SELECT status FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0");
-        $stmt->execute([$loan_id]);
-        $allSchedules = $stmt->fetchAll(PDO::FETCH_COLUMN);
-
-        $allPaid = true;
-        foreach ($allSchedules as $status) {
-            if ($status !== 'paid') {
-                $allPaid = false;
-                break;
-            }
-        }
-
-        if ($allPaid) {
-            $stmt = $pdo->prepare("UPDATE loans SET status = 'completed', updated_by = ? WHERE id = ?");
-            $stmt->execute([$payload['userId'], $loan_id]);
-        }
+        updateLoanCompletionStatus($pdo, $loan_id, $payload['userId']);
 
         // Write to audit log
         $stmt = $pdo->prepare("
@@ -265,8 +243,8 @@ function handleBulkCreateCollection() {
     $payment_date = isset($body['payment_date']) ? trim($body['payment_date']) : '';
     $remarks = isset($body['remarks']) ? trim($body['remarks']) : null;
 
-    $paid_by_nominee_id = isset($body['nominee_id']) && !empty($body['nominee_id']) ? (int)$body['nominee_id'] : null;
-    $paid_by_nominee_name = isset($body['nominee_name']) && !empty($body['nominee_name']) ? trim($body['nominee_name']) : null;
+    $paid_by_nominee_id = isset($body['nominee_id']) && (int)$body['nominee_id'] > 0 ? (int)$body['nominee_id'] : null;
+    $paid_by_nominee_name = null;
 
     if (empty($payments) || $total_amount_received <= 0 || empty($payment_mode) || empty($payment_date)) {
         http_response_code(400);
@@ -327,6 +305,27 @@ function handleBulkCreateCollection() {
         $allocatedExcess = 0;
         $numPayments = count($payments);
 
+        // Resolve canonical nominee name from DB when nominee_id is selected (never store raw search text)
+        $nomineeNameCache = [];
+        $resolveNomineeName = function ($nomId) use ($pdo, &$nomineeNameCache) {
+            if (!$nomId) return null;
+            if (array_key_exists($nomId, $nomineeNameCache)) return $nomineeNameCache[$nomId];
+            $ns = $pdo->prepare("SELECT name FROM customers WHERE id = ? AND is_deleted = 0 LIMIT 1");
+            $ns->execute([$nomId]);
+            $name = $ns->fetchColumn();
+            $nomineeNameCache[$nomId] = ($name !== false && trim((string)$name) !== '') ? trim((string)$name) : null;
+            return $nomineeNameCache[$nomId];
+        };
+        if ($paid_by_nominee_id) {
+            $paid_by_nominee_name = $resolveNomineeName($paid_by_nominee_id);
+            if ($paid_by_nominee_name === null) {
+                $paid_by_nominee_id = null;
+            }
+        }
+
+        $batchScheduleIds = array_map('intval', array_keys($seenScheduleIds));
+        $touchedLoanIds = [];
+
         for ($i = 0; $i < $numPayments; $i++) {
             $p = $payments[$i];
             $loan_id = (int)$p['loan_id'];
@@ -340,8 +339,11 @@ function handleBulkCreateCollection() {
                 echo json_encode(["error" => "Document charges cannot be more than the amount received for a payment"]);
                 return;
             }
-            $p_nom_id = isset($p['nominee_id']) && !empty($p['nominee_id']) ? (int)$p['nominee_id'] : $paid_by_nominee_id;
-            $p_nom_name = isset($p['nominee_name']) && !empty($p['nominee_name']) ? trim($p['nominee_name']) : $paid_by_nominee_name;
+            $p_nom_id = isset($p['nominee_id']) && (int)$p['nominee_id'] > 0 ? (int)$p['nominee_id'] : $paid_by_nominee_id;
+            $p_nom_name = $p_nom_id ? $resolveNomineeName($p_nom_id) : null;
+            if ($p_nom_name === null) {
+                $p_nom_id = null;
+            }
 
             // Fetch loan with locking
             $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 FOR UPDATE");
@@ -377,7 +379,7 @@ function handleBulkCreateCollection() {
 
             if ($schedule['status'] === 'paid') {
                 $pdo->rollBack();
-                http_response_code(400);
+                http_response_code(409);
                 echo json_encode(["error" => "Installment #{$schedule['installment_number']} for loan ID {$loan_id} is already fully paid"]);
                 return;
             }
@@ -437,47 +439,24 @@ function handleBulkCreateCollection() {
                 $payload['userId']
             ]);
 
-            // Update schedule status
-            $emiPayment = max(0.00, $amt - $doc_charges);
-            $remDue = (float)$schedule['amount_due'] - (float)$schedule['amount_paid'];
-            $paidToSchedule = min($emiPayment, $remDue);
-            $surplusOverpaid = max(0.00, $emiPayment - $remDue);
-
-            $newPaidAmount = (float)$schedule['amount_paid'] + $paidToSchedule;
-            $newStatus = 'partially_paid';
-            if ($newPaidAmount >= (float)$schedule['amount_due'] - 0.01) {
-                $newStatus = 'paid';
-            }
-
-            $stmt = $pdo->prepare("
-                UPDATE emi_schedules 
-                SET amount_paid = ?, status = ?, paid_date = ?, updated_by = ? 
-                WHERE id = ?
-            ");
-            $stmt->execute([$newPaidAmount, $newStatus, $payment_date, $payload['userId'], $emi_schedule_id]);
+            // Allocate EMI payment: selected EMI first, then chronologically to unpaid EMIs (skipping schedules explicitly targeted in this batch), then excess_balance
+            $emiPayment = max(0.00, round($amt - $doc_charges, 2));
+            $allocResult = allocatePaymentToLoanSchedules(
+                $pdo,
+                $loan_id,
+                $schedule,
+                $emiPayment,
+                $payment_date,
+                $payload['userId'],
+                $batchScheduleIds
+            );
+            $surplusOverpaid = $allocResult['surplus_to_excess'];
 
             // Update loan excess balance
-            $updatedExcessBalance = max(0.00, $currentExcess - $p_excess_used + $surplusOverpaid);
+            $updatedExcessBalance = max(0.00, round($currentExcess - $p_excess_used + $surplusOverpaid, 2));
             $stmt = $pdo->prepare("UPDATE loans SET excess_balance = ?, updated_by = ? WHERE id = ?");
             $stmt->execute([$updatedExcessBalance, $payload['userId'], $loan_id]);
-
-            // Check if loan is now completed
-            $stmt = $pdo->prepare("SELECT status FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0");
-            $stmt->execute([$loan_id]);
-            $allSchedules = $stmt->fetchAll(PDO::FETCH_COLUMN);
-
-            $allPaid = true;
-            foreach ($allSchedules as $status) {
-                if ($status !== 'paid') {
-                    $allPaid = false;
-                    break;
-                }
-            }
-
-            if ($allPaid) {
-                $stmt = $pdo->prepare("UPDATE loans SET status = 'completed', updated_by = ? WHERE id = ?");
-                $stmt->execute([$payload['userId'], $loan_id]);
-            }
+            $touchedLoanIds[$loan_id] = true;
 
             // Write to audit log for each collection
             $stmt = $pdo->prepare("
@@ -494,6 +473,10 @@ function handleBulkCreateCollection() {
             logActivity($pdo, $payload['userId'], 'Payment Collected (Bulk)', "Collected ₹{$amt} ({$payment_mode}) from {$custName} for loan {$loanCode} (Bulk Code: {$bulkGroupCode})");
         }
 
+        foreach (array_keys($touchedLoanIds) as $touchedLoanId) {
+            updateLoanCompletionStatus($pdo, (int)$touchedLoanId, $payload['userId']);
+        }
+
         $responseData = [
             "message" => "Bulk payments collected successfully", 
             "bulk_group" => $bulkGroupCode,
@@ -508,6 +491,114 @@ function handleBulkCreateCollection() {
         }
         sendDbError($e);
     }
+}
+
+function computeEmiScheduleStatus($newPaidAmount, $amountDue) {
+    if ($newPaidAmount >= $amountDue - 0.01) {
+        return 'paid';
+    }
+    if ($newPaidAmount > 0.005) {
+        return 'partially_paid';
+    }
+    return 'pending';
+}
+
+function updateLoanCompletionStatus($pdo, $loanId, $userId) {
+    $stmt = $pdo->prepare("SELECT status FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0");
+    $stmt->execute([$loanId]);
+    $allSchedules = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    if (empty($allSchedules)) {
+        return;
+    }
+    foreach ($allSchedules as $status) {
+        if ($status !== 'paid') {
+            return;
+        }
+    }
+    $stmt = $pdo->prepare("UPDATE loans SET status = 'completed', updated_by = ? WHERE id = ?");
+    $stmt->execute([$userId, $loanId]);
+}
+
+/**
+ * Allocates an EMI payment (excluding document charges) to the selected schedule first,
+ * then cascades chronologically to subsequent (and any other unpaid) schedules of the same loan.
+ * Only any remaining amount after all scheduled unpaid EMIs are settled goes to excess_balance.
+ */
+function allocatePaymentToLoanSchedules($pdo, $loanId, $selectedSchedule, $emiPayment, $paymentDate, $userId, $skipScheduleIds = []) {
+    $selectedId = (int)$selectedSchedule['id'];
+    $selectedPaid = (float)$selectedSchedule['amount_paid'];
+    $selectedDue = (float)$selectedSchedule['amount_due'];
+    $selectedStatus = $selectedSchedule['status'];
+
+    if ($emiPayment <= 0.005) {
+        return [
+            'selected_status' => computeEmiScheduleStatus($selectedPaid, $selectedDue),
+            'surplus_to_excess' => 0.00,
+        ];
+    }
+
+    $remaining = $emiPayment;
+    $remDue = max(0.00, round($selectedDue - $selectedPaid, 2));
+    $paidToSelected = min($remaining, $remDue);
+    $remaining = round($remaining - $paidToSelected, 2);
+
+    if ($paidToSelected > 0.005) {
+        $newPaid = round($selectedPaid + $paidToSelected, 2);
+        $selectedStatus = computeEmiScheduleStatus($newPaid, $selectedDue);
+        $stmt = $pdo->prepare("
+            UPDATE emi_schedules
+            SET amount_paid = ?, status = ?, paid_date = ?, updated_by = ?
+            WHERE id = ?
+        ");
+        $stmt->execute([$newPaid, $selectedStatus, $paymentDate, $userId, $selectedId]);
+    } else {
+        $selectedStatus = computeEmiScheduleStatus($selectedPaid, $selectedDue);
+    }
+
+    if ($remaining > 0.005) {
+        $selectedInstNo = (int)$selectedSchedule['installment_number'];
+        $stmt = $pdo->prepare("
+            SELECT * FROM emi_schedules
+            WHERE loan_id = ? AND id != ? AND is_deleted = 0 AND status != 'paid'
+            ORDER BY (CASE WHEN installment_number > ? THEN 0 ELSE 1 END) ASC,
+                     due_date ASC, installment_number ASC, id ASC
+            FOR UPDATE
+        ");
+        $stmt->execute([$loanId, $selectedId, $selectedInstNo]);
+        $otherSchedules = $stmt->fetchAll();
+
+        $updStmt = $pdo->prepare("
+            UPDATE emi_schedules
+            SET amount_paid = ?, status = ?, paid_date = ?, updated_by = ?
+            WHERE id = ?
+        ");
+
+        foreach ($otherSchedules as $s) {
+            if ($remaining <= 0.005) {
+                break;
+            }
+            $sId = (int)$s['id'];
+            if (!empty($skipScheduleIds) && in_array($sId, $skipScheduleIds, true)) {
+                continue;
+            }
+            $sDue = (float)$s['amount_due'];
+            $sPaid = (float)$s['amount_paid'];
+            $sRemDue = max(0.00, round($sDue - $sPaid, 2));
+            if ($sRemDue <= 0.005) {
+                continue;
+            }
+            $alloc = min($remaining, $sRemDue);
+            $remaining = round($remaining - $alloc, 2);
+            $sNewPaid = round($sPaid + $alloc, 2);
+            $sNewStatus = computeEmiScheduleStatus($sNewPaid, $sDue);
+            $updStmt->execute([$sNewPaid, $sNewStatus, $paymentDate, $userId, $sId]);
+        }
+    }
+
+    return [
+        'selected_status' => $selectedStatus,
+        'surplus_to_excess' => max(0.00, round($remaining, 2)),
+    ];
 }
 
 function recalculateLoanSchedulesAndExcess($pdo, $loanId, $userId) {
@@ -572,23 +663,29 @@ function recalculateLoanSchedulesAndExcess($pdo, $loanId, $userId) {
 
         // Calculate paid amount towards schedule & any surplus overpaid to excess_balance
         $emiPayment = max(0.00, $amount_received - $document_charges);
-        $remDue = (float)$schedule['amount_due'] - (float)$schedule['amount_paid'];
+        $remDue = max(0.00, (float)$schedule['amount_due'] - (float)$schedule['amount_paid']);
         $paidToSchedule = min($emiPayment, $remDue);
         $surplusOverpaid = max(0.00, $emiPayment - $remDue);
 
         $newPaidAmount = (float)$schedule['amount_paid'] + $paidToSchedule;
-        $newStatus = 'partially_paid';
-        if ($newPaidAmount >= (float)$schedule['amount_due'] - 0.01) {
-            $newStatus = 'paid';
-        }
+        $newStatus = computeEmiScheduleStatus($newPaidAmount, (float)$schedule['amount_due']);
 
-        // Update schedule
-        $stmt = $pdo->prepare("
-            UPDATE emi_schedules 
-            SET amount_paid = ?, status = ?, paid_date = ?, updated_by = ? 
-            WHERE id = ?
-        ");
-        $stmt->execute([$newPaidAmount, $newStatus, $payment_date, $userId, $emi_schedule_id]);
+        // Update schedule (only set paid_date when an EMI amount was actually applied)
+        if ($paidToSchedule > 0.005) {
+            $stmt = $pdo->prepare("
+                UPDATE emi_schedules 
+                SET amount_paid = ?, status = ?, paid_date = ?, updated_by = ? 
+                WHERE id = ?
+            ");
+            $stmt->execute([$newPaidAmount, $newStatus, $payment_date, $userId, $emi_schedule_id]);
+        } else {
+            $stmt = $pdo->prepare("
+                UPDATE emi_schedules 
+                SET amount_paid = ?, status = ?, updated_by = ? 
+                WHERE id = ?
+            ");
+            $stmt->execute([$newPaidAmount, $newStatus, $userId, $emi_schedule_id]);
+        }
 
         // Update loan excess balance
         $updatedExcessBalance = max(0.00, $currentExcess - $amount_excess + $surplusOverpaid);

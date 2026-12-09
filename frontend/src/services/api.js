@@ -3,6 +3,7 @@ import { getNetworkStatusSnapshot, refreshOfflineMeta } from './networkStatus.js
 import { executeCrashSafeMutation } from './syncQueue.js';
 import {
   hydrateOfflineCache,
+  cacheCustomersList,
   cacheLoanDetail,
   cacheDashboardStats,
   getOfflineCustomers,
@@ -17,6 +18,13 @@ import {
   getOfflineSettings,
   getOfflineDisbursementRules,
   getOfflineDashboardStats,
+  getOfflineUsers,
+  getOfflineCancelledCollections,
+  getOfflineCollectedReport,
+  getOfflineCustomerCollectedReport,
+  getOfflineNomineeCollectedReport,
+  getOfflinePendingReport,
+  getOfflinePendingSummaryReport,
 } from './offlineCache.js';
 
 const API_URL = import.meta.env?.VITE_API_URL || (import.meta.env?.PROD ? 'https://api.gokulfinance.qynova.in/api' : 'https://devapi.gokulfinance.qynova.in/api');
@@ -171,7 +179,7 @@ export const api = {
     return !!localStorage.getItem('gokulam_token');
   },
 
-  getUsers: () => request('/auth/users'),
+  getUsers: () => readWithOfflineFallback('/auth/users', () => getOfflineUsers()),
 
   changePassword: async (oldPassword, newPassword) => {
     const data = await request('/auth/change-password', { method: 'POST', body: { oldPassword, newPassword } });
@@ -188,9 +196,20 @@ export const api = {
 
   // Customers
   getCustomers: (filters = {}) =>
-    readWithOfflineFallback(`/customers${toQuery(filters)}`, () => getOfflineCustomers(filters)),
-  createCustomer: (customer) =>
-    executeCrashSafeMutation({
+    readWithOfflineFallback(`/customers${toQuery(filters)}`, () => getOfflineCustomers(filters), {
+      onOnlineSuccess: (data) => {
+        if (filters.compact || filters.search || filters.nomineeFilter) return;
+        if (Array.isArray(data)) {
+          return cacheCustomersList(data);
+        }
+        const rows = Array.isArray(data?.data) ? data.data : [];
+        if (Number(filters.page || 1) === 1 && rows.length >= Number(data?.total || 0)) {
+          return cacheCustomersList(rows);
+        }
+      },
+    }),
+  createCustomer: async (customer) => {
+    const res = await executeCrashSafeMutation({
       entityType: 'customer',
       method: 'POST',
       endpoint: '/customers',
@@ -201,9 +220,14 @@ export const api = {
           body: payload,
           headers: { 'X-Idempotency-Key': clientTxId },
         }),
-    }),
-  updateCustomer: (id, customer) =>
-    executeCrashSafeMutation({
+    });
+    if (!res?.is_provisional) {
+      void api.syncOfflineCache().catch(() => {});
+    }
+    return res;
+  },
+  updateCustomer: async (id, customer) => {
+    const res = await executeCrashSafeMutation({
       entityType: 'update_customer',
       method: 'PUT',
       endpoint: `/customers/${id}`,
@@ -214,9 +238,14 @@ export const api = {
           body: payload,
           headers: { 'X-Idempotency-Key': clientTxId },
         }),
-    }),
-  deleteCustomer: (id, cascade) =>
-    executeCrashSafeMutation({
+    });
+    if (!res?.is_provisional) {
+      void api.syncOfflineCache().catch(() => {});
+    }
+    return res;
+  },
+  deleteCustomer: async (id, cascade) => {
+    const res = await executeCrashSafeMutation({
       entityType: 'delete_customer',
       method: 'DELETE',
       endpoint: `/customers/${id}?cascade=${cascade}`,
@@ -226,7 +255,12 @@ export const api = {
           method: 'DELETE',
           headers: { 'X-Idempotency-Key': clientTxId },
         }),
-    }),
+    });
+    if (!res?.is_provisional) {
+      void api.syncOfflineCache().catch(() => {});
+    }
+    return res;
+  },
 
   // Loans
   getLoans: (filters = {}) =>
@@ -295,12 +329,49 @@ export const api = {
     request(`/loans/${loanId}/excess-balance`, { method: 'PUT', body: payload }),
 
   // Loan disbursements
-  disburseLoan: (loanId, payload) => request(`/loans/${loanId}/disburse`, { method: 'POST', body: payload }),
-  getLoanDisbursements: (loanId) => request(`/loans/${loanId}/disbursements`),
+  disburseLoan: (loanId, payload) =>
+    executeCrashSafeMutation({
+      entityType: 'disburse_loan',
+      method: 'POST',
+      endpoint: `/loans/${loanId}/disburse`,
+      payload,
+      sendRequest: ({ clientTxId, payload: body }) =>
+        request(`/loans/${loanId}/disburse`, {
+          method: 'POST',
+          body,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
+  getLoanDisbursements: (loanId) =>
+    readWithOfflineFallback(`/loans/${loanId}/disbursements`, async () => {
+      const loan = await getOfflineLoanById(loanId);
+      return loan?.disbursements || [];
+    }),
   updateLoanDisbursement: (disbursementId, payload) =>
-    request(`/loans/disbursements/${disbursementId}`, { method: 'PUT', body: payload }),
+    executeCrashSafeMutation({
+      entityType: 'update_disbursement',
+      method: 'PUT',
+      endpoint: `/loans/disbursements/${disbursementId}`,
+      payload,
+      sendRequest: ({ clientTxId, payload: body }) =>
+        request(`/loans/disbursements/${disbursementId}`, {
+          method: 'PUT',
+          body,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
   deleteLoanDisbursement: (disbursementId) =>
-    request(`/loans/disbursements/${disbursementId}`, { method: 'DELETE' }),
+    executeCrashSafeMutation({
+      entityType: 'delete_disbursement',
+      method: 'DELETE',
+      endpoint: `/loans/disbursements/${disbursementId}`,
+      payload: { id: disbursementId },
+      sendRequest: ({ clientTxId }) =>
+        request(`/loans/disbursements/${disbursementId}`, {
+          method: 'DELETE',
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
 
   // Collections
   collectPayment: (payment) =>
@@ -386,7 +457,10 @@ export const api = {
     }),
 
   // Cancelled entries & restore
-  getCancelledCollections: (filters = {}) => request(`/collections/cancelled${toQuery(filters)}`),
+  getCancelledCollections: (filters = {}) =>
+    readWithOfflineFallback(`/collections/cancelled${toQuery(filters)}`, () =>
+      getOfflineCancelledCollections(filters)
+    ),
   restoreCollection: (id) =>
     executeCrashSafeMutation({
       entityType: 'restore_collection',
@@ -401,7 +475,18 @@ export const api = {
         }),
     }),
   restoreBulkCollection: (groupCode) =>
-    request(`/collections/bulk/${groupCode}/restore`, { method: 'POST', body: {} }),
+    executeCrashSafeMutation({
+      entityType: 'restore_bulk_collection',
+      method: 'POST',
+      endpoint: `/collections/bulk/${groupCode}/restore`,
+      payload: {},
+      sendRequest: ({ clientTxId, payload: body }) =>
+        request(`/collections/bulk/${groupCode}/restore`, {
+          method: 'POST',
+          body,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
 
   // Receipt data for a single payment (id) or a bulk entry (group)
   getReceipt: async ({ id, group } = {}) => {
@@ -439,14 +524,26 @@ export const api = {
     ),
 
   // Reports
-  getCollectedReport: (filters) => request(`/reports/collected?${new URLSearchParams(filters).toString()}`),
+  getCollectedReport: (filters) =>
+    readWithOfflineFallback(`/reports/collected?${new URLSearchParams(filters).toString()}`, () =>
+      getOfflineCollectedReport(filters)
+    ),
   getCustomerCollectedReport: (filters = {}) =>
-    request(`/reports/customer-collected?${new URLSearchParams(filters).toString()}`),
+    readWithOfflineFallback(`/reports/customer-collected?${new URLSearchParams(filters).toString()}`, () =>
+      getOfflineCustomerCollectedReport(filters)
+    ),
   getNomineeCollectedReport: (filters = {}) =>
-    request(`/reports/nominee-collected?${new URLSearchParams(filters).toString()}`),
-  getPendingReport: (filters) => request(`/reports/pending?${new URLSearchParams(filters).toString()}`),
+    readWithOfflineFallback(`/reports/nominee-collected?${new URLSearchParams(filters).toString()}`, () =>
+      getOfflineNomineeCollectedReport(filters)
+    ),
+  getPendingReport: (filters) =>
+    readWithOfflineFallback(`/reports/pending?${new URLSearchParams(filters).toString()}`, () =>
+      getOfflinePendingReport(filters)
+    ),
   getPendingSummaryReport: (filters = {}) =>
-    request(`/reports/pending-summary?${new URLSearchParams(filters).toString()}`),
+    readWithOfflineFallback(`/reports/pending-summary?${new URLSearchParams(filters).toString()}`, () =>
+      getOfflinePendingSummaryReport(filters)
+    ),
   getAuditLogs: (filters = {}) => request(`/reports/audit-logs${toQuery(filters)}`),
 
   // Chit Disbursement Settings

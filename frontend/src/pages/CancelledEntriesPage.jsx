@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, AlertCircle, CheckCircle2, Search, RotateCcw, Printer, ChevronDown, ChevronUp, Ban } from 'lucide-react';
+import { RefreshCw, AlertCircle, CheckCircle2, Search, RotateCcw, Printer, ChevronDown, ChevronUp, Ban, WifiOff } from 'lucide-react';
+import { subscribeNetworkStatus } from '../services/networkStatus';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { formatDate } from '../utils/dateFormatter';
@@ -44,6 +45,11 @@ export default function CancelledEntriesPage() {
   const [users, setUsers] = useState([]);
   const [restoringKey, setRestoringKey] = useState(null);
   const [receiptTarget, setReceiptTarget] = useState(null);
+  const [isOnline, setIsOnline] = useState(true);
+
+  useEffect(() => {
+    return subscribeNetworkStatus((s) => setIsOnline(s.isOnline));
+  }, []);
 
   const cancelledSelection = useTableSelection({
     rows: entries,
@@ -166,6 +172,13 @@ export default function CancelledEntriesPage() {
           {loading ? <RefreshCw size={14} style={{ animation: 'spin 1.5s linear infinite' }} /> : t.refresh}
         </button>
       </div>
+
+      {!isOnline && (
+        <div className="alert alert-warning" style={{ marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <WifiOff size={18} />
+          <span>Offline Mode — Showing cached cancelled entries and pending offline cancellations/restores.</span>
+        </div>
+      )}
 
       {successMsg && <div className="alert alert-success"><CheckCircle2 size={18} /> {successMsg}</div>}
       {warnings.length > 0 && (

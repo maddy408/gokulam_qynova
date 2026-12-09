@@ -27,6 +27,160 @@ export function provisionalReceiptNumberFor(entityType, clientTxId) {
   return `${prefix}${shortTxId(clientTxId)}`;
 }
 
+function normalizeKeyId(id) {
+  if (id === null || id === undefined || id === '') return null;
+  const num = Number(id);
+  return Number.isNaN(num) ? String(id) : num;
+}
+
+function formatYmd(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseYmd(str) {
+  if (!str) return new Date();
+  const [y, m, d] = String(str).slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return new Date();
+  return new Date(y, m - 1, d);
+}
+
+/**
+ * Mirrors php-backend/api/routes/loans.php generateScheduleDates().
+ */
+export function generateOfflineScheduleDates(loanType, startDateStr, count, settings = {}) {
+  const total = Math.max(0, Number(count || 0));
+  if (total === 0) return [];
+  const start = parseYmd(startDateStr);
+  const dates = [];
+
+  if (loanType === 'weekly') {
+    const targetDay = settings?.weekly_collection_day != null ? Number(settings.weekly_collection_day) : 1;
+    const current = new Date(start.getTime());
+    let guard = 0;
+    while (current.getDay() !== targetDay && guard < 7) {
+      current.setDate(current.getDate() + 1);
+      guard += 1;
+    }
+    for (let i = 0; i < total; i += 1) {
+      dates.push(formatYmd(current));
+      current.setDate(current.getDate() + 7);
+    }
+  } else {
+    const year = start.getFullYear();
+    let month = start.getMonth() + 1;
+
+    if (settings?.monthly_collection_type === 'date_of_month') {
+      const targetDate = settings?.monthly_collection_date_number != null ? Number(settings.monthly_collection_date_number) : 4;
+      if (start.getDate() > targetDate) {
+        month += 1;
+      }
+      for (let i = 0; i < total; i += 1) {
+        const totalMonths = month + i;
+        const y = year + Math.floor((totalMonths - 1) / 12);
+        const m = ((totalMonths - 1) % 12) + 1;
+        const lastDay = new Date(y, m, 0).getDate();
+        const actualDate = Math.min(targetDate, lastDay);
+        dates.push(`${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(actualDate).padStart(2, '0')}`);
+      }
+    } else {
+      const dayOfWeek = settings?.monthly_collection_day_of_week != null ? Number(settings.monthly_collection_day_of_week) : 1;
+      const current = new Date(start.getTime());
+      let guard = 0;
+      while (current.getDay() !== dayOfWeek && guard < 7) {
+        current.setDate(current.getDate() + 1);
+        guard += 1;
+      }
+      for (let i = 0; i < total; i += 1) {
+        dates.push(formatYmd(current));
+        current.setDate(current.getDate() + 28);
+      }
+    }
+  }
+  return dates;
+}
+
+function computeEmiScheduleStatus(newPaidAmount, amountDue) {
+  if (newPaidAmount >= Number(amountDue) - 0.01) {
+    return 'paid';
+  }
+  if (newPaidAmount > 0.005) {
+    return 'partially_paid';
+  }
+  return 'pending';
+}
+
+function allocateOfflineEmiPayment(selectedSched, loanScheds, emiPayment, paymentDate, clientTxId, skipScheduleIds = null) {
+  if (emiPayment <= 0.005) {
+    selectedSched.status = computeEmiScheduleStatus(Number(selectedSched.amount_paid || 0), selectedSched.amount_due);
+    return { surplusToExcess: 0, totalAppliedToSchedules: 0 };
+  }
+
+  let remaining = round2(emiPayment);
+  let totalApplied = 0;
+
+  const selPaid = Number(selectedSched.amount_paid || 0);
+  const selDue = Number(selectedSched.amount_due || 0);
+  const selRem = Math.max(0, round2(selDue - selPaid));
+  const paidToSel = Math.min(remaining, selRem);
+  remaining = round2(remaining - paidToSel);
+
+  if (paidToSel > 0.005) {
+    const newPaid = round2(selPaid + paidToSel);
+    selectedSched.amount_paid = newPaid;
+    selectedSched.status = computeEmiScheduleStatus(newPaid, selDue);
+    selectedSched.paid_date = paymentDate;
+    selectedSched.is_provisional = true;
+    selectedSched.provisional_tx_id = clientTxId;
+    totalApplied = round2(totalApplied + paidToSel);
+  } else {
+    selectedSched.status = computeEmiScheduleStatus(selPaid, selDue);
+  }
+
+  if (remaining > 0.005) {
+    const selInstNo = Number(selectedSched.installment_number || 0);
+    const others = (loanScheds || [])
+      .filter((s) => Number(s.is_deleted || 0) === 0 && Number(s.id) !== Number(selectedSched.id) && s.status !== 'paid')
+      .sort((a, b) => {
+        const aAfter = Number(a.installment_number || 0) > selInstNo ? 0 : 1;
+        const bAfter = Number(b.installment_number || 0) > selInstNo ? 0 : 1;
+        if (aAfter !== bAfter) return aAfter - bAfter;
+        const dA = String(a.due_date || '');
+        const dB = String(b.due_date || '');
+        if (dA !== dB) return dA.localeCompare(dB);
+        const iA = Number(a.installment_number || 0);
+        const iB = Number(b.installment_number || 0);
+        if (iA !== iB) return iA - iB;
+        return Number(a.id || 0) - Number(b.id || 0);
+      });
+
+    for (const s of others) {
+      if (remaining <= 0.005) break;
+      if (skipScheduleIds && skipScheduleIds.has(normalizeKeyId(s.id))) continue;
+      const sDue = Number(s.amount_due || 0);
+      const sPaid = Number(s.amount_paid || 0);
+      const sRem = Math.max(0, round2(sDue - sPaid));
+      if (sRem <= 0.005) continue;
+      const alloc = Math.min(remaining, sRem);
+      remaining = round2(remaining - alloc);
+      const sNewPaid = round2(sPaid + alloc);
+      s.amount_paid = sNewPaid;
+      s.status = computeEmiScheduleStatus(sNewPaid, sDue);
+      s.paid_date = paymentDate;
+      s.is_provisional = true;
+      s.provisional_tx_id = clientTxId;
+      totalApplied = round2(totalApplied + alloc);
+    }
+  }
+
+  return {
+    surplusToExcess: Math.max(0, round2(remaining)),
+    totalAppliedToSchedules: totalApplied,
+  };
+}
+
 /**
  * Pure, non-destructive financial projection engine:
  * Authoritative Cached Server Data + Unresolved Pending Queue = Local Provisional Projection.
@@ -38,6 +192,7 @@ export function projectOfflineFinancialState({
   customers = [],
   bulkSummaries = [],
   queueItems = [],
+  appSettings = {},
   collectorName = 'Offline Agent',
 }) {
   const loanMap = new Map();
@@ -80,6 +235,7 @@ export function projectOfflineFinancialState({
     .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
 
   const projectedCollectionsByLoan = new Map();
+  const projectedDisbursementsByLoan = new Map();
   const projectedBulkSummaries = [...bulkSummaries];
   const appliedTxIds = new Set();
 
@@ -88,8 +244,8 @@ export function projectOfflineFinancialState({
     const payload = item.payload || {};
 
     if (item.entity_type === 'collection' && item.endpoint === '/collections') {
-      const loanId = Number(payload.loan_id);
-      const schedId = Number(payload.emi_schedule_id);
+      const loanId = normalizeKeyId(payload.loan_id);
+      const schedId = normalizeKeyId(payload.emi_schedule_id);
       const loan = loanMap.get(loanId);
       const sched = schedMap.get(schedId);
       if (!loan || !sched || Number(loan.is_deleted || 0) !== 0 || Number(sched.is_deleted || 0) !== 0) {
@@ -108,25 +264,20 @@ export function projectOfflineFinancialState({
       const currentExcess = Number(loan.excess_balance || 0);
       if (amtExcess > 0 && amtExcess > currentExcess + 0.01) continue;
 
-      const emiPayment = Math.max(0, amtReceived - docCharges);
-      const remDue = Math.max(0, Number(sched.amount_due) - Number(sched.amount_paid));
-      const paidToSchedule = Math.min(emiPayment, remDue);
-      const surplusOverpaid = Math.max(0, emiPayment - remDue);
+      const emiPayment = Math.max(0, round2(amtReceived - docCharges));
+      const loanScheds = schedsByLoan.get(loanId) || [];
+      const { surplusToExcess, totalAppliedToSchedules } = allocateOfflineEmiPayment(
+        sched,
+        loanScheds,
+        emiPayment,
+        payload.payment_date,
+        item.client_tx_id
+      );
 
-      const newPaidAmount = round2(Number(sched.amount_paid) + paidToSchedule);
-      const newStatus = newPaidAmount >= Number(sched.amount_due) - 0.01 ? 'paid' : 'partially_paid';
-
-      sched.amount_paid = newPaidAmount;
-      sched.status = newStatus;
-      sched.paid_date = payload.payment_date;
-      sched.is_provisional = true;
-      sched.provisional_tx_id = item.client_tx_id;
-
-      loan.excess_balance = round2(Math.max(0, currentExcess - amtExcess + surplusOverpaid));
+      loan.excess_balance = round2(Math.max(0, currentExcess - amtExcess + surplusToExcess));
       loan.is_provisional = true;
       loan.provisional_tx_ids = [...(loan.provisional_tx_ids || []), item.client_tx_id];
 
-      const loanScheds = schedsByLoan.get(loanId) || [];
       if (loanScheds.length > 0 && loanScheds.every((s) => Number(s.is_deleted || 0) === 0 && s.status === 'paid')) {
         loan.status = 'completed';
       }
@@ -143,6 +294,7 @@ export function projectOfflineFinancialState({
         amount_upi: amtUpi,
         amount_excess: amtExcess,
         document_charges: docCharges,
+        emi_applied_amount: totalAppliedToSchedules,
         payment_mode: payload.payment_mode,
         payment_date: payload.payment_date,
         remarks: payload.remarks || null,
@@ -171,8 +323,8 @@ export function projectOfflineFinancialState({
       // Pre-validate entire bulk batch so we never partially project an invalid bulk tx
       const tempExcessByLoan = new Map();
       for (const p of payments) {
-        const lid = Number(p.loan_id);
-        const sid = Number(p.emi_schedule_id);
+        const lid = normalizeKeyId(p.loan_id);
+        const sid = normalizeKeyId(p.emi_schedule_id);
         const amt = Number(p.amount_received || 0);
         const doc = Math.max(0, Number(p.document_charges || 0));
         const pExcess = Number(p.amount_excess || 0);
@@ -205,14 +357,14 @@ export function projectOfflineFinancialState({
 
       for (let i = 0; i < numPayments; i += 1) {
         const p = payments[i];
-        const lid = Number(p.loan_id);
-        const sid = Number(p.emi_schedule_id);
+        const lid = normalizeKeyId(p.loan_id);
+        const sid = normalizeKeyId(p.emi_schedule_id);
         const amt = Number(p.amount_received || 0);
         const doc = Math.max(0, Number(p.document_charges || 0));
         let pExcess = Number(p.amount_excess || 0);
         const loan = loanMap.get(lid);
         const sched = schedMap.get(sid);
-        const cust = customerMap.get(Number(loan.customer_id));
+        const cust = customerMap.get(normalizeKeyId(loan.customer_id));
 
         let pCash = 0;
         let pUpi = 0;
@@ -238,19 +390,18 @@ export function projectOfflineFinancialState({
           pUpi = Math.max(0, round2(amt - pCash));
         }
 
-        const emiPayment = Math.max(0, amt - doc);
-        const remDue = Math.max(0, Number(sched.amount_due) - Number(sched.amount_paid));
-        const paidToSchedule = Math.min(emiPayment, remDue);
-        const surplusOverpaid = Math.max(0, emiPayment - remDue);
+        const emiPayment = Math.max(0, round2(amt - doc));
+        const loanScheds = schedsByLoan.get(lid) || [];
+        const { surplusToExcess, totalAppliedToSchedules } = allocateOfflineEmiPayment(
+          sched,
+          loanScheds,
+          emiPayment,
+          payload.payment_date,
+          item.client_tx_id,
+          seenScheds
+        );
 
-        const newPaidAmount = round2(Number(sched.amount_paid) + paidToSchedule);
-        sched.amount_paid = newPaidAmount;
-        sched.status = newPaidAmount >= Number(sched.amount_due) - 0.01 ? 'paid' : 'partially_paid';
-        sched.paid_date = payload.payment_date;
-        sched.is_provisional = true;
-        sched.provisional_tx_id = item.client_tx_id;
-
-        loan.excess_balance = round2(Math.max(0, Number(loan.excess_balance || 0) - pExcess + surplusOverpaid));
+        loan.excess_balance = round2(Math.max(0, Number(loan.excess_balance || 0) - pExcess + surplusToExcess));
         loan.is_provisional = true;
         loan.provisional_tx_ids = [...(loan.provisional_tx_ids || []), item.client_tx_id];
         touchedLoanIds.add(lid);
@@ -266,6 +417,7 @@ export function projectOfflineFinancialState({
           amount_upi: pUpi,
           amount_excess: pExcess,
           document_charges: doc,
+          emi_applied_amount: totalAppliedToSchedules,
           payment_mode: payload.payment_mode,
           payment_date: payload.payment_date,
           created_at: item.created_at,
@@ -346,19 +498,20 @@ export function projectOfflineFinancialState({
         sync_status: item.status,
         client_tx_id: item.client_tx_id,
       });
-      const count = Math.max(0, Number(payload.no_of_count || 0));
-      const stepDays = payload.loan_type === 'monthly' ? 30 : 7;
-      const baseDate = payload.start_date ? new Date(payload.start_date) : new Date();
+      const dueDates = generateOfflineScheduleDates(
+        payload.loan_type || 'weekly',
+        payload.start_date || formatYmd(new Date()),
+        Number(payload.no_of_count || 0),
+        appSettings
+      );
       const provScheds = [];
-      for (let i = 0; i < count; i += 1) {
-        const d = new Date(baseDate.getTime());
-        d.setDate(d.getDate() + i * stepDays);
+      for (let i = 0; i < dueDates.length; i += 1) {
         const schedId = `provisional:${item.client_tx_id}:emi:${i + 1}`;
         const schedObj = {
           id: schedId,
           loan_id: provId,
           installment_number: i + 1,
-          due_date: Number.isNaN(d.getTime()) ? payload.start_date : d.toISOString().slice(0, 10),
+          due_date: dueDates[i],
           amount_due: Number(payload.emi_amount || 0),
           amount_paid: 0,
           status: 'pending',
@@ -424,6 +577,59 @@ export function projectOfflineFinancialState({
         }
       }
       appliedTxIds.add(item.client_tx_id);
+    } else if (item.entity_type === 'disburse_loan') {
+      const m = String(item.endpoint || '').match(/^\/loans\/([^/?]+)\/disburse/);
+      const targetId = m ? normalizeKeyId(m[1]) : null;
+      const loan = targetId != null ? loanMap.get(targetId) : null;
+      if (loan) {
+        const disbAmt = Number(payload.disbursed_amount || 0);
+        const docCharges = Number(payload.document_charges || 0);
+        const newEmi = Number(payload.new_emi_amount || loan.emi_amount || 0);
+        const disbDate = payload.disbursed_date || formatYmd(new Date());
+        const prevDisb = Number(loan.disbursed_amount || 0);
+        const newTotalDisb = round2(prevDisb + disbAmt);
+        const eligible = Number(loan.loan_amount || 0);
+        const customRem = payload.remaining_balance != null && payload.remaining_balance !== ''
+          ? Math.max(0, Number(payload.remaining_balance))
+          : Math.max(0, round2(eligible - newTotalDisb));
+        const disbStatus = customRem <= 0 ? 'fully_disbursed' : 'partially_disbursed';
+
+        loan.disbursed_amount = newTotalDisb;
+        loan.disbursed_date = disbDate;
+        loan.emi_amount = newEmi;
+        loan.document_charges = round2(Number(loan.document_charges || 0) + docCharges);
+        loan.status = loan.status === 'completed' ? 'completed' : 'active';
+        loan.disbursement_status = disbStatus;
+        loan.is_provisional = true;
+        loan.provisional_tx_ids = [...(loan.provisional_tx_ids || []), item.client_tx_id];
+
+        const loanScheds = schedsByLoan.get(targetId) || [];
+        for (const s of loanScheds) {
+          if (Number(s.is_deleted || 0) === 0 && s.status !== 'paid') {
+            if (String(s.due_date || '') >= String(disbDate).slice(0, 10)) {
+              s.amount_due = newEmi;
+            } else if (loan.agreement_emi != null) {
+              s.amount_due = Number(loan.agreement_emi);
+            }
+          }
+        }
+
+        if (!projectedDisbursementsByLoan.has(targetId)) projectedDisbursementsByLoan.set(targetId, []);
+        projectedDisbursementsByLoan.get(targetId).push({
+          id: `provisional:${item.client_tx_id}`,
+          loan_id: targetId,
+          disbursed_date: disbDate,
+          disbursed_amount: disbAmt,
+          document_charges: docCharges,
+          new_emi_amount: newEmi,
+          remaining_balance: customRem,
+          remarks: payload.remarks || null,
+          is_provisional: true,
+          sync_status: item.status,
+          created_at: item.created_at,
+        });
+      }
+      appliedTxIds.add(item.client_tx_id);
     }
   }
 
@@ -433,6 +639,7 @@ export function projectOfflineFinancialState({
     schedules: Array.from(schedMap.values()),
     schedsByLoan,
     projectedCollectionsByLoan,
+    projectedDisbursementsByLoan,
     projectedBulkSummaries,
   };
 }
@@ -446,7 +653,7 @@ export function buildProvisionalReceipt({ queueItem, projectedState, collectorNa
 
   const rawItems = isBulk
     ? (projectedState.projectedBulkSummaries.find((g) => g.client_tx_id === queueItem.client_tx_id)?.items || [])
-    : (projectedState.projectedCollectionsByLoan.get(Number(payload.loan_id)) || []).filter(
+    : (projectedState.projectedCollectionsByLoan.get(normalizeKeyId(payload.loan_id)) || []).filter(
         (c) => c.client_tx_id === queueItem.client_tx_id
       );
 
@@ -463,8 +670,10 @@ export function buildProvisionalReceipt({ queueItem, projectedState, collectorNa
   const customerKeys = new Set();
 
   const items = rawItems.map((it) => {
-    const loan = loanMap.get(Number(it.loan_id)) || {};
-    const loanScheds = (schedsByLoan.get(Number(it.loan_id)) || []).filter(
+    const lidKey = normalizeKeyId(it.loan_id);
+    const sidKey = normalizeKeyId(it.emi_schedule_id);
+    const loan = loanMap.get(lidKey) || {};
+    const loanScheds = (schedsByLoan.get(lidKey) || []).filter(
       (s) => Number(s.is_deleted || 0) === 0
     );
     const totalInstallments = loanScheds.length;
@@ -472,7 +681,7 @@ export function buildProvisionalReceipt({ queueItem, projectedState, collectorNa
     const outstandingAmount = round2(
       loanScheds.reduce((sum, s) => sum + Math.max(0, Number(s.amount_due) - Number(s.amount_paid)), 0)
     );
-    const sched = loanScheds.find((s) => Number(s.id) === Number(it.emi_schedule_id));
+    const sched = loanScheds.find((s) => normalizeKeyId(s.id) === sidKey);
 
     const received = Number(it.amount_received || 0);
     const doc = Number(it.document_charges || 0);
@@ -741,11 +950,10 @@ export function searchLoansInList(allLoans, query, customerType) {
       if (!textHit) return false;
 
       if (customerType && customerType !== 'all') {
-        const codeHit = normStr(l.loan_code).includes(q);
         if (customerType === 'default' || customerType === 'normal') {
-          return l.customer_type === 'normal' || l.customer_type === 'default' || codeHit;
+          return l.customer_type === 'normal' || l.customer_type === 'default';
         }
-        return l.customer_type === customerType || codeHit;
+        return l.customer_type === customerType;
       }
       return true;
     })
@@ -797,7 +1005,7 @@ export async function hydrateOfflineCache(fetchJson, { onComplete } = {}) {
     const db = await initOfflineDb();
     if (!db) return null;
 
-    const [customersRes, loansRes, settingsRes, disbRulesRes, nomineesRes, bulkSummaryRes] =
+    const [customersRes, loansRes, settingsRes, disbRulesRes, nomineesRes, bulkSummaryRes, dashboardRes, usersRes] =
       await Promise.all([
         fetchJson('/customers?limit=all'),
         fetchJson('/loans?limit=all&include_schedules=1&include_details=1'),
@@ -805,6 +1013,8 @@ export async function hydrateOfflineCache(fetchJson, { onComplete } = {}) {
         fetchJson('/app-settings/disbursement'),
         fetchJson('/nominees?limit=all'),
         fetchJson('/collections/bulk-summary'),
+        fetchJson('/dashboard/stats').catch(() => null),
+        fetchJson('/auth/users').catch(() => null),
       ]);
 
     const customersList = Array.isArray(customersRes) ? customersRes : customersRes?.data || [];
@@ -886,6 +1096,12 @@ export async function hydrateOfflineCache(fetchJson, { onComplete } = {}) {
     metaStore.put({ key: 'appSettings', value: settingsRes ?? [], updatedAt: syncedAt });
     metaStore.put({ key: 'disbursementRules', value: Array.isArray(disbRulesRes) ? disbRulesRes : [], updatedAt: syncedAt });
     metaStore.put({ key: 'nomineesSummary', value: nomineesRes || { data: [], total: 0, summary: {} }, updatedAt: syncedAt });
+    if (dashboardRes) {
+      metaStore.put({ key: 'dashboardStats', value: { stats: dashboardRes, cachedAt: syncedAt }, updatedAt: syncedAt });
+    }
+    if (Array.isArray(usersRes)) {
+      metaStore.put({ key: 'usersList', value: usersRes, updatedAt: syncedAt });
+    }
     metaStore.put({ key: 'lastSyncAt', value: syncedAt, updatedAt: syncedAt });
 
     try {
@@ -937,6 +1153,22 @@ export async function cacheLoanDetail(loan) {
 export async function cacheDashboardStats(stats) {
   if (!stats) return;
   await setMeta('dashboardStats', { stats, cachedAt: new Date().toISOString() });
+}
+
+export async function cacheCustomersList(customersList) {
+  if (!Array.isArray(customersList)) return;
+  const db = await initOfflineDb();
+  if (!db) return;
+
+  const tx = db.transaction(STORES.CUSTOMERS, 'readwrite');
+  const custStore = tx.objectStore(STORES.CUSTOMERS);
+  await custStore.clear();
+  for (const c of customersList) {
+    if (c && c.id != null) {
+      custStore.put(c);
+    }
+  }
+  await tx.done;
 }
 
 export async function getOfflineCustomers(filters = {}) {
@@ -1013,15 +1245,16 @@ export async function getOfflineCustomers(filters = {}) {
 
 async function loadProjectedState(db) {
   const tx = db.transaction(
-    [STORES.LOANS, STORES.EMI_SCHEDULES, STORES.CUSTOMERS, STORES.COLLECTIONS_CACHE, STORES.SYNC_QUEUE],
+    [STORES.LOANS, STORES.EMI_SCHEDULES, STORES.CUSTOMERS, STORES.COLLECTIONS_CACHE, STORES.SYNC_QUEUE, STORES.META],
     'readonly'
   );
-  const [loans, schedules, customers, collCache, queueItems] = await Promise.all([
+  const [loans, schedules, customers, collCache, queueItems, appSettingsMeta] = await Promise.all([
     tx.objectStore(STORES.LOANS).getAll(),
     tx.objectStore(STORES.EMI_SCHEDULES).getAll(),
     tx.objectStore(STORES.CUSTOMERS).getAll(),
     tx.objectStore(STORES.COLLECTIONS_CACHE).getAll(),
     tx.objectStore(STORES.SYNC_QUEUE).getAll(),
+    tx.objectStore(STORES.META).get('appSettings'),
   ]);
   await tx.done;
 
@@ -1045,6 +1278,7 @@ async function loadProjectedState(db) {
     customers,
     bulkSummaries,
     queueItems,
+    appSettings: appSettingsMeta?.value || {},
     collectorName,
   });
 
@@ -1119,13 +1353,34 @@ export async function getOfflineLoanById(id) {
     }
   }
 
+  const pendingDisbursements = projected.projectedDisbursementsByLoan?.get(keyId) || [];
+  let activeDisbursements = [...(detail?.disbursements || []), ...pendingDisbursements].map((d) => ({ ...d }));
+  for (const item of queueItems) {
+    if (!UNRESOLVED_PROJECTION_STATUSES.has(item?.status)) continue;
+    if (item.entity_type === 'update_disbursement') {
+      const m = String(item.endpoint || '').match(/^\/loans\/disbursements\/([^/?]+)/);
+      const did = m ? m[1] : null;
+      if (did) {
+        activeDisbursements = activeDisbursements.map((d) =>
+          String(d.id) === did ? { ...d, ...(item.payload || {}), is_provisional: true, sync_status: item.status } : d
+        );
+      }
+    } else if (item.entity_type === 'delete_disbursement') {
+      const m = String(item.endpoint || '').match(/^\/loans\/disbursements\/([^/?]+)/);
+      const did = m ? m[1] : null;
+      if (did) {
+        activeDisbursements = activeDisbursements.filter((d) => String(d.id) !== did);
+      }
+    }
+  }
+
   return {
     ...loan,
     schedules,
     collections: activeCollections,
     cancelled_collections: cancelledCollections,
-    disbursements: detail?.disbursements || [],
-    details_cached: !!detail,
+    disbursements: activeDisbursements,
+    details_cached: !!detail || String(keyId).startsWith('provisional:'),
   };
 }
 
@@ -1139,26 +1394,34 @@ export async function searchOfflineLoans(query, customerType) {
 export async function getOfflineLoansByNominee(nomineeId) {
   const db = await initOfflineDb();
   if (!db) return [];
-  const numNomId = Number(nomineeId);
-  if (!numNomId) return [];
+  const nomKey = normalizeKeyId(nomineeId);
+  if (!nomKey) return [];
 
   const [customers, { projected }] = await Promise.all([
-    db.getAll(STORES.CUSTOMERS),
+    getOfflineCustomers(),
     loadProjectedState(db),
   ]);
 
+  const custList = Array.isArray(customers) ? customers : customers?.data || [];
+  const nomCust = custList.find((c) => String(c.id) === String(nomKey));
+  const nomName = nomCust ? normStr(nomCust.name) : '';
   const matchingCustIds = new Set(
-    customers
-      .filter((c) => Number(c.is_deleted || 0) === 0 && (Number(c.nominee_id) === numNomId || Number(c.id) === numNomId))
-      .map((c) => Number(c.id))
+    custList
+      .filter((c) => {
+        if (Number(c.is_deleted || 0) !== 0) return false;
+        if (String(c.nominee_id) === String(nomKey) || String(c.id) === String(nomKey)) return true;
+        if (!c.nominee_id && nomName && normStr(c.nominee_name) === nomName) return true;
+        return false;
+      })
+      .map((c) => String(c.id))
   );
 
   return projected.loans
-    .filter((l) => Number(l.is_deleted || 0) === 0 && l.status === 'active' && matchingCustIds.has(Number(l.customer_id)))
-    .sort((a, b) => Number(b.id) - Number(a.id))
+    .filter((l) => Number(l.is_deleted || 0) === 0 && l.status === 'active' && matchingCustIds.has(String(l.customer_id)))
+    .sort((a, b) => compareValues(b.id, a.id, 'asc'))
     .map((l) => ({
       ...l,
-      schedules: (projected.schedsByLoan.get(Number(l.id)) || [])
+      schedules: (projected.schedsByLoan.get(normalizeKeyId(l.id)) || [])
         .filter((s) => Number(s.is_deleted || 0) === 0)
         .sort((a, b) => Number(a.installment_number) - Number(b.installment_number)),
     }));
@@ -1238,16 +1501,18 @@ export async function getOfflineNomineeCustomers(params = {}) {
   const db = await initOfflineDb();
   if (!db) return { data: [], total: 0 };
 
-  const [customers, loans] = await Promise.all([
-    db.getAll(STORES.CUSTOMERS),
-    db.getAll(STORES.LOANS),
+  const [customersRes, { projected }] = await Promise.all([
+    getOfflineCustomers(),
+    loadProjectedState(db),
   ]);
+  const customers = Array.isArray(customersRes) ? customersRes : customersRes?.data || [];
+  const loans = projected.loans;
 
   const parsedIds = String(params.nominee_ids || '')
     .split(',')
-    .map((v) => Number(v.trim()))
-    .filter((v) => v > 0);
-  const singleId = params.nominee_id && Number(params.nominee_id) > 0 ? Number(params.nominee_id) : null;
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const singleId = params.nominee_id ? String(params.nominee_id).trim() : null;
   const nomName = normStr(params.nominee_name);
 
   if (parsedIds.length === 0 && !singleId && !nomName) {
@@ -1257,7 +1522,7 @@ export async function getOfflineNomineeCustomers(params = {}) {
   const loansByCust = new Map();
   for (const l of loans) {
     if (Number(l.is_deleted || 0) !== 0) continue;
-    const cid = Number(l.customer_id);
+    const cid = String(l.customer_id);
     if (!loansByCust.has(cid)) loansByCust.set(cid, []);
     loansByCust.get(cid).push(l);
   }
@@ -1265,10 +1530,10 @@ export async function getOfflineNomineeCustomers(params = {}) {
   const matching = customers
     .filter((c) => {
       if (Number(c.is_deleted || 0) !== 0) return false;
-      const cidNom = Number(c.nominee_id || 0);
+      const cidNom = c.nominee_id ? String(c.nominee_id) : '';
       const cNomName = normStr(c.nominee_name);
       if (parsedIds.length > 0) {
-        return parsedIds.includes(cidNom) || (!cidNom && nomName && cNomName === nomName);
+        return (cidNom && parsedIds.includes(cidNom)) || (!cidNom && nomName && cNomName === nomName);
       }
       if (singleId) {
         return cidNom === singleId || (!cidNom && nomName && cNomName === nomName);
@@ -1277,7 +1542,7 @@ export async function getOfflineNomineeCustomers(params = {}) {
     })
     .sort((a, b) => compareValues(a.name, b.name, 'asc'))
     .map((c) => {
-      const custLoans = loansByCust.get(Number(c.id)) || [];
+      const custLoans = loansByCust.get(String(c.id)) || [];
       return {
         id: c.id,
         customer_code: c.customer_code,
@@ -1346,7 +1611,410 @@ export async function getOfflineDisbursementRules() {
   return Array.isArray(val) ? val : [];
 }
 
+export async function getOfflineUsers() {
+  const val = await getMeta('usersList');
+  return Array.isArray(val) ? val : [];
+}
+
 export async function getOfflineDashboardStats() {
   const val = await getMeta('dashboardStats');
-  return val || null;
+  if (!val || !val.stats) return null;
+  const db = await initOfflineDb();
+  if (!db) return val;
+
+  const { projected } = await loadProjectedState(db);
+  const base = JSON.parse(JSON.stringify(val.stats));
+  let extraWeeklyColl = 0;
+  let extraMonthlyColl = 0;
+  let extraWeeklyEmiApplied = 0;
+  let extraMonthlyEmiApplied = 0;
+  let extraWeeklyDisb = 0;
+  let extraMonthlyDisb = 0;
+
+  for (const [lid, colls] of projected.projectedCollectionsByLoan.entries()) {
+    const loan = projected.loanMap.get(lid);
+    const isMonthly = loan?.loan_type === 'monthly';
+    for (const c of colls) {
+      const externalAmt = Math.max(0, Number(c.amount_received || 0) - Number(c.amount_excess || 0));
+      const emiApplied = c.emi_applied_amount != null
+        ? Number(c.emi_applied_amount)
+        : Math.max(0, Number(c.amount_received || 0) - Number(c.document_charges || 0));
+      if (isMonthly) {
+        extraMonthlyColl += externalAmt;
+        extraMonthlyEmiApplied += emiApplied;
+      } else {
+        extraWeeklyColl += externalAmt;
+        extraWeeklyEmiApplied += emiApplied;
+      }
+    }
+  }
+  for (const [lid, disbs] of (projected.projectedDisbursementsByLoan || new Map()).entries()) {
+    const loan = projected.loanMap.get(lid);
+    const isMonthly = loan?.loan_type === 'monthly';
+    for (const d of disbs) {
+      const amt = Number(d.disbursed_amount || 0);
+      if (isMonthly) extraMonthlyDisb += amt;
+      else extraWeeklyDisb += amt;
+    }
+  }
+
+  base.weekly.collected = round2(Number(base.weekly?.collected || 0) + extraWeeklyColl);
+  base.weekly.pending = round2(Math.max(0, Number(base.weekly?.pending || 0) - extraWeeklyEmiApplied));
+  base.weekly.disbursed = round2(Number(base.weekly?.disbursed || 0) + extraWeeklyDisb);
+
+  base.monthly.collected = round2(Number(base.monthly?.collected || 0) + extraMonthlyColl);
+  base.monthly.pending = round2(Math.max(0, Number(base.monthly?.pending || 0) - extraMonthlyEmiApplied));
+  base.monthly.disbursed = round2(Number(base.monthly?.disbursed || 0) + extraMonthlyDisb);
+
+  base.total.collected = round2(Number(base.total?.collected || 0) + extraWeeklyColl + extraMonthlyColl);
+  base.total.pending = round2(Math.max(0, Number(base.total?.pending || 0) - extraWeeklyEmiApplied - extraMonthlyEmiApplied));
+  base.total.disbursed = round2(Number(base.total?.disbursed || 0) + extraWeeklyDisb + extraMonthlyDisb);
+
+  return { ...val, stats: base };
+}
+
+function paginateRows(rows, page, limit) {
+  const total = rows.length;
+  if (page && limit && String(limit).toLowerCase() !== 'all') {
+    const limitVal = Math.max(1, Number(limit));
+    const offsetVal = Math.max(0, (Number(page) - 1) * limitVal);
+    return { data: rows.slice(offsetVal, offsetVal + limitVal), total };
+  }
+  return { data: rows, total };
+}
+
+function collectAllActiveCollectionsFromCache(projected, collCache, customersMap) {
+  const rows = [];
+  for (const entry of collCache) {
+    if (entry.kind !== 'loan_detail' || !Array.isArray(entry.collections)) continue;
+    const loan = projected.loanMap.get(normalizeKeyId(entry.loan_id));
+    if (!loan || Number(loan.is_deleted || 0) !== 0) continue;
+    const cust = customersMap.get(String(loan.customer_id)) || {};
+    for (const c of entry.collections) {
+      rows.push({
+        ...c,
+        loan_id: loan.id,
+        loan_code: c.loan_code || loan.loan_code,
+        loan_type: c.loan_type || loan.loan_type,
+        customer_id: loan.customer_id,
+        customer_name: c.customer_name || loan.customer_name || cust.name || '',
+        customer_code: c.customer_code || loan.customer_code || cust.customer_code || '',
+        mobile: c.mobile || loan.mobile || cust.mobile || '',
+        nominee_id: cust.nominee_id || null,
+        nominee_name: c.nominee_name || loan.nominee_name || cust.nominee_name || '',
+      });
+    }
+  }
+  for (const [lid, list] of projected.projectedCollectionsByLoan.entries()) {
+    const loan = projected.loanMap.get(lid);
+    if (!loan || Number(loan.is_deleted || 0) !== 0) continue;
+    const cust = customersMap.get(String(loan.customer_id)) || {};
+    for (const c of list) {
+      rows.push({
+        ...c,
+        loan_id: loan.id,
+        loan_code: c.loan_code || loan.loan_code,
+        loan_type: c.loan_type || loan.loan_type,
+        customer_id: loan.customer_id,
+        customer_name: c.customer_name || loan.customer_name || cust.name || '',
+        customer_code: c.customer_code || loan.customer_code || cust.customer_code || '',
+        mobile: c.mobile || loan.mobile || cust.mobile || '',
+        nominee_id: cust.nominee_id || null,
+        nominee_name: c.nominee_name || loan.nominee_name || cust.nominee_name || '',
+      });
+    }
+  }
+  return rows;
+}
+
+function matchesCollectionFilters(row, filters = {}) {
+  const { startDate, endDate, loanType, customerId } = filters;
+  const pDate = String(row.payment_date || '').slice(0, 10);
+  if (startDate && pDate && pDate < String(startDate).slice(0, 10)) return false;
+  if (endDate && pDate && pDate > String(endDate).slice(0, 10)) return false;
+  if (loanType && loanType !== 'all' && row.loan_type !== loanType) return false;
+  if (customerId && String(row.customer_id) !== String(customerId)) return false;
+  return true;
+}
+
+export async function getOfflineCollectedReport(filters = {}) {
+  const db = await initOfflineDb();
+  if (!db) return { data: [], total: 0, summary: { totalCollected: 0, totalCash: 0, totalUpi: 0 } };
+  const [{ projected, collCache }, customersRes] = await Promise.all([
+    loadProjectedState(db),
+    getOfflineCustomers(),
+  ]);
+  const custList = Array.isArray(customersRes) ? customersRes : customersRes?.data || [];
+  const custMap = new Map(custList.map((c) => [String(c.id), c]));
+
+  const filtered = collectAllActiveCollectionsFromCache(projected, collCache, custMap)
+    .filter((r) => matchesCollectionFilters(r, filters))
+    .sort((a, b) => compareValues(b.payment_date || b.created_at, a.payment_date || a.created_at, 'asc'));
+
+  const summary = {
+    totalCollected: round2(filtered.reduce((s, r) => s + Math.max(0, Number(r.amount_received || 0) - Number(r.amount_excess || 0)), 0)),
+    totalCash: round2(filtered.reduce((s, r) => s + Number(r.amount_cash || 0), 0)),
+    totalUpi: round2(filtered.reduce((s, r) => s + Number(r.amount_upi || 0), 0)),
+  };
+
+  const { data, total } = paginateRows(filtered, filters.page, filters.limit);
+  return { data, total, summary, offline: true };
+}
+
+export async function getOfflineCustomerCollectedReport(filters = {}) {
+  const { data: allRows, summary: baseSummary } = await getOfflineCollectedReport({ ...filters, page: null, limit: null });
+  const byLoan = new Map();
+  const custIds = new Set();
+
+  for (const r of allRows) {
+    const key = `${r.customer_id}:${r.loan_id}`;
+    custIds.add(String(r.customer_id));
+    if (!byLoan.has(key)) {
+      byLoan.set(key, {
+        customer_id: r.customer_id,
+        customer_name: r.customer_name,
+        customer_code: r.customer_code,
+        mobile: r.mobile,
+        loan_id: r.loan_id,
+        loan_code: r.loan_code,
+        loan_type: r.loan_type,
+        total_collected: 0,
+        total_cash: 0,
+        total_upi: 0,
+        total_excess: 0,
+        payment_count: 0,
+        last_payment_date: r.payment_date,
+      });
+    }
+    const entry = byLoan.get(key);
+    entry.total_collected = round2(entry.total_collected + Math.max(0, Number(r.amount_received || 0) - Number(r.amount_excess || 0)));
+    entry.total_cash = round2(entry.total_cash + Number(r.amount_cash || 0));
+    entry.total_upi = round2(entry.total_upi + Number(r.amount_upi || 0));
+    entry.total_excess = round2(entry.total_excess + Number(r.amount_excess || 0));
+    entry.payment_count += 1;
+    if (String(r.payment_date || '') > String(entry.last_payment_date || '')) {
+      entry.last_payment_date = r.payment_date;
+    }
+  }
+
+  const rows = Array.from(byLoan.values()).sort((a, b) => compareValues(a.customer_name, b.customer_name, 'asc'));
+  const { data, total } = paginateRows(rows, filters.page, filters.limit);
+  return {
+    data,
+    total,
+    summary: {
+      totalPaidLoans: rows.length,
+      totalPaidCustomers: custIds.size,
+      totalCollectedAmount: baseSummary.totalCollected,
+      totalCash: baseSummary.totalCash,
+      totalUpi: baseSummary.totalUpi,
+    },
+    offline: true,
+  };
+}
+
+export async function getOfflineNomineeCollectedReport(filters = {}) {
+  const { data: allRows, summary: baseSummary } = await getOfflineCollectedReport({ ...filters, page: null, limit: null });
+  const byNom = new Map();
+  for (const r of allRows) {
+    const nomName = r.nominee_name || 'Unassigned';
+    const key = r.nominee_id ? `id:${r.nominee_id}` : `name:${normStr(nomName)}`;
+    if (!byNom.has(key)) {
+      byNom.set(key, {
+        nominee_key: key,
+        nominee_id: r.nominee_id || null,
+        nominee_name: nomName,
+        total_collected: 0,
+        total_cash: 0,
+        total_upi: 0,
+        payment_count: 0,
+      });
+    }
+    const entry = byNom.get(key);
+    entry.total_collected = round2(entry.total_collected + Math.max(0, Number(r.amount_received || 0) - Number(r.amount_excess || 0)));
+    entry.total_cash = round2(entry.total_cash + Number(r.amount_cash || 0));
+    entry.total_upi = round2(entry.total_upi + Number(r.amount_upi || 0));
+    entry.payment_count += 1;
+  }
+  const rows = Array.from(byNom.values()).sort((a, b) => compareValues(a.nominee_name, b.nominee_name, 'asc'));
+  const { data, total } = paginateRows(rows, filters.page, filters.limit);
+  return {
+    data,
+    total,
+    summary: {
+      totalPayingNominees: rows.length,
+      totalCollectedAmount: baseSummary.totalCollected,
+      totalCash: baseSummary.totalCash,
+      totalUpi: baseSummary.totalUpi,
+    },
+    offline: true,
+  };
+}
+
+export async function getOfflinePendingReport(filters = {}) {
+  const db = await initOfflineDb();
+  if (!db) return { data: [], total: 0, summary: { totalOutstanding: 0, totalDue: 0, totalPaid: 0 } };
+  const [{ projected }, customersRes] = await Promise.all([
+    loadProjectedState(db),
+    getOfflineCustomers(),
+  ]);
+  const custList = Array.isArray(customersRes) ? customersRes : customersRes?.data || [];
+  const custMap = new Map(custList.map((c) => [String(c.id), c]));
+
+  const { startDate, endDate, loanType, customerId } = filters;
+  const rows = [];
+  for (const s of projected.schedules) {
+    if (Number(s.is_deleted || 0) !== 0 || s.status === 'paid') continue;
+    const loan = projected.loanMap.get(normalizeKeyId(s.loan_id));
+    if (!loan || Number(loan.is_deleted || 0) !== 0 || loan.status === 'completed') continue;
+    if (loanType && loanType !== 'all' && loan.loan_type !== loanType) continue;
+    if (customerId && String(loan.customer_id) !== String(customerId)) continue;
+    const due = String(s.due_date || '').slice(0, 10);
+    if (startDate && due && due < String(startDate).slice(0, 10)) continue;
+    if (endDate && due && due > String(endDate).slice(0, 10)) continue;
+
+    const cust = custMap.get(String(loan.customer_id)) || {};
+    const outstanding = round2(Math.max(0, Number(s.amount_due || 0) - Number(s.amount_paid || 0)));
+    rows.push({
+      ...s,
+      loan_code: loan.loan_code,
+      loan_type: loan.loan_type,
+      emi_amount: loan.emi_amount,
+      customer_id: loan.customer_id,
+      customer_name: loan.customer_name || cust.name || '',
+      customer_code: loan.customer_code || cust.customer_code || '',
+      mobile: loan.mobile || cust.mobile || '',
+      outstanding_amount: outstanding,
+    });
+  }
+
+  rows.sort((a, b) => compareValues(a.due_date, b.due_date, 'asc'));
+  const summary = {
+    totalDue: round2(rows.reduce((s, r) => s + Number(r.amount_due || 0), 0)),
+    totalPaid: round2(rows.reduce((s, r) => s + Number(r.amount_paid || 0), 0)),
+    totalOutstanding: round2(rows.reduce((s, r) => s + Number(r.outstanding_amount || 0), 0)),
+  };
+  const { data, total } = paginateRows(rows, filters.page, filters.limit);
+  return { data, total, summary, offline: true };
+}
+
+export async function getOfflinePendingSummaryReport(filters = {}) {
+  const db = await initOfflineDb();
+  if (!db) return { data: [], total: 0, summary: { totalLoans: 0, totalLoanAmount: 0, totalPaid: 0, totalPending: 0 } };
+  const [{ projected }, customersRes] = await Promise.all([
+    loadProjectedState(db),
+    getOfflineCustomers(),
+  ]);
+  const custList = Array.isArray(customersRes) ? customersRes : customersRes?.data || [];
+  const custMap = new Map(custList.map((c) => [String(c.id), c]));
+  const { loanType, customerId } = filters;
+
+  const rows = [];
+  for (const loan of projected.loans) {
+    if (Number(loan.is_deleted || 0) !== 0 || loan.status === 'completed') continue;
+    if (loanType && loanType !== 'all' && loan.loan_type !== loanType) continue;
+    if (customerId && String(loan.customer_id) !== String(customerId)) continue;
+    const scheds = (projected.schedsByLoan.get(normalizeKeyId(loan.id)) || []).filter((s) => Number(s.is_deleted || 0) === 0);
+    const totalDue = round2(scheds.reduce((sum, s) => sum + Number(s.amount_due || 0), 0));
+    const totalPaid = round2(scheds.reduce((sum, s) => sum + Number(s.amount_paid || 0), 0));
+    const totalPending = round2(Math.max(0, totalDue - totalPaid));
+    if (totalPending <= 0) continue;
+
+    const cust = custMap.get(String(loan.customer_id)) || {};
+    rows.push({
+      customer_id: loan.customer_id,
+      customer_name: loan.customer_name || cust.name || '',
+      customer_code: loan.customer_code || cust.customer_code || '',
+      mobile: loan.mobile || cust.mobile || '',
+      loan_id: loan.id,
+      loan_code: loan.loan_code,
+      loan_type: loan.loan_type,
+      loan_amount: Number(loan.loan_amount || 0),
+      total_due: totalDue,
+      total_paid: totalPaid,
+      total_pending: totalPending,
+      pending_installments: scheds.filter((s) => s.status !== 'paid').length,
+    });
+  }
+
+  rows.sort((a, b) => compareValues(b.total_pending, a.total_pending, 'asc'));
+  const summary = {
+    totalLoans: rows.length,
+    totalLoanAmount: round2(rows.reduce((s, r) => s + Number(r.loan_amount || 0), 0)),
+    totalPaid: round2(rows.reduce((s, r) => s + Number(r.total_paid || 0), 0)),
+    totalPending: round2(rows.reduce((s, r) => s + Number(r.total_pending || 0), 0)),
+  };
+  const { data, total } = paginateRows(rows, filters.page, filters.limit);
+  return { data, total, summary, offline: true };
+}
+
+export async function getOfflineCancelledCollections(filters = {}) {
+  const db = await initOfflineDb();
+  if (!db) return { data: [], total: 0, summary: { total_entries: 0, total_payments: 0, total_amount: 0 } };
+  const { projected, collCache, queueItems } = await loadProjectedState(db);
+
+  const cancelledItems = [];
+  for (const entry of collCache) {
+    if (entry.kind !== 'loan_detail' || !Array.isArray(entry.cancelled_collections)) continue;
+    const loan = projected.loanMap.get(normalizeKeyId(entry.loan_id));
+    for (const c of entry.cancelled_collections) {
+      cancelledItems.push({
+        ...c,
+        loan_code: c.loan_code || loan?.loan_code || '',
+        customer_name: c.customer_name || loan?.customer_name || '',
+        customer_code: c.customer_code || loan?.customer_code || '',
+      });
+    }
+  }
+
+  for (const item of queueItems) {
+    if (!UNRESOLVED_PROJECTION_STATUSES.has(item?.status)) continue;
+    if (item.entity_type === 'delete_collection') {
+      const m = String(item.endpoint || '').match(/^\/collections\/([^/?]+)/);
+      const cid = m ? m[1] : null;
+      if (cid) {
+        cancelledItems.unshift({
+          id: cid,
+          collection_id: cid,
+          amount_received: 0,
+          cancel_reason: item.payload?.reason || null,
+          cancelled_at: item.created_at,
+          is_provisional: true,
+        });
+      }
+    }
+  }
+
+  const q = normStr(filters.search);
+  const entries = cancelledItems
+    .filter((c) => {
+      if (!q) return true;
+      return (
+        normStr(c.customer_name).includes(q) ||
+        normStr(c.customer_code).includes(q) ||
+        normStr(c.loan_code).includes(q) ||
+        normStr(c.collection_group).includes(q)
+      );
+    })
+    .map((c) => ({
+      entry_key: c.collection_group ? `bulk:${c.collection_group}` : `single:${c.id}`,
+      is_bulk: !!c.collection_group,
+      collection_id: c.id,
+      collection_group: c.collection_group || null,
+      amount_received: Number(c.amount_received || 0),
+      payment_mode: c.payment_mode || 'Cash',
+      payment_date: c.payment_date,
+      cancelled_at: c.cancelled_at || c.updated_at,
+      cancel_reason: c.cancel_reason || null,
+      is_provisional: !!c.is_provisional,
+      items: [c],
+    }));
+
+  const summary = {
+    total_entries: entries.length,
+    total_payments: entries.length,
+    total_amount: round2(entries.reduce((s, e) => s + Number(e.amount_received || 0), 0)),
+  };
+  const { data, total } = paginateRows(entries, filters.page, filters.limit);
+  return { data, total, summary, offline: true };
 }

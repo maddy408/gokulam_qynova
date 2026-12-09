@@ -193,7 +193,7 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
     setSelectedInstIds([]);
 
     try {
-      const data = await api.searchLoans(searchQuery);
+      const data = await api.searchLoans(searchQuery, customerType);
       setLoans(data);
       if (data.length === 1) {
         await selectLoan(data[0]);

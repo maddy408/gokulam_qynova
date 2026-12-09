@@ -97,6 +97,41 @@ function handleGetCustomers() {
     }
 }
 
+function findDuplicateCustomer($pdo, $name, $mobile, $aadhaarNumber, $excludeId = null) {
+    $excludeSql = $excludeId ? " AND id != ?" : "";
+    if ($mobile !== '') {
+        $sql = "SELECT id, name, customer_code FROM customers WHERE is_deleted = 0 AND TRIM(mobile) = ?{$excludeSql} LIMIT 1";
+        $params = $excludeId ? [$mobile, $excludeId] : [$mobile];
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $dup = $stmt->fetch();
+        if ($dup) {
+            return "Duplicate customer: mobile number {$mobile} is already registered to {$dup['name']} ({$dup['customer_code']})";
+        }
+    }
+    if (!empty($aadhaarNumber)) {
+        $sql = "SELECT id, name, customer_code FROM customers WHERE is_deleted = 0 AND TRIM(aadhaar_number) = ?{$excludeSql} LIMIT 1";
+        $params = $excludeId ? [$aadhaarNumber, $excludeId] : [$aadhaarNumber];
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $dup = $stmt->fetch();
+        if ($dup) {
+            return "Duplicate customer: Aadhaar number {$aadhaarNumber} is already registered to {$dup['name']} ({$dup['customer_code']})";
+        }
+    }
+    if ($mobile === '' && empty($aadhaarNumber)) {
+        $sql = "SELECT id, name, customer_code FROM customers WHERE is_deleted = 0 AND LOWER(TRIM(name)) = LOWER(TRIM(?)) AND (mobile IS NULL OR TRIM(mobile) = ''){$excludeSql} LIMIT 1";
+        $params = $excludeId ? [$name, $excludeId] : [$name];
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $dup = $stmt->fetch();
+        if ($dup) {
+            return "Duplicate customer: {$dup['name']} ({$dup['customer_code']}) already exists";
+        }
+    }
+    return null;
+}
+
 function handleCreateCustomer() {
     $payload = getAuthPayload();
     $body = getJsonBody();
@@ -138,6 +173,14 @@ function handleCreateCustomer() {
         // Lock the newest customer row so two users adding customers at the same time
         // cannot generate the same customer code
         $pdo->query("SELECT id FROM customers ORDER BY id DESC LIMIT 1 FOR UPDATE");
+
+        $dupError = findDuplicateCustomer($pdo, $name, $mobile, $aadhaar_number);
+        if ($dupError !== null) {
+            $pdo->rollBack();
+            http_response_code(409);
+            echo json_encode(["error" => $dupError]);
+            return;
+        }
 
         // Auto-resolve or create nominee customer if nominee_name is provided without nominee_id
         if (!$nominee_id && !empty($nominee_name)) {
@@ -260,6 +303,14 @@ function handleUpdateCustomer($id) {
             return;
         }
 
+        $dupError = findDuplicateCustomer($pdo, $name, $mobile, $aadhaar_number, (int)$id);
+        if ($dupError !== null) {
+            $pdo->rollBack();
+            http_response_code(409);
+            echo json_encode(["error" => $dupError]);
+            return;
+        }
+
         // Auto-resolve or create nominee customer if nominee_name is provided without nominee_id
         if (!$nominee_id && !empty($nominee_name)) {
             $findNom = $pdo->prepare("SELECT id, name FROM customers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_deleted = 0 LIMIT 1");
@@ -338,6 +389,14 @@ function handleDeleteCustomer($id) {
             $pdo->rollBack();
             http_response_code(404);
             echo json_encode(["error" => "Customer not found"]);
+            return;
+        }
+
+        $dupError = findDuplicateCustomer($pdo, $name, $mobile, $aadhaar_number, (int)$id);
+        if ($dupError !== null) {
+            $pdo->rollBack();
+            http_response_code(409);
+            echo json_encode(["error" => $dupError]);
             return;
         }
 

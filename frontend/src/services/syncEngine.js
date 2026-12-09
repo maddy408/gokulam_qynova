@@ -21,13 +21,16 @@ function isSupportedQueueOperation(method, endpoint) {
       ep === '/collections/bulk' ||
       ep === '/customers' ||
       ep === '/loans' ||
-      /^\/collections\/(?:\d+|provisional:[A-Za-z0-9-]+)\/restore$/.test(ep)
+      /^\/loans\/(?:\d+|provisional:[A-Za-z0-9-]+)\/disburse$/.test(ep) ||
+      /^\/collections\/(?:\d+|provisional:[A-Za-z0-9-]+)\/restore$/.test(ep) ||
+      /^\/collections\/bulk\/[A-Za-z0-9-]+\/restore$/.test(ep)
     );
   }
   if (m === 'PUT') {
     return (
       /^\/customers\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
       /^\/loans\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
+      /^\/loans\/disbursements\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
       /^\/collections\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
       /^\/collections\/bulk\/[A-Za-z0-9-]+$/.test(ep)
     );
@@ -36,11 +39,25 @@ function isSupportedQueueOperation(method, endpoint) {
     return (
       /^\/customers\/(?:\d+|provisional:[A-Za-z0-9-]+)(?:\?.*)?$/.test(ep) ||
       /^\/loans\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
+      /^\/loans\/disbursements\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
       /^\/collections\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
       /^\/collections\/bulk\/[A-Za-z0-9-]+$/.test(ep)
     );
   }
   return false;
+}
+
+function registerProvisionalLoanMappings(map, clientTxId, responseData) {
+  if (!clientTxId || responseData?.loan_id == null) return;
+  const provLoanKey = `provisional:${clientTxId}`;
+  map.set(provLoanKey, responseData.loan_id);
+  if (Array.isArray(responseData.schedules)) {
+    for (const s of responseData.schedules) {
+      if (s?.id != null && s?.installment_number != null) {
+        map.set(`${provLoanKey}:emi:${s.installment_number}`, Number(s.id));
+      }
+    }
+  }
 }
 
 function buildProvisionalIdMap(items) {
@@ -51,12 +68,14 @@ function buildProvisionalIdMap(items) {
     if (item.entity_type === 'customer' && item.server_response?.customer?.id != null) {
       map.set(key, item.server_response.customer.id);
     } else if (item.entity_type === 'loan' && item.server_response?.loan_id != null) {
-      map.set(key, item.server_response.loan_id);
+      registerProvisionalLoanMappings(map, item.client_tx_id, item.server_response);
     } else if (item.entity_type === 'collection' && item.server_response?.collection_id != null) {
       map.set(key, item.server_response.collection_id);
     } else if (item.entity_type === 'bulk_collection' && item.server_response?.bulk_group) {
       const shortHex = String(item.client_tx_id).replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || '000000';
       map.set(`OFFLINE-BULK-${shortHex}`, item.server_response.bulk_group);
+    } else if (item.entity_type === 'disburse_loan' && item.server_response?.disbursement_id != null) {
+      map.set(key, item.server_response.disbursement_id);
     }
   }
   return map;
@@ -194,6 +213,79 @@ export async function discardQueueItem(clientTxId, { confirmed = false } = {}) {
   return true;
 }
 
+/**
+ * Transitions a FAILED, CONFLICT, or PAUSED transaction back to PENDING
+ * and triggers an immediate sync attempt if online.
+ */
+export async function retryQueueItem(clientTxId, options = {}) {
+  const userId = getActiveUserId();
+  if (!userId || !clientTxId) return null;
+  const db = await initOfflineDb(userId);
+  if (!db) return null;
+
+  const tx = db.transaction(STORES.SYNC_QUEUE, 'readwrite');
+  const store = tx.objectStore(STORES.SYNC_QUEUE);
+  const existing = await store.get(clientTxId);
+  if (!existing) {
+    await tx.done;
+    return null;
+  }
+  if (
+    existing.status !== TX_STATUS.FAILED &&
+    existing.status !== TX_STATUS.CONFLICT &&
+    existing.status !== TX_STATUS.PAUSED
+  ) {
+    await tx.done;
+    return null;
+  }
+
+  await store.put({
+    ...existing,
+    status: TX_STATUS.PENDING,
+    next_retry_at: null,
+    last_error: 'Queued for manual retry.',
+  });
+  await tx.done;
+  await refreshOfflineMeta();
+
+  const { isOnline } = getNetworkStatusSnapshot();
+  if (isOnline && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+    return processSyncQueue({ ...options, force: true });
+  }
+  return { processed: 0, synced: 0, skipped: true, reason: 'offline' };
+}
+
+/**
+ * Prunes old SYNCED records from SYNC_QUEUE while keeping recent ones for receipt lookup.
+ */
+export async function pruneSyncedQueueItems({ maxKeep = 50, maxAgeDays = 7 } = {}) {
+  const userId = getActiveUserId();
+  if (!userId) return 0;
+  const db = await initOfflineDb(userId);
+  if (!db) return 0;
+
+  const items = await getSyncQueueItems(userId);
+  const syncedItems = items
+    .filter((it) => it.status === TX_STATUS.SYNCED)
+    .sort((a, b) => String(b.synced_at || b.created_at || '').localeCompare(String(a.synced_at || a.created_at || '')));
+
+  if (syncedItems.length <= maxKeep) return 0;
+  const cutoffMs = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
+  const toDelete = syncedItems.slice(maxKeep).filter((it) => {
+    const ts = Date.parse(it.synced_at || it.created_at || '');
+    return Number.isNaN(ts) || ts < cutoffMs;
+  });
+
+  if (toDelete.length === 0) return 0;
+  const tx = db.transaction(STORES.SYNC_QUEUE, 'readwrite');
+  const store = tx.objectStore(STORES.SYNC_QUEUE);
+  for (const it of toDelete) {
+    store.delete(it.client_tx_id);
+  }
+  await tx.done;
+  return toDelete.length;
+}
+
 function decodeJwtUserId(token) {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
@@ -241,11 +333,18 @@ function extractLoanIds(item) {
       if (p?.loan_id != null) ids.add(String(p.loan_id));
     }
   } else if (
-    (item?.entity_type === 'update_loan' || item?.entity_type === 'delete_loan') &&
+    (item?.entity_type === 'update_loan' ||
+      item?.entity_type === 'delete_loan' ||
+      item?.entity_type === 'disburse_loan') &&
     typeof item?.endpoint === 'string'
   ) {
     const m = item.endpoint.match(/^\/loans\/([^/?]+)/);
     if (m) ids.add(m[1]);
+  } else if (
+    (item?.entity_type === 'update_disbursement' || item?.entity_type === 'delete_disbursement') &&
+    item?.payload?.loan_id != null
+  ) {
+    ids.add(String(item.payload.loan_id));
   }
   return Array.from(ids);
 }
@@ -264,9 +363,19 @@ function extractDependencyKeys(item) {
     if (bm) keys.push(`bulk:${bm[1]}`);
     const colm = item.endpoint.match(/^\/collections\/([^/?]+)/);
     if (colm && colm[1] !== 'bulk') keys.push(`collection:${colm[1]}`);
+    const dm = item.endpoint.match(/^\/loans\/disbursements\/([^/?]+)/);
+    if (dm) keys.push(`disbursement:${dm[1]}`);
   }
   if (item?.payload?.customer_id != null) {
     keys.push(`customer:${item.payload.customer_id}`);
+  }
+  if (item?.payload?.emi_schedule_id != null) {
+    keys.push(`schedule:${item.payload.emi_schedule_id}`);
+  }
+  if (Array.isArray(item?.payload?.payments)) {
+    for (const p of item.payload.payments) {
+      if (p?.emi_schedule_id != null) keys.push(`schedule:${p.emi_schedule_id}`);
+    }
   }
   return keys;
 }
@@ -450,12 +559,14 @@ export async function processSyncQueue(options = {}) {
           if (item.entity_type === 'customer' && responseData?.customer?.id != null) {
             provisionalIdMap.set(`provisional:${item.client_tx_id}`, responseData.customer.id);
           } else if (item.entity_type === 'loan' && responseData?.loan_id != null) {
-            provisionalIdMap.set(`provisional:${item.client_tx_id}`, responseData.loan_id);
+            registerProvisionalLoanMappings(provisionalIdMap, item.client_tx_id, responseData);
           } else if (item.entity_type === 'collection' && responseData?.collection_id != null) {
             provisionalIdMap.set(`provisional:${item.client_tx_id}`, responseData.collection_id);
           } else if (item.entity_type === 'bulk_collection' && responseData?.bulk_group) {
             const shortHex = String(item.client_tx_id).replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || '000000';
             provisionalIdMap.set(`OFFLINE-BULK-${shortHex}`, responseData.bulk_group);
+          } else if (item.entity_type === 'disburse_loan' && responseData?.disbursement_id != null) {
+            provisionalIdMap.set(`provisional:${item.client_tx_id}`, responseData.disbursement_id);
           }
 
           try {
@@ -590,6 +701,10 @@ export async function processSyncQueue(options = {}) {
         } catch {
           // Keep reconciliationPending = true so next online sync retries hydration
         }
+      }
+
+      if (synced > 0) {
+        await pruneSyncedQueueItems().catch(() => {});
       }
 
       return { processed, synced, failed, conflicted, stoppedReason };

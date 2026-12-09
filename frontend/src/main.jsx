@@ -5,13 +5,18 @@ import './index.css'
 import App from './App.jsx'
 import { LanguageProvider } from './i18n/LanguageContext'
 import { initOfflineDb } from './services/offlineDb'
+import { isSyncing } from './services/syncEngine'
 
 initOfflineDb();
 
 const updateSW = registerSW({
   immediate: true,
   onNeedRefresh() {
-    updateSW(true);
+    if (!isSyncing()) {
+      updateSW(true);
+    } else {
+      console.info('Service Worker update deferred while offline sync is in progress.');
+    }
   },
   onOfflineReady() {
     console.info('App is ready for offline use.');
