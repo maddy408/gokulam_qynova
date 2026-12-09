@@ -808,12 +808,12 @@ export const en = {
   downloadPdf: 'Download PDF',
 };
 
-const isDevEnv = 
-  import.meta.env.DEV || 
+const isDevEnv =
+  import.meta.env.DEV ||
   (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.includes('devapi')) ||
   (typeof window !== 'undefined' && (
-    window.location.hostname.includes('dev.gokulfinance.qynova.in') || 
-    window.location.hostname.includes('localhost') || 
+    window.location.hostname.includes('dev.gokulfinance.qynova.in') ||
+    window.location.hostname.includes('localhost') ||
     window.location.hostname.includes('127.0.0.1')
   ));
 

@@ -1985,3 +1985,44 @@ th.sortable-header:hover .sort-icon,
     overflow: auto;
   }
 }
+
+/* Settings Page Responsive Full-Width Layout */
+.settings-page-layout {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.settings-page-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.settings-page-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.settings-receipt-preview {
+  width: 100%;
+  height: 560px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-sm);
+  background: #fff;
+  display: block;
+}
+
+@media (max-width: 1024px) {
+  .settings-page-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-receipt-preview {
+    height: 440px;
+  }
+}

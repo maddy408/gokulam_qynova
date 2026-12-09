@@ -281,7 +281,7 @@ export default function App() {
       <SyncQueueModal
         isOpen={showSyncModal}
         onClose={() => setShowSyncModal(false)}
-        onQueueChanged={() => api.syncOfflineCache().catch(() => {})}
+        onQueueChanged={() => api.syncOfflineCache().catch(() => { })}
       />
     </div>
   );
