@@ -1969,9 +1969,13 @@ export async function getOfflineCancelledCollections(filters = {}) {
     for (const c of entry.cancelled_collections) {
       cancelledItems.push({
         ...c,
+        loan_id: c.loan_id || entry.loan_id || loan?.id || null,
         loan_code: c.loan_code || loan?.loan_code || '',
+        customer_id: c.customer_id || loan?.customer_id || null,
         customer_name: c.customer_name || loan?.customer_name || '',
         customer_code: c.customer_code || loan?.customer_code || '',
+        mobile: c.mobile || loan?.mobile || '',
+        is_deleted: c.is_deleted ?? 1,
       });
     }
   }
@@ -1988,6 +1992,7 @@ export async function getOfflineCancelledCollections(filters = {}) {
           amount_received: 0,
           cancel_reason: item.payload?.reason || null,
           cancelled_at: item.created_at,
+          is_deleted: 1,
           is_provisional: true,
         });
       }
@@ -1995,33 +2000,69 @@ export async function getOfflineCancelledCollections(filters = {}) {
   }
 
   const q = normStr(filters.search);
-  const entries = cancelledItems
-    .filter((c) => {
-      if (!q) return true;
-      return (
-        normStr(c.customer_name).includes(q) ||
-        normStr(c.customer_code).includes(q) ||
-        normStr(c.loan_code).includes(q) ||
-        normStr(c.collection_group).includes(q)
-      );
-    })
-    .map((c) => ({
-      entry_key: c.collection_group ? `bulk:${c.collection_group}` : `single:${c.id}`,
-      is_bulk: !!c.collection_group,
-      collection_id: c.id,
-      collection_group: c.collection_group || null,
-      amount_received: Number(c.amount_received || 0),
-      payment_mode: c.payment_mode || 'Cash',
-      payment_date: c.payment_date,
-      cancelled_at: c.cancelled_at || c.updated_at,
-      cancel_reason: c.cancel_reason || null,
-      is_provisional: !!c.is_provisional,
-      items: [c],
-    }));
+  const filteredItems = cancelledItems.filter((c) => {
+    if (!q) return true;
+    return (
+      normStr(c.customer_name).includes(q) ||
+      normStr(c.customer_code).includes(q) ||
+      normStr(c.loan_code).includes(q) ||
+      normStr(c.collection_group).includes(q)
+    );
+  });
+
+  const groupedMap = new Map();
+  for (const c of filteredItems) {
+    const entryKey = c.collection_group ? `bulk:${c.collection_group}` : `single:${c.id}`;
+    if (!groupedMap.has(entryKey)) groupedMap.set(entryKey, []);
+    groupedMap.get(entryKey).push(c);
+  }
+
+  const entries = Array.from(groupedMap.entries()).map(([entryKey, items]) => {
+    const first = items[0];
+    const isBulk = !!first.collection_group;
+    const customerKeys = new Set(
+      items.map((it) => it.customer_id || it.customer_code || it.customer_name).filter(Boolean)
+    );
+    const loanKeys = new Set(
+      items.map((it) => it.loan_id || it.loan_code).filter(Boolean)
+    );
+    const receiptNo = isBulk
+      ? first.collection_group
+      : (Number.isFinite(Number(first.id))
+        ? `RCT-${String(Number(first.id)).padStart(6, '0')}`
+        : String(first.id || ''));
+
+    return {
+      entry_key: entryKey,
+      is_bulk: isBulk,
+      collection_id: first.id,
+      collection_group: first.collection_group || null,
+      receipt_no: receiptNo,
+      status: items.some((it) => Number(it.is_deleted ?? 1) === 1) ? 'cancelled' : 'restored',
+      payment_count: items.length,
+      loan_count: loanKeys.size || 1,
+      customer_count: customerKeys.size,
+      amount_received: round2(items.reduce((s, it) => s + Number(it.amount_received || 0), 0)),
+      document_charges: round2(items.reduce((s, it) => s + Number(it.document_charges || 0), 0)),
+      payment_mode: first.payment_mode || 'Cash',
+      payment_date: first.payment_date,
+      remarks: first.remarks || null,
+      cancelled_at: first.cancelled_at || first.updated_at,
+      cancelled_by_name: first.cancelled_by_name || null,
+      restored_at: first.restored_at || null,
+      restored_by_name: first.restored_by_name || null,
+      collector_name: first.collector_name || null,
+      paid_by_nominee_name: first.paid_by_nominee_name || null,
+      cancel_reason: first.cancel_reason || null,
+      is_provisional: items.some((it) => !!it.is_provisional),
+      can_restore: items.some((it) => !!it.can_restore),
+      items,
+    };
+  });
 
   const summary = {
     total_entries: entries.length,
-    total_payments: entries.length,
+    total_payments: entries.reduce((s, e) => s + Number(e.payment_count || 0), 0),
     total_amount: round2(entries.reduce((s, e) => s + Number(e.amount_received || 0), 0)),
   };
   const { data, total } = paginateRows(entries, filters.page, filters.limit);
