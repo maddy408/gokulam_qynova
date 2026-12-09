@@ -1,9 +1,9 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { api } from './services/api';
 import { useLanguage } from './i18n/LanguageContext';
 import LoginPage from './pages/LoginPage';
 import CollectionPage from './pages/CollectionPage';
-import { Landmark, UserPlus, UserCheck, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe, Ban } from 'lucide-react';
+import { Landmark, UserPlus, UserCheck, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe, Ban, Menu, X } from 'lucide-react';
 import NetworkStatusBadge from './components/NetworkStatusBadge';
 import SyncQueueModal from './components/SyncQueueModal';
 import { refreshOfflineMeta, subscribeNetworkStatus } from './services/networkStatus';
@@ -25,6 +25,28 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(api.getCurrentUser());
   const [showSyncModal, setShowSyncModal] = useState(false);
   const [syncBanner, setSyncBanner] = useState(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const headerRef = useRef(null);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const handleOutsideClick = (event) => {
+      if (headerRef.current && !headerRef.current.contains(event.target)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [mobileMenuOpen]);
 
   const handleSyncOutcome = (res) => {
     if (!res) return;
@@ -95,6 +117,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    setMobileMenuOpen(false);
     await api.logout();
     setAuthenticated(false);
     setCurrentUser(null);
@@ -154,106 +177,87 @@ export default function App() {
     return role;
   };
 
+  const navItems = [
+    { id: 'collection', label: t.navBarCollection || t.navCollection, icon: Receipt },
+    { id: 'special_collection', label: t.navBarSpecialCollection || t.navSpecialCollection, icon: Sparkles },
+    { id: 'dashboard', label: t.navBarDashboard || t.navDashboard, icon: LayoutGrid },
+    { id: 'customer', label: t.navBarCustomers || t.navCustomers, icon: UserPlus },
+    { id: 'nominees', label: t.navBarSpecialCustomers || t.navSpecialCustomers || t.navNominees, icon: UserCheck },
+    { id: 'loan', label: t.navBarLoans || t.navLoans, icon: FilePlus2 },
+    { id: 'reports', label: t.navBarReports || t.navReports, icon: Users },
+    { id: 'cancelled', label: t.navBarCancelled || t.navCancelled, icon: Ban },
+    ...(currentUser
+      ? [{ id: 'settings', label: t.navBarSettings || t.navSettings, icon: Settings }]
+      : []),
+  ];
+
+  const handleNavSelect = (pageId) => {
+    setCurrentPage(pageId);
+    setMobileMenuOpen(false);
+  };
+
   return (
     <div className="app-container">
       {/* Header / Nav */}
-      <header className="app-header no-print">
-        <div className="brand" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <span className="brand-icon" style={{ display: 'flex', alignItems: 'center' }}>
-            <img src="/logo.png" alt="Logo" style={{ height: '32px', width: 'auto', objectFit: 'contain' }} />
-          </span>
-          <span>{t.brandName}</span>
-        </div>
-
-        <nav className="nav-links">
-          <button
-            className={`nav-item ${currentPage === 'collection' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('collection')}
-          >
-            <Receipt size={18} /> {t.navCollection}
-          </button>
-          <button
-            className={`nav-item ${currentPage === 'special_collection' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('special_collection')}
-          >
-            <Sparkles size={18} /> {t.navSpecialCollection}
-          </button>
-          <button
-            className={`nav-item ${currentPage === 'dashboard' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('dashboard')}
-          >
-            <LayoutGrid size={18} /> {t.navDashboard}
-          </button>
-          <button
-            className={`nav-item ${currentPage === 'customer' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('customer')}
-          >
-            <UserPlus size={18} /> {t.navCustomers}
-          </button>
-          <button
-            className={`nav-item ${currentPage === 'nominees' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('nominees')}
-          >
-            <UserCheck size={18} /> {t.navSpecialCustomers || t.navNominees}
-          </button>
-          <button
-            className={`nav-item ${currentPage === 'loan' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('loan')}
-          >
-            <FilePlus2 size={18} /> {t.navLoans}
-          </button>
-          <button
-            className={`nav-item ${currentPage === 'reports' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('reports')}
-          >
-            <Users size={18} /> {t.navReports}
-          </button>
-          <button
-            className={`nav-item ${currentPage === 'cancelled' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('cancelled')}
-          >
-            <Ban size={18} /> {t.navCancelled}
-          </button>
-          {currentUser && (
+      <header className="app-header no-print" ref={headerRef}>
+        <div className="header-top">
+          <div className="header-left">
             <button
-              className={`nav-item ${currentPage === 'settings' ? 'active' : ''}`}
-              onClick={() => setCurrentPage('settings')}
+              type="button"
+              className="hamburger-btn"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
             >
-              <Settings size={18} /> {t.navSettings}
+              {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
-          )}
-        </nav>
-
-        <div className="user-info" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <NetworkStatusBadge onOpenQueueModal={() => setShowSyncModal(true)} />
-          {/* Language Selector */}
-          <div className="language-selector" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'var(--bg-tertiary)', padding: '0.25rem 0.6rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)' }}>
-            <Globe size={16} style={{ color: 'var(--primary)' }} />
-            <select
-              value={lang}
-              onChange={(e) => setLang(e.target.value)}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-primary)',
-                fontWeight: 600,
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                outline: 'none'
-              }}
-            >
-              <option value="ta">தமிழ்</option>
-              <option value="en">English</option>
-            </select>
+            <div className="brand">
+              <span className="brand-icon">
+                <img src="/logo.png" alt="Logo" className="brand-logo-img" />
+              </span>
+              <span>{t.brandName}</span>
+            </div>
           </div>
 
-          <span className="user-badge" style={{ textTransform: 'capitalize' }}>
-            {currentUser ? `${currentUser.name} (${getRoleLabel(currentUser.role)})` : t.member}
-          </span>
-          <button className="logout-btn" onClick={handleLogout} title={t.signOut}>
-            <LogOut size={20} />
-          </button>
+          <div className="user-info">
+            <NetworkStatusBadge onOpenQueueModal={() => setShowSyncModal(true)} />
+            {/* Language Selector */}
+            <div className="language-selector">
+              <Globe size={16} className="language-selector-icon" />
+              <select
+                value={lang}
+                onChange={(e) => setLang(e.target.value)}
+                aria-label="Language"
+                className="language-select"
+              >
+                <option value="ta">தமிழ்</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+
+            <span className="user-badge" style={{ textTransform: 'capitalize' }}>
+              {currentUser ? `${currentUser.name} (${getRoleLabel(currentUser.role)})` : t.member}
+            </span>
+            <button className="logout-btn" onClick={handleLogout} title={t.signOut} aria-label={t.signOut}>
+              <LogOut size={18} />
+            </button>
+          </div>
         </div>
+
+        <nav className={`nav-links ${mobileMenuOpen ? 'mobile-open' : ''}`} aria-label="Main navigation">
+          {navItems.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={`nav-item ${currentPage === id ? 'active' : ''}`}
+              onClick={() => handleNavSelect(id)}
+              title={label}
+            >
+              <Icon size={16} strokeWidth={1.9} />
+              <span className="nav-item-label">{label}</span>
+            </button>
+          ))}
+        </nav>
       </header>
 
       {/* Main Body */}

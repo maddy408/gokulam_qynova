@@ -183,7 +183,12 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
   // Search loans handler
   const handleSearch = async (e) => {
     if (e) e.preventDefault();
-    if (!searchQuery.trim()) return;
+    if (!searchQuery.trim()) {
+      setLoans([]);
+      setError('');
+      fetchRecentLoans({ page: 1 });
+      return;
+    }
 
     setLoading(true);
     setError('');
@@ -1054,7 +1059,8 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
               setSelectedLoan(null);
               setLoans([]);
               setSearchQuery('');
-              fetchRecentLoans(currentPage);
+              setCurrentPage(1);
+              fetchRecentLoans({ page: 1 });
             }}
           >
             &larr; {t.backToList}

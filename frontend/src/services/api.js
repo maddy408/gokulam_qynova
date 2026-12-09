@@ -79,16 +79,26 @@ const toQuery = (filters = {}) => {
   return qs ? `?${qs}` : '';
 };
 
-const request = async (path, { method = 'GET', body, signal, headers = {} } = {}) => {
+const request = async (path, { method = 'GET', body, signal, headers = {}, timeoutMs = 12000 } = {}) => {
   const options = { method, headers: { ...getHeaders(), ...headers } };
   if (body !== undefined) {
     options.body = JSON.stringify(body);
   }
+  let controller = null;
+  let timeoutId = null;
   if (signal) {
     options.signal = signal;
+  } else if (typeof AbortController !== 'undefined' && timeoutMs > 0) {
+    controller = new AbortController();
+    options.signal = controller.signal;
+    timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   }
-  const res = await fetch(`${API_URL}${path}`, options);
-  return handleResponse(res);
+  try {
+    const res = await fetch(`${API_URL}${path}`, options);
+    return handleResponse(res);
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+  }
 };
 
 const isNetworkFailure = (err) => {

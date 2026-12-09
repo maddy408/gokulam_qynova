@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Landmark, Globe, Eye, EyeOff } from 'lucide-react';
+import { Globe, Eye, EyeOff, ShieldCheck, WalletCards, ReceiptText } from 'lucide-react';
 
 export default function LoginPage({ onLoginSuccess }) {
   const { lang, setLang, t } = useLanguage();
@@ -27,103 +27,134 @@ export default function LoginPage({ onLoginSuccess }) {
   };
 
   return (
-    <div className="login-container" style={{ position: 'relative' }}>
-      <div className="login-card" style={{ position: 'relative' }}>
-        {/* Language selector in top right of card */}
-        <div style={{ position: 'absolute', top: '1rem', right: '1rem', display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'var(--bg-tertiary)', padding: '0.2rem 0.5rem', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)' }}>
-          <Globe size={14} style={{ color: 'var(--primary)' }} />
-          <select
-            value={lang}
-            onChange={(e) => setLang(e.target.value)}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--text-primary)',
-              fontWeight: 600,
-              fontSize: '0.8rem',
-              cursor: 'pointer',
-              outline: 'none'
-            }}
+    <div className="login-page">
+      {/* Top-right language selector */}
+      <div className="login-lang-bar">
+        <div className="login-lang-switcher" role="group" aria-label="Language selector">
+          <Globe size={15} className="login-lang-icon" aria-hidden="true" />
+          <button
+            type="button"
+            className={`login-lang-btn ${lang === 'ta' ? 'active' : ''}`}
+            onClick={() => setLang('ta')}
+            aria-pressed={lang === 'ta'}
           >
-            <option value="ta">தமிழ்</option>
-            <option value="en">English</option>
-          </select>
+            தமிழ்
+          </button>
+          <button
+            type="button"
+            className={`login-lang-btn ${lang === 'en' ? 'active' : ''}`}
+            onClick={() => setLang('en')}
+            aria-pressed={lang === 'en'}
+          >
+            English
+          </button>
         </div>
+      </div>
 
-        <div style={{ textAlign: 'center', fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-secondary)', marginBottom: '1rem', fontStyle: 'italic', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          {lang === 'ta' ? 'ஸ்ரீ முப்பிடாதி அம்மன் துணை' : 'Sri Muppidathi Amman Thunai'}
-        </div>
+      {/* Left Branding Section (Top on mobile) */}
+      <section className="login-brand-panel" aria-label="Gokul Finance Branding">
+        <div className="login-brand-inner">
+          <p className="login-blessing">
+            {lang === 'ta' ? 'ஸ்ரீ முப்பிடாதி அம்மன் துணை' : 'Sri Muppidathi Amman Thunai'}
+          </p>
 
-        <div className="brand" style={{ justifyContent: 'center', marginBottom: '1.5rem', fontSize: '1.5rem', color: '#000000', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <span className="brand-icon" style={{ display: 'flex', alignItems: 'center' }}>
-            <img src="/logo.png" alt="Logo" style={{ height: '56px', width: 'auto', objectFit: 'contain' }} />
-          </span>
-          <span>{t.brandName.toUpperCase()}</span>
-        </div>
-        <h2 className="login-title">{t.signInTitle}</h2>
-        <p className="login-subtitle">{t.signInSubtitle}</p>
-
-        {error && <div className="alert alert-danger">{error}</div>}
-
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label className="form-label" htmlFor="username">{t.username}</label>
-            <input
-              type="text"
-              id="username"
-              className="form-control"
-              placeholder={t.placeholderUsername}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-            />
+          <div className="login-logo-wrap">
+            <img src="/logo.png" alt="Gokul Finance" className="login-logo-img" />
           </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="password">{t.password}</label>
-            <div style={{ position: 'relative' }}>
+          <h1 className="login-brand-name">{t.loginBrandTitle}</h1>
+          <p className="login-brand-tagline">{t.loginTagline}</p>
+
+          <ul className="login-highlights">
+            <li className="login-highlight-item">
+              <span className="login-highlight-icon" aria-hidden="true">
+                <ShieldCheck size={17} />
+              </span>
+              <span>{t.loginHighlightSecurity}</span>
+            </li>
+            <li className="login-highlight-item">
+              <span className="login-highlight-icon" aria-hidden="true">
+                <WalletCards size={17} />
+              </span>
+              <span>{t.loginHighlightLoans}</span>
+            </li>
+            <li className="login-highlight-item">
+              <span className="login-highlight-icon" aria-hidden="true">
+                <ReceiptText size={17} />
+              </span>
+              <span>{t.loginHighlightReports}</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      {/* Right Login Card Section (Below branding on mobile) */}
+      <main className="login-form-panel">
+        <div className="login-card">
+          <div className="login-card-header">
+            <h2 className="login-title">{t.signInTitle}</h2>
+            <p className="login-subtitle">{t.signInSubtitle}</p>
+          </div>
+
+          {error && (
+            <div className="alert alert-danger login-alert" role="alert">
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="login-form">
+            <div className="login-field">
+              <label className="login-label" htmlFor="username">
+                {t.username}
+              </label>
               <input
-                type={showPassword ? "text" : "password"}
-                id="password"
-                className="form-control"
-                placeholder={t.placeholderPassword}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                style={{ paddingRight: '2.5rem' }}
+                type="text"
+                id="username"
+                className="login-input"
+                placeholder={t.placeholderUsername}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
                 required
               />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                style={{
-                  position: 'absolute',
-                  right: '0.75rem',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  padding: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  color: 'var(--text-secondary)'
-                }}
-              >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
             </div>
-          </div>
 
-          <button
-            type="submit"
-            className="btn btn-primary"
-            style={{ width: '100%', marginTop: '0.75rem', height: '44px' }}
-            disabled={loading}
-          >
-            {loading ? t.signingIn : t.signInTitle}
-          </button>
-        </form>
-      </div>
+            <div className="login-field">
+              <label className="login-label" htmlFor="password">
+                {t.password}
+              </label>
+              <div className="login-password-wrap">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  id="password"
+                  className="login-input login-input-password"
+                  placeholder={t.placeholderPassword}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  className="login-eye-btn"
+                  onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? t.hidePassword : t.showPassword}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="btn btn-primary login-submit-btn"
+              disabled={loading}
+            >
+              {loading ? t.signingIn : t.loginBtn}
+            </button>
+          </form>
+        </div>
+      </main>
     </div>
   );
 }

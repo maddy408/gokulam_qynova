@@ -185,7 +185,7 @@ export default function CustomerPage() {
     }
 
     const excludeId = editingCustomer ? String(editingCustomer.id) : null;
-    const knownCustomers = allCustomersList.length > 0 ? allCustomersList : customers;
+    const knownCustomers = nomineeList.length > 0 ? nomineeList : customers;
 
     const dupMobile = trimmedMobile
       ? knownCustomers.find(c => String(c.id) !== excludeId && String(c.mobile || '').trim() === trimmedMobile)
@@ -249,7 +249,7 @@ export default function CustomerPage() {
       // Refresh list
       fetchNomineeList();
       setCurrentPage(1);
-      fetchCustomers(1, false);
+      fetchCustomers({ page: 1 });
     } catch (err) {
       setError(err.message || t.customerRegisterError);
     } finally {
