@@ -8,8 +8,14 @@ import { initOfflineDb } from './services/offlineDb'
 
 initOfflineDb();
 
-registerSW({
+const updateSW = registerSW({
   immediate: true,
+  onNeedRefresh() {
+    updateSW(true);
+  },
+  onOfflineReady() {
+    console.info('App is ready for offline use.');
+  },
   onRegisterError(error) {
     console.error('Service Worker registration failed:', error);
   },

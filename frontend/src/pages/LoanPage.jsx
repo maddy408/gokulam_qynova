@@ -266,7 +266,10 @@ export default function LoanPage() {
 
     try {
       const payload = {
-        customer_id: parseInt(customerId),
+        customer_id:
+          typeof customerId === 'string' && customerId.startsWith('provisional:')
+            ? customerId
+            : parseInt(customerId),
         loan_code: loanCode.trim() || null,
         loan_amount: amt,
         emi_amount: emi,

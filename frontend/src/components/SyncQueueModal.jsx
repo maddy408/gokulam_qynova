@@ -13,12 +13,35 @@ import { checkBackendConnectivity, subscribeNetworkStatus } from '../services/ne
 export function summarizeSyncQueueItem(item, { loanMap = new Map() } = {}) {
   const payload = item?.payload || {};
   const isBulk = item?.entity_type === 'bulk_collection';
+  const isCustomer = item?.entity_type === 'customer';
+  const typeLabels = {
+    customer: 'New Customer',
+    update_customer: 'Update Customer',
+    delete_customer: 'Delete Customer',
+    loan: 'New Loan',
+    update_loan: 'Update Loan',
+    delete_loan: 'Delete Loan',
+    collection: 'Single Collection',
+    bulk_collection: 'Bulk Collection',
+    update_bulk_collection: 'Update Bulk Collection',
+    delete_bulk_collection: 'Cancel Bulk Collection',
+    update_collection: 'Update Collection',
+    delete_collection: 'Cancel Collection',
+    restore_collection: 'Restore Collection',
+  };
 
   let amount = 0;
   let loanLabel = '-';
   let customerLabel = '-';
 
-  if (isBulk) {
+  if (isCustomer || item?.entity_type === 'update_customer' || item?.entity_type === 'delete_customer') {
+    customerLabel = payload.name || item?.endpoint || '-';
+    loanLabel = payload.mobile || '-';
+  } else if (item?.entity_type === 'loan' || item?.entity_type === 'update_loan' || item?.entity_type === 'delete_loan') {
+    amount = Number(payload.loan_amount || 0);
+    loanLabel = payload.loan_code || item?.endpoint || '-';
+    customerLabel = payload.customer_id ? `Customer #${payload.customer_id}` : '-';
+  } else if (isBulk) {
     amount = Number(payload.total_amount_received || 0);
     const payments = Array.isArray(payload.payments) ? payload.payments : [];
     const loanIds = Array.from(new Set(payments.map((p) => Number(p.loan_id)).filter(Boolean)));
@@ -40,13 +63,16 @@ export function summarizeSyncQueueItem(item, { loanMap = new Map() } = {}) {
   }
 
   const officialReceipt =
-    item?.server_response?.receipt_no || item?.server_response?.bulk_group || null;
+    item?.server_response?.receipt_no ||
+    item?.server_response?.bulk_group ||
+    item?.server_response?.customer?.customer_code ||
+    null;
   const receiptNo =
     officialReceipt || provisionalReceiptNumberFor(item?.entity_type, item?.client_tx_id);
 
   return {
     client_tx_id: item?.client_tx_id,
-    typeLabel: isBulk ? 'Bulk Collection' : 'Single Collection',
+    typeLabel: typeLabels[item?.entity_type] || (isBulk ? 'Bulk Collection' : 'Single Collection'),
     customerName: customerLabel,
     loanCode: loanLabel,
     amount,
@@ -141,6 +167,7 @@ export default function SyncQueueModal({ isOpen, onClose, onQueueChanged }) {
         return;
       }
       const res = await processSyncQueue({
+        force: true,
         onComplete: onQueueChanged ? () => onQueueChanged() : undefined,
       });
       await loadQueue();

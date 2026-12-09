@@ -667,9 +667,23 @@ function handleUpdateLoan($id) {
         return;
     }
 
+    try {
+        $idemKey = getIdempotencyKeyFromRequest($body);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
+
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idemEndpoint = "/api/loans/{$id}";
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'PUT', $idemEndpoint, computeIdempotencyHash('PUT', $idemEndpoint, $body));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 LIMIT 1");
         $stmt->execute([$id]);
@@ -797,8 +811,10 @@ function handleUpdateLoan($id) {
 
         logActivity($pdo, $payload['userId'], 'Loan Agreement Updated', "Updated loan agreement {$finalLoanCode} (₹{$loan_amount}) for customer {$customerName}");
 
+        $responseData = ["message" => "Loan agreement updated successfully", "loan_id" => $id, "loan_code" => $finalLoanCode];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
         $pdo->commit();
-        echo json_encode(["message" => "Loan agreement updated successfully", "loan_id" => $id, "loan_code" => $finalLoanCode]);
+        echo $responseJson;
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -1184,9 +1200,23 @@ function handleUpdateExcessBalance($id) {
 
 function handleDeleteLoan($id) {
     $payload = getAuthPayload();
+    try {
+        $idemKey = getIdempotencyKeyFromRequest([]);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
+
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idemEndpoint = "/api/loans/{$id}";
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'DELETE', $idemEndpoint, computeIdempotencyHash('DELETE', $idemEndpoint, []));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 LIMIT 1");
         $stmt->execute([$id]);
@@ -1217,8 +1247,10 @@ function handleDeleteLoan($id) {
 
         logActivity($pdo, $payload['userId'], 'Loan Agreement Deleted', "Deleted loan agreement {$existing['loan_code']} (₹{$existing['loan_amount']}) for customer {$customerName} and all its collections");
 
+        $responseData = ["message" => "Loan agreement and its collections deleted successfully"];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
         $pdo->commit();
-        echo json_encode(["message" => "Loan agreement and its collections deleted successfully"]);
+        echo $responseJson;
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();

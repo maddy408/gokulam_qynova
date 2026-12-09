@@ -12,7 +12,92 @@ import { getNetworkStatusSnapshot, refreshOfflineMeta } from './networkStatus.js
 
 export const RETRY_BACKOFF_MS = [5000, 15000, 45000, 120000]; // 5s, 15s, 45s, 2m
 
-const SUPPORTED_ENDPOINTS = new Set(['/collections', '/collections/bulk']);
+function isSupportedQueueOperation(method, endpoint) {
+  const m = String(method || '').toUpperCase();
+  const ep = String(endpoint || '');
+  if (m === 'POST') {
+    return (
+      ep === '/collections' ||
+      ep === '/collections/bulk' ||
+      ep === '/customers' ||
+      ep === '/loans' ||
+      /^\/collections\/(?:\d+|provisional:[A-Za-z0-9-]+)\/restore$/.test(ep)
+    );
+  }
+  if (m === 'PUT') {
+    return (
+      /^\/customers\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
+      /^\/loans\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
+      /^\/collections\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
+      /^\/collections\/bulk\/[A-Za-z0-9-]+$/.test(ep)
+    );
+  }
+  if (m === 'DELETE') {
+    return (
+      /^\/customers\/(?:\d+|provisional:[A-Za-z0-9-]+)(?:\?.*)?$/.test(ep) ||
+      /^\/loans\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
+      /^\/collections\/(?:\d+|provisional:[A-Za-z0-9-]+)$/.test(ep) ||
+      /^\/collections\/bulk\/[A-Za-z0-9-]+$/.test(ep)
+    );
+  }
+  return false;
+}
+
+function buildProvisionalIdMap(items) {
+  const map = new Map();
+  for (const item of items) {
+    if (item?.status !== TX_STATUS.SYNCED || !item?.client_tx_id) continue;
+    const key = `provisional:${item.client_tx_id}`;
+    if (item.entity_type === 'customer' && item.server_response?.customer?.id != null) {
+      map.set(key, item.server_response.customer.id);
+    } else if (item.entity_type === 'loan' && item.server_response?.loan_id != null) {
+      map.set(key, item.server_response.loan_id);
+    } else if (item.entity_type === 'collection' && item.server_response?.collection_id != null) {
+      map.set(key, item.server_response.collection_id);
+    } else if (item.entity_type === 'bulk_collection' && item.server_response?.bulk_group) {
+      const shortHex = String(item.client_tx_id).replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || '000000';
+      map.set(`OFFLINE-BULK-${shortHex}`, item.server_response.bulk_group);
+    }
+  }
+  return map;
+}
+
+function resolveProvisionalReferences(endpoint, payload, provisionalIdMap) {
+  let resolvedEndpoint = String(endpoint || '');
+  let unresolved = false;
+
+  resolvedEndpoint = resolvedEndpoint.replace(/(?:provisional:[A-Za-z0-9-]+|OFFLINE-BULK-[A-Za-z0-9]+)/g, (match) => {
+    if (provisionalIdMap.has(match)) {
+      return String(provisionalIdMap.get(match));
+    }
+    unresolved = true;
+    return match;
+  });
+
+  const resolveValue = (val) => {
+    if (typeof val === 'string' && val.startsWith('provisional:')) {
+      if (provisionalIdMap.has(val)) {
+        return provisionalIdMap.get(val);
+      }
+      unresolved = true;
+      return val;
+    }
+    if (Array.isArray(val)) {
+      return val.map(resolveValue);
+    }
+    if (val && typeof val === 'object') {
+      const copy = {};
+      for (const [k, v] of Object.entries(val)) {
+        copy[k] = resolveValue(v);
+      }
+      return copy;
+    }
+    return val;
+  };
+
+  const resolvedPayload = resolveValue(payload);
+  return { endpoint: resolvedEndpoint, payload: resolvedPayload, unresolved };
+}
 
 let syncingFlag = false;
 let syncInFlightPromise = null;
@@ -150,13 +235,40 @@ function verifyUserAndToken(expectedUserId) {
 function extractLoanIds(item) {
   const ids = new Set();
   if (item?.entity_type === 'collection' && item?.payload?.loan_id != null) {
-    ids.add(Number(item.payload.loan_id));
+    ids.add(String(item.payload.loan_id));
   } else if (item?.entity_type === 'bulk_collection' && Array.isArray(item?.payload?.payments)) {
     for (const p of item.payload.payments) {
-      if (p?.loan_id != null) ids.add(Number(p.loan_id));
+      if (p?.loan_id != null) ids.add(String(p.loan_id));
     }
+  } else if (
+    (item?.entity_type === 'update_loan' || item?.entity_type === 'delete_loan') &&
+    typeof item?.endpoint === 'string'
+  ) {
+    const m = item.endpoint.match(/^\/loans\/([^/?]+)/);
+    if (m) ids.add(m[1]);
   }
   return Array.from(ids);
+}
+
+function extractDependencyKeys(item) {
+  const keys = extractLoanIds(item).map((id) => `loan:${id}`);
+  if (item?.entity_type === 'customer' || item?.entity_type === 'loan' || item?.entity_type === 'collection') {
+    if (item?.client_tx_id) {
+      keys.push(`prov:provisional:${item.client_tx_id}`);
+    }
+  }
+  if (typeof item?.endpoint === 'string') {
+    const cm = item.endpoint.match(/^\/customers\/([^/?]+)/);
+    if (cm) keys.push(`customer:${cm[1]}`);
+    const bm = item.endpoint.match(/^\/collections\/bulk\/([^/?]+)/);
+    if (bm) keys.push(`bulk:${bm[1]}`);
+    const colm = item.endpoint.match(/^\/collections\/([^/?]+)/);
+    if (colm && colm[1] !== 'bulk') keys.push(`collection:${colm[1]}`);
+  }
+  if (item?.payload?.customer_id != null) {
+    keys.push(`customer:${item.payload.customer_id}`);
+  }
+  return keys;
 }
 
 function isTransientError(err) {
@@ -218,7 +330,7 @@ async function defaultSendRequest({ endpoint, method, payload, clientTxId }) {
  * Preserves per-loan ordering and original client_tx_id/X-Idempotency-Key across retries.
  */
 export async function processSyncQueue(options = {}) {
-  const { sendRequest = defaultSendRequest, onComplete } = options;
+  const { sendRequest = defaultSendRequest, onComplete, force = false } = options;
 
   if (paused) {
     return { processed: 0, synced: 0, paused: true };
@@ -249,17 +361,18 @@ export async function processSyncQueue(options = {}) {
 
     try {
       const items = await getSyncQueueItems(ownerUserId);
-      const blockedLoanIds = new Set();
+      const provisionalIdMap = buildProvisionalIdMap(items);
+      const blockedKeys = new Set();
 
-      // Any existing unresolved FAILED / CONFLICT / PAUSED item blocks later items for the same loan
+      // Any existing unresolved FAILED / CONFLICT / PAUSED item blocks later items sharing a dependency
       for (const item of items) {
         if (
           item.status === TX_STATUS.FAILED ||
           item.status === TX_STATUS.CONFLICT ||
           item.status === TX_STATUS.PAUSED
         ) {
-          for (const lid of extractLoanIds(item)) {
-            blockedLoanIds.add(lid);
+          for (const key of extractDependencyKeys(item)) {
+            blockedKeys.add(key);
           }
         }
       }
@@ -287,18 +400,23 @@ export async function processSyncQueue(options = {}) {
           continue;
         }
 
-        if (!SUPPORTED_ENDPOINTS.has(item.endpoint) || item.method !== 'POST') {
+        if (!isSupportedQueueOperation(item.method, item.endpoint)) {
           continue;
         }
 
-        const itemLoanIds = extractLoanIds(item);
-        if (itemLoanIds.some((lid) => blockedLoanIds.has(lid))) {
-          // Do not allow a later transaction for the same loan to bypass an earlier unresolved one
+        const itemDepKeys = extractDependencyKeys(item);
+        if (itemDepKeys.some((k) => blockedKeys.has(k))) {
+          // Do not allow a later transaction to bypass an earlier unresolved dependency
           continue;
         }
 
-        if (item.next_retry_at && Date.now() < Date.parse(item.next_retry_at)) {
-          for (const lid of itemLoanIds) blockedLoanIds.add(lid);
+        const resolved = resolveProvisionalReferences(item.endpoint, item.payload, provisionalIdMap);
+        if (resolved.unresolved) {
+          continue;
+        }
+
+        if (!force && item.next_retry_at && Date.now() < Date.parse(item.next_retry_at)) {
+          for (const k of itemDepKeys) blockedKeys.add(k);
           continue;
         }
 
@@ -323,11 +441,22 @@ export async function processSyncQueue(options = {}) {
 
         try {
           const responseData = await sendRequest({
-            endpoint: item.endpoint,
+            endpoint: resolved.endpoint,
             method: item.method,
-            payload: item.payload,
+            payload: resolved.payload,
             clientTxId: item.client_tx_id,
           });
+
+          if (item.entity_type === 'customer' && responseData?.customer?.id != null) {
+            provisionalIdMap.set(`provisional:${item.client_tx_id}`, responseData.customer.id);
+          } else if (item.entity_type === 'loan' && responseData?.loan_id != null) {
+            provisionalIdMap.set(`provisional:${item.client_tx_id}`, responseData.loan_id);
+          } else if (item.entity_type === 'collection' && responseData?.collection_id != null) {
+            provisionalIdMap.set(`provisional:${item.client_tx_id}`, responseData.collection_id);
+          } else if (item.entity_type === 'bulk_collection' && responseData?.bulk_group) {
+            const shortHex = String(item.client_tx_id).replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || '000000';
+            provisionalIdMap.set(`OFFLINE-BULK-${shortHex}`, responseData.bulk_group);
+          }
 
           try {
             const doneUpdated = await updateTransactionState(
@@ -395,7 +524,7 @@ export async function processSyncQueue(options = {}) {
               break;
             }
             conflicted += 1;
-            for (const lid of itemLoanIds) blockedLoanIds.add(lid);
+            for (const k of itemDepKeys) blockedKeys.add(k);
             await refreshOfflineMeta();
             continue;
           }
@@ -416,7 +545,7 @@ export async function processSyncQueue(options = {}) {
               break;
             }
             failed += 1;
-            for (const lid of itemLoanIds) blockedLoanIds.add(lid);
+            for (const k of itemDepKeys) blockedKeys.add(k);
             await refreshOfflineMeta();
             continue;
           }

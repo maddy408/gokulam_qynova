@@ -230,9 +230,23 @@ function handleUpdateCustomer($id) {
         return;
     }
 
+    try {
+        $idemKey = getIdempotencyKeyFromRequest($body);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
+
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idemEndpoint = "/api/customers/{$id}";
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'PUT', $idemEndpoint, computeIdempotencyHash('PUT', $idemEndpoint, $body));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         // Check existing
         $stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ? AND is_deleted = 0 LIMIT 1");
@@ -281,8 +295,10 @@ function handleUpdateCustomer($id) {
         // Audit Log
         logActivity($pdo, $payload['userId'], 'Customer Updated', "Updated customer details for {$name} ({$existing['customer_code']}).");
 
+        $responseData = ["message" => "Customer updated successfully"];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
         $pdo->commit();
-        echo json_encode(["message" => "Customer updated successfully"]);
+        echo $responseJson;
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -296,9 +312,23 @@ function handleDeleteCustomer($id) {
     $cascade = isset($_GET['cascade']) ? $_GET['cascade'] : 'false';
     $isCascade = ($cascade === 'true');
 
+    try {
+        $idemKey = getIdempotencyKeyFromRequest([]);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(["error" => $e->getMessage()]);
+        return;
+    }
+
     $pdo = getDbConnection();
     try {
         $pdo->beginTransaction();
+
+        $idemEndpoint = "/api/customers/{$id}?cascade={$cascade}";
+        $idem = idempotencyBegin($pdo, $payload['userId'], $idemKey, 'DELETE', $idemEndpoint, computeIdempotencyHash('DELETE', $idemEndpoint, []));
+        if (idempotencyHandlePrecheck($pdo, $idem)) {
+            return;
+        }
 
         $stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ? AND is_deleted = 0 LIMIT 1");
         $stmt->execute([$id]);
@@ -347,8 +377,10 @@ function handleDeleteCustomer($id) {
         // Audit Log
         logActivity($pdo, $payload['userId'], 'Customer Deleted', $logMsg);
 
+        $responseData = ["message" => "Customer deleted successfully"];
+        $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);
         $pdo->commit();
-        echo json_encode(["message" => "Customer deleted successfully"]);
+        echo $responseJson;
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();

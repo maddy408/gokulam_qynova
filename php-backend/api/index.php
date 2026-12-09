@@ -4,6 +4,7 @@
 // Set CORS Headers
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Idempotency-Key");
+header("Access-Control-Expose-Headers: X-Idempotency-Replayed");
 header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
 header("Content-Type: application/json; charset=UTF-8");
 

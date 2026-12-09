@@ -189,9 +189,44 @@ export const api = {
   // Customers
   getCustomers: (filters = {}) =>
     readWithOfflineFallback(`/customers${toQuery(filters)}`, () => getOfflineCustomers(filters)),
-  createCustomer: (customer) => request('/customers', { method: 'POST', body: customer }),
-  updateCustomer: (id, customer) => request(`/customers/${id}`, { method: 'PUT', body: customer }),
-  deleteCustomer: (id, cascade) => request(`/customers/${id}?cascade=${cascade}`, { method: 'DELETE' }),
+  createCustomer: (customer) =>
+    executeCrashSafeMutation({
+      entityType: 'customer',
+      method: 'POST',
+      endpoint: '/customers',
+      payload: customer,
+      sendRequest: ({ clientTxId, payload }) =>
+        request('/customers', {
+          method: 'POST',
+          body: payload,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
+  updateCustomer: (id, customer) =>
+    executeCrashSafeMutation({
+      entityType: 'update_customer',
+      method: 'PUT',
+      endpoint: `/customers/${id}`,
+      payload: customer,
+      sendRequest: ({ clientTxId, payload }) =>
+        request(`/customers/${id}`, {
+          method: 'PUT',
+          body: payload,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
+  deleteCustomer: (id, cascade) =>
+    executeCrashSafeMutation({
+      entityType: 'delete_customer',
+      method: 'DELETE',
+      endpoint: `/customers/${id}?cascade=${cascade}`,
+      payload: { id, cascade },
+      sendRequest: ({ clientTxId }) =>
+        request(`/customers/${id}?cascade=${cascade}`, {
+          method: 'DELETE',
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
 
   // Loans
   getLoans: (filters = {}) =>
@@ -200,9 +235,44 @@ export const api = {
     readWithOfflineFallback(`/loans/${id}`, () => getOfflineLoanById(id), {
       onOnlineSuccess: (data) => cacheLoanDetail(data),
     }),
-  createLoan: (loan) => request('/loans', { method: 'POST', body: loan }),
-  updateLoan: (id, payload) => request(`/loans/${id}`, { method: 'PUT', body: payload }),
-  deleteLoan: (id) => request(`/loans/${id}`, { method: 'DELETE' }),
+  createLoan: (loan) =>
+    executeCrashSafeMutation({
+      entityType: 'loan',
+      method: 'POST',
+      endpoint: '/loans',
+      payload: loan,
+      sendRequest: ({ clientTxId, payload }) =>
+        request('/loans', {
+          method: 'POST',
+          body: payload,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
+  updateLoan: (id, payload) =>
+    executeCrashSafeMutation({
+      entityType: 'update_loan',
+      method: 'PUT',
+      endpoint: `/loans/${id}`,
+      payload,
+      sendRequest: ({ clientTxId, payload: body }) =>
+        request(`/loans/${id}`, {
+          method: 'PUT',
+          body,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
+  deleteLoan: (id) =>
+    executeCrashSafeMutation({
+      entityType: 'delete_loan',
+      method: 'DELETE',
+      endpoint: `/loans/${id}`,
+      payload: { id },
+      sendRequest: ({ clientTxId }) =>
+        request(`/loans/${id}`, {
+          method: 'DELETE',
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
 
   searchLoans: (query, customerType, { signal } = {}) => {
     const params = new URLSearchParams({ q: query });
@@ -260,19 +330,76 @@ export const api = {
         }),
     }),
   getBulkSummary: () => readWithOfflineFallback('/collections/bulk-summary', () => getOfflineBulkSummary()),
-  updateCollection: (id, payload) => request(`/collections/${id}`, { method: 'PUT', body: payload }),
+  updateCollection: (id, payload) =>
+    executeCrashSafeMutation({
+      entityType: 'update_collection',
+      method: 'PUT',
+      endpoint: `/collections/${id}`,
+      payload,
+      sendRequest: ({ clientTxId, payload: body }) =>
+        request(`/collections/${id}`, {
+          method: 'PUT',
+          body,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
   updateBulkCollection: (groupCode, payload) =>
-    request(`/collections/bulk/${groupCode}`, { method: 'PUT', body: payload }),
+    executeCrashSafeMutation({
+      entityType: 'update_bulk_collection',
+      method: 'PUT',
+      endpoint: `/collections/bulk/${groupCode}`,
+      payload,
+      sendRequest: ({ clientTxId, payload: body }) =>
+        request(`/collections/bulk/${groupCode}`, {
+          method: 'PUT',
+          body,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
 
   // Cancel a payment (optional reason is stored and shown in Cancelled Entries)
   deleteCollection: (id, reason = '') =>
-    request(`/collections/${id}`, { method: 'DELETE', body: { reason } }),
+    executeCrashSafeMutation({
+      entityType: 'delete_collection',
+      method: 'DELETE',
+      endpoint: `/collections/${id}`,
+      payload: { reason },
+      sendRequest: ({ clientTxId, payload: body }) =>
+        request(`/collections/${id}`, {
+          method: 'DELETE',
+          body,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
   deleteBulkCollection: (groupCode, reason = '') =>
-    request(`/collections/bulk/${groupCode}`, { method: 'DELETE', body: { reason } }),
+    executeCrashSafeMutation({
+      entityType: 'delete_bulk_collection',
+      method: 'DELETE',
+      endpoint: `/collections/bulk/${groupCode}`,
+      payload: { reason },
+      sendRequest: ({ clientTxId, payload: body }) =>
+        request(`/collections/bulk/${groupCode}`, {
+          method: 'DELETE',
+          body,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
 
   // Cancelled entries & restore
   getCancelledCollections: (filters = {}) => request(`/collections/cancelled${toQuery(filters)}`),
-  restoreCollection: (id) => request(`/collections/${id}/restore`, { method: 'POST', body: {} }),
+  restoreCollection: (id) =>
+    executeCrashSafeMutation({
+      entityType: 'restore_collection',
+      method: 'POST',
+      endpoint: `/collections/${id}/restore`,
+      payload: {},
+      sendRequest: ({ clientTxId, payload: body }) =>
+        request(`/collections/${id}/restore`, {
+          method: 'POST',
+          body,
+          headers: { 'X-Idempotency-Key': clientTxId },
+        }),
+    }),
   restoreBulkCollection: (groupCode) =>
     request(`/collections/bulk/${groupCode}/restore`, { method: 'POST', body: {} }),
 

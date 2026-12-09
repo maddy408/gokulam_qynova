@@ -61,6 +61,7 @@ export default function App() {
     const unsubNetwork = subscribeNetworkStatus((net) => {
       if (!wasOnline && net.isOnline && api.isAuthenticated()) {
         void processSyncQueue({
+          force: true,
           onComplete: () => api.syncOfflineCache(),
         })
           .then(handleSyncOutcome)

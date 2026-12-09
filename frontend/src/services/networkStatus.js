@@ -93,6 +93,7 @@ export async function refreshOfflineMeta() {
       conflictCount: counts.conflictCount,
       failedCount: counts.failedCount,
     };
+    notify();
   } catch {
     // Ignore IndexedDB read errors in restricted environments
   }

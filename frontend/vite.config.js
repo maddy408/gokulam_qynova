@@ -9,47 +9,30 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: false,
+      includeAssets: [
+        'favicon.svg',
+        'icons.svg',
+        'logo.png',
+        'manifest.json',
+        'robots.txt',
+        'sitemap.xml',
+      ],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,json}'],
-        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        cleanupOutdatedCaches: true,
-        skipWaiting: true,
-        clientsClaim: true,
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,json,woff2}'],
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/\/api\//],
+        navigateFallbackDenylist: [/^\/api\//],
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.includes('/api/'),
-            handler: 'NetworkOnly',
-            method: 'GET',
-          },
-          {
-            urlPattern: ({ url }) => url.pathname.includes('/api/'),
-            handler: 'NetworkOnly',
-            method: 'POST',
-          },
-          {
-            urlPattern: ({ url }) => url.pathname.includes('/api/'),
-            handler: 'NetworkOnly',
-            method: 'PUT',
-          },
-          {
-            urlPattern: ({ url }) => url.pathname.includes('/api/'),
-            handler: 'NetworkOnly',
-            method: 'DELETE',
-          },
-          {
-            urlPattern: ({ url }) => url.pathname.includes('/api/'),
-            handler: 'NetworkOnly',
-            method: 'PATCH',
-          },
-          {
             urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
-            handler: 'StaleWhileRevalidate',
+            handler: 'CacheFirst',
             options: {
               cacheName: 'google-fonts-cache',
               expiration: {
-                maxEntries: 20,
+                maxEntries: 10,
                 maxAgeSeconds: 60 * 60 * 24 * 365,
               },
               cacheableResponse: {
@@ -58,9 +41,6 @@ export default defineConfig({
             },
           },
         ],
-      },
-      devOptions: {
-        enabled: false,
       },
     }),
   ],

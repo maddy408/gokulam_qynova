@@ -16,7 +16,14 @@ export function shortTxId(clientTxId) {
 }
 
 export function provisionalReceiptNumberFor(entityType, clientTxId) {
-  const prefix = entityType === 'bulk_collection' ? 'OFFLINE-BULK-' : 'OFFLINE-RCT-';
+  const prefix =
+    entityType === 'bulk_collection'
+      ? 'OFFLINE-BULK-'
+      : entityType === 'customer'
+        ? 'OFFLINE-CUST-'
+        : entityType === 'loan'
+          ? 'OFFLINE-LN-'
+          : 'OFFLINE-RCT-';
   return `${prefix}${shortTxId(clientTxId)}`;
 }
 
@@ -55,6 +62,17 @@ export function projectOfflineFinancialState({
   const customerMap = new Map();
   for (const c of customers) {
     customerMap.set(Number(c.id), c);
+    customerMap.set(String(c.id), c);
+  }
+  for (const item of queueItems) {
+    if (item?.entity_type === 'customer' && UNRESOLVED_PROJECTION_STATUSES.has(item.status)) {
+      const provId = `provisional:${item.client_tx_id}`;
+      customerMap.set(provId, {
+        id: provId,
+        customer_code: provisionalReceiptNumberFor('customer', item.client_tx_id),
+        ...(item.payload || {}),
+      });
+    }
   }
 
   const sortedQueue = [...queueItems]
@@ -297,6 +315,114 @@ export function projectOfflineFinancialState({
         items: groupItems,
       });
 
+      appliedTxIds.add(item.client_tx_id);
+    } else if (item.entity_type === 'loan' && item.endpoint === '/loans') {
+      const provId = `provisional:${item.client_tx_id}`;
+      const custIdNum = Number(payload.customer_id);
+      const cust =
+        customerMap.get(custIdNum) ||
+        customerMap.get(String(payload.customer_id)) ||
+        {};
+      const loanCode = payload.loan_code || provisionalReceiptNumberFor('loan', item.client_tx_id);
+      loanMap.set(provId, {
+        id: provId,
+        customer_id: payload.customer_id,
+        customer_name: cust.name || '',
+        customer_code: cust.customer_code || '',
+        customer_mobile: cust.mobile || '',
+        loan_code: loanCode,
+        loan_amount: Number(payload.loan_amount || 0),
+        emi_amount: Number(payload.emi_amount || 0),
+        agreement_emi: Number(payload.emi_amount || 0),
+        loan_type: payload.loan_type || 'weekly',
+        no_of_count: Number(payload.no_of_count || 0),
+        start_date: payload.start_date || '',
+        status: 'active',
+        disbursement_status: 'pending',
+        excess_balance: 0,
+        is_deleted: 0,
+        created_at: item.created_at,
+        is_provisional: true,
+        sync_status: item.status,
+        client_tx_id: item.client_tx_id,
+      });
+      const count = Math.max(0, Number(payload.no_of_count || 0));
+      const stepDays = payload.loan_type === 'monthly' ? 30 : 7;
+      const baseDate = payload.start_date ? new Date(payload.start_date) : new Date();
+      const provScheds = [];
+      for (let i = 0; i < count; i += 1) {
+        const d = new Date(baseDate.getTime());
+        d.setDate(d.getDate() + i * stepDays);
+        const schedId = `provisional:${item.client_tx_id}:emi:${i + 1}`;
+        const schedObj = {
+          id: schedId,
+          loan_id: provId,
+          installment_number: i + 1,
+          due_date: Number.isNaN(d.getTime()) ? payload.start_date : d.toISOString().slice(0, 10),
+          amount_due: Number(payload.emi_amount || 0),
+          amount_paid: 0,
+          status: 'pending',
+          is_deleted: 0,
+          is_provisional: true,
+        };
+        schedMap.set(schedId, schedObj);
+        provScheds.push(schedObj);
+      }
+      schedsByLoan.set(provId, provScheds);
+      appliedTxIds.add(item.client_tx_id);
+    } else if (item.entity_type === 'update_loan') {
+      const m = String(item.endpoint || '').match(/^\/loans\/([^/?]+)/);
+      const targetId = m ? (Number.isNaN(Number(m[1])) ? m[1] : Number(m[1])) : null;
+      const existingLoan = targetId != null ? loanMap.get(targetId) : null;
+      if (existingLoan) {
+        loanMap.set(targetId, {
+          ...existingLoan,
+          ...payload,
+          id: existingLoan.id,
+          is_provisional: true,
+          sync_status: item.status,
+        });
+      }
+      appliedTxIds.add(item.client_tx_id);
+    } else if (item.entity_type === 'delete_loan') {
+      const m = String(item.endpoint || '').match(/^\/loans\/([^/?]+)/);
+      const targetId = m ? (Number.isNaN(Number(m[1])) ? m[1] : Number(m[1])) : null;
+      const existingLoan = targetId != null ? loanMap.get(targetId) : null;
+      if (existingLoan) {
+        loanMap.set(targetId, { ...existingLoan, is_deleted: 1 });
+      }
+      appliedTxIds.add(item.client_tx_id);
+    } else if (item.entity_type === 'update_bulk_collection') {
+      const m = String(item.endpoint || '').match(/^\/collections\/bulk\/([^/?]+)/);
+      const grp = m ? m[1] : null;
+      if (grp) {
+        const idx = projectedBulkSummaries.findIndex((b) => b.collection_group === grp);
+        if (idx >= 0) {
+          projectedBulkSummaries[idx] = {
+            ...projectedBulkSummaries[idx],
+            payment_date: payload.payment_date || projectedBulkSummaries[idx].payment_date,
+            payment_mode: payload.payment_mode || projectedBulkSummaries[idx].payment_mode,
+            total_amount: payload.total_amount_received != null ? Number(payload.total_amount_received) : projectedBulkSummaries[idx].total_amount,
+            total_cash: payload.amount_cash != null ? Number(payload.amount_cash) : projectedBulkSummaries[idx].total_cash,
+            total_upi: payload.amount_upi != null ? Number(payload.amount_upi) : projectedBulkSummaries[idx].total_upi,
+            total_excess: payload.amount_excess != null ? Number(payload.amount_excess) : projectedBulkSummaries[idx].total_excess,
+            remarks: payload.remarks !== undefined ? payload.remarks : projectedBulkSummaries[idx].remarks,
+            is_provisional: true,
+            sync_status: item.status,
+          };
+        }
+      }
+      appliedTxIds.add(item.client_tx_id);
+    } else if (item.entity_type === 'delete_bulk_collection') {
+      const m = String(item.endpoint || '').match(/^\/collections\/bulk\/([^/?]+)/);
+      const grp = m ? m[1] : null;
+      if (grp) {
+        for (let i = projectedBulkSummaries.length - 1; i >= 0; i -= 1) {
+          if (projectedBulkSummaries[i].collection_group === grp) {
+            projectedBulkSummaries.splice(i, 1);
+          }
+        }
+      }
       appliedTxIds.add(item.client_tx_id);
     }
   }
@@ -816,8 +942,73 @@ export async function cacheDashboardStats(stats) {
 export async function getOfflineCustomers(filters = {}) {
   const db = await initOfflineDb();
   if (!db) return filters.compact ? [] : { data: [], total: 0 };
-  const all = await db.getAll(STORES.CUSTOMERS);
-  return filterAndPaginateCustomers(all, filters);
+  const tx = db.transaction([STORES.CUSTOMERS, STORES.SYNC_QUEUE], 'readonly');
+  const [all, queueItems] = await Promise.all([
+    tx.objectStore(STORES.CUSTOMERS).getAll(),
+    tx.objectStore(STORES.SYNC_QUEUE).getAll(),
+  ]);
+  await tx.done;
+
+  const customerById = new Map();
+  for (const c of all) {
+    customerById.set(String(c.id), { ...c });
+  }
+
+  const sortedQueue = [...queueItems].sort((a, b) =>
+    String(a.created_at || '').localeCompare(String(b.created_at || ''))
+  );
+
+  for (const item of sortedQueue) {
+    const payload = item?.payload || {};
+    if (item?.entity_type === 'customer') {
+      if (UNRESOLVED_PROJECTION_STATUSES.has(item.status)) {
+        const provId = `provisional:${item.client_tx_id}`;
+        customerById.set(provId, {
+          id: provId,
+          customer_code: provisionalReceiptNumberFor('customer', item.client_tx_id),
+          name: payload.name || '',
+          mobile: payload.mobile || '',
+          aadhaar_number: payload.aadhaar_number || null,
+          address: payload.address || null,
+          customer_type: payload.customer_type || 'normal',
+          nominee_id: payload.nominee_id || null,
+          nominee_name: payload.nominee_name || null,
+          is_deleted: 0,
+          created_at: item.created_at,
+          is_provisional: true,
+          sync_status: item.status,
+          client_tx_id: item.client_tx_id,
+        });
+      } else if (item.status === 'synced' && item.server_response?.customer) {
+        const serverCust = item.server_response.customer;
+        if (serverCust.id != null && !customerById.has(String(serverCust.id))) {
+          customerById.set(String(serverCust.id), serverCust);
+        }
+      }
+    } else if (item?.entity_type === 'update_customer' && UNRESOLVED_PROJECTION_STATUSES.has(item.status)) {
+      const m = String(item.endpoint || '').match(/^\/customers\/([^/?]+)/);
+      const targetId = m ? m[1] : null;
+      if (targetId && customerById.has(targetId)) {
+        const existing = customerById.get(targetId);
+        customerById.set(targetId, {
+          ...existing,
+          ...payload,
+          id: existing.id,
+          is_provisional: true,
+          sync_status: item.status,
+        });
+      }
+    } else if (item?.entity_type === 'delete_customer' && UNRESOLVED_PROJECTION_STATUSES.has(item.status)) {
+      const m = String(item.endpoint || '').match(/^\/customers\/([^/?]+)/);
+      const targetId = m ? m[1] : null;
+      if (targetId && customerById.has(targetId)) {
+        const existing = customerById.get(targetId);
+        customerById.set(targetId, { ...existing, is_deleted: 1 });
+      }
+    }
+  }
+
+  return filterAndPaginateCustomers(Array.from(customerById.values()), filters);
 }
 
 async function loadProjectedState(db) {
@@ -871,25 +1062,68 @@ export async function getOfflineLoanById(id) {
   const db = await initOfflineDb();
   if (!db) throw new Error('Offline cache unavailable');
 
-  const numId = Number(id);
-  const { projected, collCache } = await loadProjectedState(db);
-  const loan = projected.loanMap.get(numId);
+  const keyId = Number.isNaN(Number(id)) ? String(id) : Number(id);
+  const { projected, collCache, queueItems } = await loadProjectedState(db);
+  const loan = projected.loanMap.get(keyId);
   if (!loan || Number(loan.is_deleted || 0) !== 0) {
     throw new Error('Loan agreement not found in offline cache');
   }
 
-  const schedules = (projected.schedsByLoan.get(numId) || [])
+  const schedules = (projected.schedsByLoan.get(keyId) || [])
     .filter((s) => Number(s.is_deleted || 0) === 0)
     .sort((a, b) => Number(a.installment_number) - Number(b.installment_number));
 
-  const detail = collCache.find((c) => c.id === `loan_detail:${numId}`);
-  const pendingCollections = projected.projectedCollectionsByLoan.get(numId) || [];
+  const detail = collCache.find((c) => c.id === `loan_detail:${keyId}`);
+  const pendingCollections = projected.projectedCollectionsByLoan.get(keyId) || [];
+
+  let activeCollections = [...(detail?.collections || []), ...pendingCollections].map((c) => ({ ...c }));
+  let cancelledCollections = [...(detail?.cancelled_collections || [])].map((c) => ({ ...c }));
+
+  for (const item of queueItems) {
+    if (!UNRESOLVED_PROJECTION_STATUSES.has(item?.status)) continue;
+    if (item.entity_type === 'update_collection') {
+      const m = String(item.endpoint || '').match(/^\/collections\/([^/?]+)/);
+      const cid = m ? m[1] : null;
+      if (cid) {
+        activeCollections = activeCollections.map((c) =>
+          String(c.id) === cid ? { ...c, ...(item.payload || {}), is_provisional: true, sync_status: item.status } : c
+        );
+      }
+    } else if (item.entity_type === 'delete_collection') {
+      const m = String(item.endpoint || '').match(/^\/collections\/([^/?]+)/);
+      const cid = m ? m[1] : null;
+      const target = cid ? activeCollections.find((c) => String(c.id) === cid) : null;
+      if (target) {
+        activeCollections = activeCollections.filter((c) => String(c.id) !== cid);
+        cancelledCollections.unshift({
+          ...target,
+          is_deleted: 1,
+          cancel_reason: item.payload?.reason || null,
+          is_provisional: true,
+          sync_status: item.status,
+        });
+      }
+    } else if (item.entity_type === 'restore_collection') {
+      const m = String(item.endpoint || '').match(/^\/collections\/([^/?]+)\/restore/);
+      const cid = m ? m[1] : null;
+      const target = cid ? cancelledCollections.find((c) => String(c.id) === cid) : null;
+      if (target) {
+        cancelledCollections = cancelledCollections.filter((c) => String(c.id) !== cid);
+        activeCollections.unshift({
+          ...target,
+          is_deleted: 0,
+          is_provisional: true,
+          sync_status: item.status,
+        });
+      }
+    }
+  }
 
   return {
     ...loan,
     schedules,
-    collections: [...(detail?.collections || []), ...pendingCollections],
-    cancelled_collections: detail?.cancelled_collections || [],
+    collections: activeCollections,
+    cancelled_collections: cancelledCollections,
     disbursements: detail?.disbursements || [],
     details_cached: !!detail,
   };
@@ -931,8 +1165,73 @@ export async function getOfflineLoansByNominee(nomineeId) {
 }
 
 export async function getOfflineNominees(filters = {}) {
-  const cached = await getMeta('nomineesSummary');
-  return filterAndPaginateNominees(cached || { data: [], total: 0, summary: {} }, filters);
+  const cached = (await getMeta('nomineesSummary')) || { data: [], total: 0, summary: {} };
+  const db = await initOfflineDb();
+  if (!db) return filterAndPaginateNominees(cached, filters);
+
+  const queueItems = await db.getAll(STORES.SYNC_QUEUE);
+  const sortedQueue = [...queueItems].sort((a, b) =>
+    String(a.created_at || '').localeCompare(String(b.created_at || ''))
+  );
+
+  let rows = Array.isArray(cached.data) ? cached.data.map((r) => ({ ...r })) : [];
+
+  for (const item of sortedQueue) {
+    if (!UNRESOLVED_PROJECTION_STATUSES.has(item?.status)) continue;
+    const payload = item.payload || {};
+    if (item.entity_type === 'customer' && payload.customer_type === 'special') {
+      const provId = `provisional:${item.client_tx_id}`;
+      const provCode = provisionalReceiptNumberFor('customer', item.client_tx_id);
+      rows.unshift({
+        nominee_key: provId,
+        nominee_id: provId,
+        nominee_ids: [provId],
+        nominee_customer_code: provCode,
+        nominee_customer_codes: [provCode],
+        nominee_name: payload.name || '',
+        nominee_mobile: payload.mobile || '',
+        nominee_address: payload.address || null,
+        customer_type: 'special',
+        id_linked_count: 0,
+        legacy_linked_count: 0,
+        linked_customer_count: 0,
+        is_provisional: true,
+        sync_status: item.status,
+      });
+    } else if (item.entity_type === 'update_customer') {
+      const m = String(item.endpoint || '').match(/^\/customers\/([^/?]+)/);
+      const targetId = m ? m[1] : null;
+      if (targetId) {
+        rows = rows.map((r) => {
+          const rIdStr = String(r.nominee_id ?? r.id ?? '');
+          const idsArr = Array.isArray(r.nominee_ids) ? r.nominee_ids.map(String) : [];
+          if (rIdStr === targetId || idsArr.includes(targetId)) {
+            return {
+              ...r,
+              nominee_name: payload.name ?? r.nominee_name,
+              nominee_mobile: payload.mobile ?? r.nominee_mobile,
+              nominee_address: payload.address !== undefined ? payload.address : r.nominee_address,
+              is_provisional: true,
+              sync_status: item.status,
+            };
+          }
+          return r;
+        });
+      }
+    } else if (item.entity_type === 'delete_customer') {
+      const m = String(item.endpoint || '').match(/^\/customers\/([^/?]+)/);
+      const targetId = m ? m[1] : null;
+      if (targetId) {
+        rows = rows.filter((r) => {
+          const rIdStr = String(r.nominee_id ?? r.id ?? '');
+          const idsArr = Array.isArray(r.nominee_ids) ? r.nominee_ids.map(String) : [];
+          return rIdStr !== targetId && !idsArr.includes(targetId);
+        });
+      }
+    }
+  }
+
+  return filterAndPaginateNominees({ ...cached, data: rows, total: rows.length }, filters);
 }
 
 export async function getOfflineNomineeCustomers(params = {}) {

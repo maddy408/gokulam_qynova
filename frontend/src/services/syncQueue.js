@@ -129,6 +129,53 @@ export async function executeCrashSafeMutation({ entityType, method = 'POST', en
     );
     await refreshOfflineMeta();
     const receiptNo = provisionalReceiptNumberFor(entityType, record.client_tx_id);
+    if (entityType === 'customer') {
+      return {
+        message: 'Customer saved offline – pending sync',
+        offline: true,
+        is_provisional: true,
+        sync_status: TX_STATUS.PENDING,
+        client_tx_id: record.client_tx_id,
+        customer: {
+          id: `provisional:${record.client_tx_id}`,
+          customer_code: receiptNo,
+          ...record.payload,
+          created_at: record.created_at,
+          is_provisional: true,
+          sync_status: TX_STATUS.PENDING,
+        },
+      };
+    }
+    if (entityType === 'loan') {
+      return {
+        message: 'Loan saved offline – pending sync',
+        offline: true,
+        is_provisional: true,
+        sync_status: TX_STATUS.PENDING,
+        client_tx_id: record.client_tx_id,
+        loan_id: `provisional:${record.client_tx_id}`,
+        loan_code: receiptNo,
+      };
+    }
+    if (
+      entityType === 'update_customer' ||
+      entityType === 'delete_customer' ||
+      entityType === 'update_loan' ||
+      entityType === 'delete_loan' ||
+      entityType === 'update_collection' ||
+      entityType === 'delete_collection' ||
+      entityType === 'restore_collection' ||
+      entityType === 'update_bulk_collection' ||
+      entityType === 'delete_bulk_collection'
+    ) {
+      return {
+        message: 'Changes saved offline – pending sync',
+        offline: true,
+        is_provisional: true,
+        sync_status: TX_STATUS.PENDING,
+        client_tx_id: record.client_tx_id,
+      };
+    }
     return {
       message: 'PROVISIONAL RECEIPT – PENDING SYNC',
       offline: true,
