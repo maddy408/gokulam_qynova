@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import StickyPageHeader from '../components/StickyPageHeader';
 import CustomerSelect from '../components/CustomerSelect';
+import CustomerMultiSelect from '../components/CustomerMultiSelect';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
 import { formatDate } from '../utils/dateFormatter';
 
@@ -59,8 +60,7 @@ export default function NomineePage() {
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
   const [groupLeaderId, setGroupLeaderId] = useState('');
   const [groupLeaderObj, setGroupLeaderObj] = useState(null);
-  const [stagedMembers, setStagedMembers] = useState([]);
-  const [memberPickerKey, setMemberPickerKey] = useState(0);
+  const [stagedMemberIds, setStagedMemberIds] = useState([]);
   const [groupSaveLoading, setGroupSaveLoading] = useState(false);
   const [groupSaveError, setGroupSaveError] = useState('');
   const [groupConflictWarning, setGroupConflictWarning] = useState('');
@@ -68,8 +68,7 @@ export default function NomineePage() {
   // Add Members to Existing Group Modal state
   const [showAddMembersModal, setShowAddMembersModal] = useState(false);
   const [addTargetGroup, setAddTargetGroup] = useState(null);
-  const [addStagedMembers, setAddStagedMembers] = useState([]);
-  const [addPickerKey, setAddPickerKey] = useState(0);
+  const [addStagedMemberIds, setAddStagedMemberIds] = useState([]);
   const [addMembersLoading, setAddMembersLoading] = useState(false);
   const [addMembersError, setAddMembersError] = useState('');
   const [addConflictWarning, setAddConflictWarning] = useState('');
@@ -160,26 +159,10 @@ export default function NomineePage() {
   const openCreateGroupModal = () => {
     setGroupLeaderId('');
     setGroupLeaderObj(null);
-    setStagedMembers([]);
+    setStagedMemberIds([]);
     setGroupSaveError('');
     setGroupConflictWarning('');
-    setMemberPickerKey((k) => k + 1);
     setShowCreateGroupModal(true);
-  };
-
-  const handleStageMemberForCreate = (val, custObj) => {
-    if (!val || !custObj) return;
-    if (String(custObj.id) === String(groupLeaderId)) {
-      setGroupSaveError('Group leader cannot be added as a member of their own group.');
-      return;
-    }
-    setGroupSaveError('');
-    setGroupConflictWarning('');
-    setStagedMembers((prev) => {
-      if (prev.some((m) => String(m.id) === String(custObj.id))) return prev;
-      return [...prev, custObj];
-    });
-    setMemberPickerKey((k) => k + 1);
   };
 
   const handleSaveCreateGroup = async (reassign = false) => {
@@ -192,7 +175,7 @@ export default function NomineePage() {
     try {
       const res = await api.createSpecialCustomerGroup({
         leader_id: Number(groupLeaderId),
-        member_ids: stagedMembers.map((m) => Number(m.id)),
+        member_ids: stagedMemberIds.map((id) => Number(id)),
         reassign,
       });
       setShowCreateGroupModal(false);
@@ -214,34 +197,14 @@ export default function NomineePage() {
   // Add Members to Existing Group handlers
   const openAddMembersModal = (group) => {
     setAddTargetGroup(group);
-    setAddStagedMembers([]);
+    setAddStagedMemberIds([]);
     setAddMembersError('');
     setAddConflictWarning('');
-    setAddPickerKey((k) => k + 1);
     setShowAddMembersModal(true);
   };
 
-  const handleStageMemberForAdd = (val, custObj) => {
-    if (!val || !custObj || !addTargetGroup) return;
-    if (String(custObj.id) === String(addTargetGroup.nominee_id)) {
-      setAddMembersError('Group leader cannot be added as a member.');
-      return;
-    }
-    if (linkedCustomers.some((lc) => String(lc.id) === String(custObj.id))) {
-      setAddMembersError(`${custObj.name} is already linked to this group.`);
-      return;
-    }
-    setAddMembersError('');
-    setAddConflictWarning('');
-    setAddStagedMembers((prev) => {
-      if (prev.some((m) => String(m.id) === String(custObj.id))) return prev;
-      return [...prev, custObj];
-    });
-    setAddPickerKey((k) => k + 1);
-  };
-
   const handleSaveAddMembers = async (reassign = false) => {
-    if (!addTargetGroup || addStagedMembers.length === 0) {
+    if (!addTargetGroup || addStagedMemberIds.length === 0) {
       setAddMembersError('Please select at least one customer to add.');
       return;
     }
@@ -249,11 +212,11 @@ export default function NomineePage() {
     setAddMembersError('');
     try {
       const res = await api.addGroupMembers(addTargetGroup.nominee_id, {
-        member_ids: addStagedMembers.map((m) => Number(m.id)),
+        member_ids: addStagedMemberIds.map((id) => Number(id)),
         reassign,
       });
       setShowAddMembersModal(false);
-      setSuccessMsg(`Added ${res.assignedCount || addStagedMembers.length} member(s) to ${addTargetGroup.nominee_name}.`);
+      setSuccessMsg(`Added ${res.assignedCount || addStagedMemberIds.length} member(s) to ${addTargetGroup.nominee_name}.`);
       await fetchNominees();
       if (selectedNominee && String(selectedNominee.nominee_id) === String(addTargetGroup.nominee_id)) {
         await fetchGroupMembers(selectedNominee);
@@ -504,15 +467,15 @@ export default function NomineePage() {
 
         {/* View Customer Details Modal (Read-only) */}
         {viewingCustomer && (
-          <div className="modal-backdrop">
-            <div className="modal-content" style={{ maxWidth: '640px', width: '95%' }}>
+          <div className="modal-overlay">
+            <div className="modal-content" style={{ maxWidth: '640px' }}>
               <div className="modal-header">
                 <h3 className="modal-title">{viewingCustomer.customer_name || viewingCustomer.name}</h3>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setViewingCustomer(null)}>
-                  <X size={16} />
+                <button type="button" className="modal-close" onClick={() => setViewingCustomer(null)} aria-label="Close">
+                  <X size={18} />
                 </button>
               </div>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div className="modal-body">
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.5rem', fontSize: '0.88rem' }}>
                   <div><strong>Code:</strong> {viewingCustomer.customer_code}</div>
                   <div><strong>Mobile:</strong> {viewingCustomer.mobile || '-'}</div>
@@ -559,12 +522,12 @@ export default function NomineePage() {
 
         {/* Remove Member Confirmation Modal */}
         {removingMember && (
-          <div className="modal-backdrop">
-            <div className="modal-content" style={{ maxWidth: '440px', width: '95%' }}>
+          <div className="modal-overlay">
+            <div className="modal-content" style={{ maxWidth: '440px' }}>
               <div className="modal-header">
                 <h3 className="modal-title">Remove Member from Group</h3>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRemovingMember(null)}>
-                  <X size={16} />
+                <button type="button" className="modal-close" onClick={() => setRemovingMember(null)} aria-label="Close">
+                  <X size={18} />
                 </button>
               </div>
               <div className="modal-body" style={{ fontSize: '0.9rem' }}>
@@ -593,15 +556,15 @@ export default function NomineePage() {
   function renderAddMembersModal() {
     if (!showAddMembersModal || !addTargetGroup) return null;
     return (
-      <div className="modal-backdrop">
-        <div className="modal-content" style={{ maxWidth: '560px', width: '95%', overflow: 'visible' }}>
+      <div className="modal-overlay">
+        <div className="modal-content" style={{ maxWidth: '580px', overflow: 'visible' }}>
           <div className="modal-header">
             <h3 className="modal-title">Add Members to {addTargetGroup.nominee_name}</h3>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAddMembersModal(false)}>
-              <X size={16} />
+            <button type="button" className="modal-close" onClick={() => setShowAddMembersModal(false)} aria-label="Close">
+              <X size={18} />
             </button>
           </div>
-          <div className="modal-body" style={{ overflow: 'visible', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <div className="modal-body" style={{ overflow: 'visible' }}>
             {addMembersError && (
               <div className="alert alert-danger"><AlertCircle size={15} /> {addMembersError}</div>
             )}
@@ -621,51 +584,21 @@ export default function NomineePage() {
             )}
 
             <div className="form-group">
-              <label className="form-label">Search & Select Customers to Add</label>
-              <CustomerSelect
-                key={addPickerKey}
-                value=""
-                onChange={handleStageMemberForAdd}
-                placeholder="Search by customer name, code, or mobile..."
-                allowClear={false}
+              <label className="form-label">
+                Select Customers to Add ({addStagedMemberIds.length} selected)
+              </label>
+              <CustomerMultiSelect
+                selectedIds={addStagedMemberIds}
+                onChange={(ids) => {
+                  setAddStagedMemberIds(ids);
+                  setAddMembersError('');
+                  setAddConflictWarning('');
+                }}
+                excludeIds={[
+                  addTargetGroup.nominee_id,
+                  ...linkedCustomers.map((lc) => lc.id),
+                ]}
               />
-            </div>
-
-            <div>
-              <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                Selected Customers ({addStagedMembers.length})
-              </div>
-              {addStagedMembers.length === 0 ? (
-                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>No customers selected yet.</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '180px', overflowY: 'auto' }}>
-                  {addStagedMembers.map((m) => (
-                    <div
-                      key={m.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '0.4rem 0.65rem',
-                        backgroundColor: 'var(--bg-tertiary)',
-                        borderRadius: 'var(--border-radius-sm)',
-                        fontSize: '0.85rem',
-                      }}
-                    >
-                      <span>
-                        <strong>{m.name}</strong> ({m.customer_code}) {m.mobile ? `- ${m.mobile}` : ''}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setAddStagedMembers((prev) => prev.filter((x) => x.id !== m.id))}
-                      >
-                        <X size={13} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
           </div>
           <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
@@ -676,9 +609,9 @@ export default function NomineePage() {
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => void handleSaveAddMembers(false)}
-              disabled={addMembersLoading || addStagedMembers.length === 0}
+              disabled={addMembersLoading || addStagedMemberIds.length === 0}
             >
-              {addMembersLoading ? 'Saving...' : `Add ${addStagedMembers.length} Member(s)`}
+              {addMembersLoading ? 'Saving...' : `Add ${addStagedMemberIds.length} Member(s)`}
             </button>
           </div>
         </div>
@@ -862,15 +795,15 @@ export default function NomineePage() {
 
       {/* Create Special Customer Modal */}
       {showCreateGroupModal && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '600px', width: '95%', overflow: 'visible' }}>
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ maxWidth: '600px', overflow: 'visible' }}>
             <div className="modal-header">
               <h3 className="modal-title">Create Special Customer Group</h3>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowCreateGroupModal(false)}>
-                <X size={16} />
+              <button type="button" className="modal-close" onClick={() => setShowCreateGroupModal(false)} aria-label="Close">
+                <X size={18} />
               </button>
             </div>
-            <div className="modal-body" style={{ overflow: 'visible', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div className="modal-body" style={{ overflow: 'visible' }}>
               {groupSaveError && (
                 <div className="alert alert-danger"><AlertCircle size={15} /> {groupSaveError}</div>
               )}
@@ -898,7 +831,7 @@ export default function NomineePage() {
                   onChange={(val, cust) => {
                     setGroupLeaderId(val);
                     setGroupLeaderObj(cust);
-                    setStagedMembers((prev) => prev.filter((m) => String(m.id) !== String(val)));
+                    setStagedMemberIds((prev) => prev.filter((id) => String(id) !== String(val)));
                   }}
                   placeholder="Search and select Group Leader..."
                   required
@@ -906,54 +839,18 @@ export default function NomineePage() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">2. Add Customers Under Selected Group Leader</label>
-                <CustomerSelect
-                  key={memberPickerKey}
-                  value=""
-                  onChange={handleStageMemberForCreate}
-                  placeholder="Search customers by name, code, or mobile..."
-                  allowClear={false}
+                <label className="form-label">
+                  2. Add Customers Under Selected Group Leader ({stagedMemberIds.length} selected)
+                </label>
+                <CustomerMultiSelect
+                  selectedIds={stagedMemberIds}
+                  onChange={(ids) => {
+                    setStagedMemberIds(ids);
+                    setGroupSaveError('');
+                    setGroupConflictWarning('');
+                  }}
+                  excludeIds={groupLeaderId ? [groupLeaderId] : []}
                 />
-              </div>
-
-              <div>
-                <div style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                  Selected Group Members ({stagedMembers.length})
-                </div>
-                {stagedMembers.length === 0 ? (
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    No members selected yet. You can add multiple customers above before saving.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '200px', overflowY: 'auto' }}>
-                    {stagedMembers.map((m, i) => (
-                      <div
-                        key={m.id}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          padding: '0.45rem 0.65rem',
-                          backgroundColor: 'var(--bg-tertiary)',
-                          borderRadius: 'var(--border-radius-sm)',
-                          fontSize: '0.85rem',
-                        }}
-                      >
-                        <span>
-                          {i + 1}. <strong>{m.name}</strong> ({m.customer_code}) {m.mobile ? `- ${m.mobile}` : ''}
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => setStagedMembers((prev) => prev.filter((x) => x.id !== m.id))}
-                          title="Remove from selection"
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             </div>
             <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>

@@ -29,7 +29,7 @@ function deduplicateCustomers(list) {
   return out;
 }
 
-async function loadAllCustomers(forceRefresh = false) {
+export async function loadAllCustomers(forceRefresh = false) {
   if (!forceRefresh && Array.isArray(cachedCustomers)) {
     return cachedCustomers;
   }
