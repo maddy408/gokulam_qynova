@@ -29,6 +29,7 @@ app.use(express.static(path.join(__dirname, '../../frontend/dist')));
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/app-settings', settingsRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/loans', loanRoutes);
 app.use('/api/collections', collectionRoutes);
@@ -60,6 +61,7 @@ const startServer = async () => {
     });
   } catch (err) {
     console.error('Server failed to start:', err.message);
+    process.exit(1);
   }
 };
 

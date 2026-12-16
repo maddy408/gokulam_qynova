@@ -43,9 +43,16 @@ const initDatabase = async () => {
       .map(statement => statement.trim())
       .filter(statement => statement.length > 0);
 
-    // Execute each SQL statement
-    for (const statement of sqlStatements) {
-      await db.query(statement);
+    // Execute each SQL statement (route CREATE INDEX IF NOT EXISTS through ensureIndex for MySQL 8 compatibility)
+    for (const rawStatement of sqlStatements) {
+      const statement = rawStatement.replace(/--[^\r\n]*/g, '').trim();
+      if (!statement) continue;
+      const idxMatch = statement.match(/^CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+ON\s+(\w+)\s*\((.+)\)$/is);
+      if (idxMatch) {
+        await ensureIndex(db, idxMatch[2], idxMatch[1], idxMatch[3]);
+      } else {
+        await db.query(statement);
+      }
     }
 
     // Ensure database performance indexes
@@ -139,6 +146,7 @@ const initDatabase = async () => {
 
   } catch (err) {
     console.error('Critical database initialization error:', err.message);
+    throw err;
   }
 };
 

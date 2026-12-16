@@ -50,6 +50,11 @@ router.post('/login', async (req, res) => {
   }
 });
 
+// GET /api/auth/verify
+router.get('/verify', auth, (req, res) => {
+  res.json({ valid: true, userId: req.userId, role: req.userRole });
+});
+
 // GET /api/auth/me
 router.get('/me', auth, async (req, res) => {
   try {

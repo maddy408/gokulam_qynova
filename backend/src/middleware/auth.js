@@ -29,6 +29,6 @@ module.exports = async (req, res, next) => {
     req.userRole = decoded.role;
     next();
   } catch (err) {
-    return res.status(403).json({ error: 'Token invalid or expired' });
+    return res.status(401).json({ error: 'Token invalid or expired' });
   }
 };
