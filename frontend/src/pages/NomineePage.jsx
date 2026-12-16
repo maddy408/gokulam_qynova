@@ -1,1098 +1,980 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
-import { UserCheck, Users, Search, RefreshCw, ChevronDown, ChevronRight, ShieldCheck, UserPlus, Pencil, Trash2, X, CheckCircle2, Receipt } from 'lucide-react';
+import {
+  UserCheck,
+  Users,
+  Search,
+  RefreshCw,
+  UserPlus,
+  Trash2,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  Eye,
+  ShieldCheck,
+} from 'lucide-react';
+import StickyPageHeader from '../components/StickyPageHeader';
+import CustomerSelect from '../components/CustomerSelect';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
+import { formatDate } from '../utils/dateFormatter';
 
-export default function NomineePage({ onCollectLoan }) {
+const STATUS_BADGE_MAP = {
+  PAID: { cls: 'badge-success', labelEn: 'PAID', labelTa: 'செலுத்தப்பட்டது' },
+  'PARTIALLY PAID': { cls: 'badge-warning', labelEn: 'PARTIALLY PAID', labelTa: 'பகுதி செலுத்தப்பட்டது' },
+  OVERDUE: { cls: 'badge-danger', labelEn: 'OVERDUE', labelTa: 'காலதாமதம்' },
+  UNPAID: { cls: 'badge-secondary', labelEn: 'UNPAID', labelTa: 'செலுத்தவில்லை' },
+  'NO LOAN / NO COLLECTION RECORD': {
+    cls: 'badge-secondary',
+    labelEn: 'NO LOAN / NO COLLECTION RECORD',
+    labelTa: 'கடன் / வசூல் பதிவு இல்லை',
+  },
+};
+
+export default function NomineePage() {
   const { lang, t } = useLanguage();
 
   const [nominees, setNominees] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [summary, setSummary] = useState({ totalNominees: 0, totalLinkedCustomers: 0 });
+  const [summary, setSummary] = useState({
+    totalCustomers: 0,
+    totalNominees: 0,
+    totalLinkedCustomers: 0,
+  });
 
-  // Search & Filter
+  // Search & Sort
   const [searchQuery, setSearchQuery] = useState('');
   const [sortField, setSortField] = useState('linked_customer_count');
   const [sortOrder, setSortOrder] = useState('desc');
 
-  // Pagination & Infinite Scroll State
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalItems, setTotalItems] = useState(0);
-  const [pageSize] = useState(20);
-
-  // Expanded Nominee & Customer Accordion state
+  // Selected Special Customer Group Details state
   const [selectedNominee, setSelectedNominee] = useState(null);
-  const [expandedCustomerKey, setExpandedCustomerKey] = useState(null);
   const [linkedCustomers, setLinkedCustomers] = useState([]);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState('');
 
-  // Modal 1: Add Linked Customer State
-  const [showAddLinkedModal, setShowAddLinkedModal] = useState(false);
-  const [linkedForm, setLinkedForm] = useState({ name: '', mobile: '', aadhaar_number: '', address: '' });
-  const [linkedFormLoading, setLinkedFormLoading] = useState(false);
-  const [linkedFormError, setLinkedFormError] = useState('');
+  // Create Special Customer Group Modal state
+  const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
+  const [groupLeaderId, setGroupLeaderId] = useState('');
+  const [groupLeaderObj, setGroupLeaderObj] = useState(null);
+  const [stagedMembers, setStagedMembers] = useState([]);
+  const [memberPickerKey, setMemberPickerKey] = useState(0);
+  const [groupSaveLoading, setGroupSaveLoading] = useState(false);
+  const [groupSaveError, setGroupSaveError] = useState('');
+  const [groupConflictWarning, setGroupConflictWarning] = useState('');
 
-  // Modal 2: Edit Linked Customer State
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [editingCustomer, setEditingCustomer] = useState(null);
-  const [editingRecordGroup, setEditingRecordGroup] = useState([]);
-  const [editForm, setEditForm] = useState({ name: '', mobile: '', aadhaar_number: '', address: '' });
-  const [editFormLoading, setEditFormLoading] = useState(false);
-  const [editFormError, setEditFormError] = useState('');
+  // Add Members to Existing Group Modal state
+  const [showAddMembersModal, setShowAddMembersModal] = useState(false);
+  const [addTargetGroup, setAddTargetGroup] = useState(null);
+  const [addStagedMembers, setAddStagedMembers] = useState([]);
+  const [addPickerKey, setAddPickerKey] = useState(0);
+  const [addMembersLoading, setAddMembersLoading] = useState(false);
+  const [addMembersError, setAddMembersError] = useState('');
+  const [addConflictWarning, setAddConflictWarning] = useState('');
 
-  // Modal 3: Delete Linked Customer State
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deletingCustomer, setDeletingCustomer] = useState(null);
-  const [deletingRecordGroup, setDeletingRecordGroup] = useState([]);
-  const [deleteLoading, setDeleteLoading] = useState(false);
+  // Remove Member Confirmation Modal state
+  const [removingMember, setRemovingMember] = useState(null);
+  const [removeLoading, setRemoveLoading] = useState(false);
+
+  // View Customer Details Modal state (read-only)
+  const [viewingCustomer, setViewingCustomer] = useState(null);
 
   const sortedNominees = sortTableData(nominees, sortField, sortOrder);
 
-  const groupedLinkedCustomers = useMemo(() => {
-    const norm = (val) => String(val || '').trim().replace(/\s+/g, ' ').toLowerCase();
-    const map = new Map();
-
-    for (const cust of linkedCustomers) {
-      const key = `${norm(cust.customer_name || cust.name)}|${norm(cust.mobile)}|${norm(cust.address)}`;
-      const loanCodes = cust.active_loan_codes
-        ? String(cust.active_loan_codes).split(',').map(s => s.trim()).filter(Boolean)
-        : [];
-      const loanAmt = parseFloat(cust.total_loan_amount || 0);
-      const taggedLoans = (Array.isArray(cust.loans) ? cust.loans : []).map(loan => ({
-        ...loan,
-        owner_customer_code: cust.customer_code
-      }));
-
-      if (!map.has(key)) {
-        map.set(key, {
-          ...cust,
-          group_key: `${key}|${cust.id}`,
-          customer_codes: cust.customer_code ? [cust.customer_code] : [],
-          active_loan_codes_list: [...loanCodes],
-          active_loan_codes: loanCodes.join(', '),
-          total_loan_amount: loanAmt,
-          loans: taggedLoans,
-          original_records: [cust]
-        });
-      } else {
-        const existing = map.get(key);
-        existing.original_records.push(cust);
-        if (cust.customer_code && !existing.customer_codes.includes(cust.customer_code)) {
-          existing.customer_codes.push(cust.customer_code);
-        }
-        for (const lc of loanCodes) {
-          if (!existing.active_loan_codes_list.includes(lc)) {
-            existing.active_loan_codes_list.push(lc);
-          }
-        }
-        existing.active_loan_codes = existing.active_loan_codes_list.join(', ');
-        existing.total_loan_amount += loanAmt;
-        existing.loans.push(...taggedLoans);
-        if (!existing.aadhaar_number && cust.aadhaar_number) {
-          existing.aadhaar_number = cust.aadhaar_number;
-        }
-      }
-    }
-
-    return Array.from(map.values());
-  }, [linkedCustomers]);
-
-  const fetchNominees = async (overrideParams = {}) => {
+  const fetchNominees = useCallback(async (overrideSearch) => {
     setLoading(true);
     setError('');
-    const p = overrideParams.page !== undefined ? overrideParams.page : currentPage;
-    const s = overrideParams.search !== undefined ? overrideParams.search : searchQuery;
-
+    const q = overrideSearch !== undefined ? overrideSearch : searchQuery;
     try {
-      const res = await api.getNominees({
-        page: p,
-        limit: pageSize,
-        search: s
-      });
+      const res = await api.getNominees({ limit: 'all', search: q });
       const fetchedData = res.data || (Array.isArray(res) ? res : []);
-      
-      setNominees(prev => {
-        if (p === 1) return fetchedData;
-        const existingKeys = new Set(prev.map(c => c.nominee_key));
-        const newItems = fetchedData.filter(c => !existingKeys.has(c.nominee_key));
-        return [...prev, ...newItems];
-      });
-
-      const totalCount = res.total !== undefined ? res.total : (Array.isArray(res) ? res.length : fetchedData.length);
-      setTotalItems(totalCount);
-
+      setNominees(fetchedData);
       if (res.summary) {
-        setSummary(res.summary);
-      } else if (p === 1) {
         setSummary({
-          totalNominees: totalCount,
-          totalLinkedCustomers: fetchedData.reduce((acc, curr) => acc + (parseInt(curr.linked_customer_count) || 0), 0)
+          totalCustomers: res.summary.totalCustomers ?? 0,
+          totalNominees: res.summary.totalNominees ?? fetchedData.length,
+          totalLinkedCustomers: res.summary.totalLinkedCustomers ?? 0,
         });
       }
     } catch (err) {
-      console.error('Fetch nominees error:', err);
-      setError(err.message || (lang === 'ta' ? 'வாடிக்கையாளர்களைப் பெறுவதில் பிழை ஏற்பட்டது.' : 'Error loading customers directory.'));
+      console.error('Fetch special customers error:', err);
+      setError(err.message || 'Error loading Special Customers directory.');
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleTableScroll = (e) => {
-    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
-    if (scrollHeight - scrollTop - clientHeight < 60) {
-      if (!loading && nominees.length < totalItems) {
-        const nextPage = currentPage + 1;
-        setCurrentPage(nextPage);
-      }
-    }
-  };
+  }, [searchQuery]);
 
   useEffect(() => {
-    fetchNominees({ page: 1 });
+    void fetchNominees('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (currentPage > 1) {
-      fetchNominees({ page: currentPage });
-    }
-  }, [currentPage]);
-
-  const handleSearchSubmit = (e) => {
-    if (e) e.preventDefault();
-    setCurrentPage(1);
-    fetchNominees({ page: 1 });
-  };
-
-  const fetchNomineeCustomers = async (nominee) => {
-    if (!nominee) return;
+  const fetchGroupMembers = async (group) => {
+    if (!group) return;
     setDetailsLoading(true);
     setDetailsError('');
-    setLinkedCustomers([]);
-
     try {
-      const params = Array.isArray(nominee.nominee_ids) && nominee.nominee_ids.length > 0
-        ? { nominee_ids: nominee.nominee_ids.join(','), ...(nominee.nominee_name ? { nominee_name: nominee.nominee_name } : {}) }
-        : nominee.nominee_id
-          ? { nominee_id: nominee.nominee_id, ...(nominee.nominee_name ? { nominee_name: nominee.nominee_name } : {}) }
-          : { nominee_name: nominee.nominee_name };
-
+      const params =
+        Array.isArray(group.nominee_ids) && group.nominee_ids.length > 0
+          ? {
+              nominee_ids: group.nominee_ids.join(','),
+              ...(group.nominee_name ? { nominee_name: group.nominee_name } : {}),
+            }
+          : {
+              nominee_id: group.nominee_id,
+              ...(group.nominee_name ? { nominee_name: group.nominee_name } : {}),
+            };
       const res = await api.getNomineeCustomers(params);
-      setLinkedCustomers(res.data || []);
+      setLinkedCustomers(Array.isArray(res?.data) ? res.data : []);
     } catch (err) {
-      console.error('Fetch nominee customers error:', err);
-      setDetailsError(err.message || (lang === 'ta' ? 'இணைக்கப்பட்ட வாடிக்கையாளர்களைப் பெறுவதில் பிழை.' : 'Error loading linked customers.'));
+      console.error('Failed to fetch group members:', err);
+      setDetailsError(err.message || 'Failed to load linked customers.');
     } finally {
       setDetailsLoading(false);
     }
   };
 
-  const handleSelectNominee = async (nominee) => {
-    if (selectedNominee && selectedNominee.nominee_key === nominee.nominee_key) {
-      setSelectedNominee(null);
-      setExpandedCustomerKey(null);
-      setLinkedCustomers([]);
-      setDetailsError('');
-      return;
-    }
-
-    setSelectedNominee(nominee);
-    setExpandedCustomerKey(null);
-    await fetchNomineeCustomers(nominee);
+  const handleOpenGroupDetails = (group) => {
+    setSelectedNominee(group);
+    setLinkedCustomers([]);
+    void fetchGroupMembers(group);
   };
 
-  const handleToggleCustomer = (custKey) => {
-    setExpandedCustomerKey(prev => (prev === custKey ? null : custKey));
-  };
-
-  const formatLoanStatus = (status) => {
-    const s = String(status || 'active').toLowerCase();
-    if (s === 'completed') {
-      return { label: lang === 'ta' ? 'முடிந்தது' : 'Completed', badgeClass: 'badge-success' };
-    }
-    if (s === 'foreclosed') {
-      return { label: lang === 'ta' ? 'முன்கூட்டியே முடித்தது' : 'Foreclosed', badgeClass: 'badge-warning' };
-    }
-    return { label: lang === 'ta' ? 'செயலில்' : 'Active', badgeClass: 'badge-primary' };
-  };
-
-  // Create Normal Customer Under Selected Person
-  const handleCreateLinkedCustomer = async (e) => {
+  const handleSearchSubmit = (e) => {
     e.preventDefault();
-    setLinkedFormError('');
-    if (!linkedForm.name.trim()) {
-      setLinkedFormError(lang === 'ta' ? 'பெயர் கட்டாயமானது' : 'Name is required');
-      return;
-    }
-
-    const trimmedMobile = linkedForm.mobile.trim();
-    const trimmedAadhaar = linkedForm.aadhaar_number.trim();
-    if (trimmedMobile && !/^\d{10}$/.test(trimmedMobile)) {
-      setLinkedFormError(lang === 'ta' ? 'கைபேசி எண் சரியாக 10 இலக்கங்களாக இருக்க வேண்டும்.' : 'Mobile number must be exactly 10 digits.');
-      return;
-    }
-    if (trimmedAadhaar && !/^\d{12}$/.test(trimmedAadhaar)) {
-      setLinkedFormError(lang === 'ta' ? 'ஆதார் எண் சரியாக 12 இலக்கங்களாக இருக்க வேண்டும்.' : 'Aadhaar number must be exactly 12 digits.');
-      return;
-    }
-
-    if (!selectedNominee) return;
-
-    setLinkedFormLoading(true);
-    try {
-      await api.createCustomer({
-        name: linkedForm.name.trim(),
-        mobile: linkedForm.mobile.trim(),
-        aadhaar_number: linkedForm.aadhaar_number.trim() || null,
-        address: linkedForm.address.trim() || null,
-        customer_type: 'normal',
-        nominee_id: selectedNominee.nominee_id || null,
-        nominee_name: selectedNominee.nominee_name || null
-      });
-
-      setSuccessMsg(lang === 'ta' ? `வாடிக்கையாளர் "${linkedForm.name}" ${selectedNominee.nominee_name}-க்கு கீழ் சேர்க்கப்பட்டார்.` : `Customer "${linkedForm.name}" added under ${selectedNominee.nominee_name}.`);
-      setShowAddLinkedModal(false);
-      setLinkedForm({ name: '', mobile: '', aadhaar_number: '', address: '' });
-      
-      // Refresh list & summary while keeping nominee expanded
-      await fetchNomineeCustomers(selectedNominee);
-      setCurrentPage(1);
-      fetchNominees({ page: 1 });
-      setTimeout(() => setSuccessMsg(''), 5000);
-    } catch (err) {
-      setLinkedFormError(err.message || (lang === 'ta' ? 'சேர்ப்பதில் பிழை ஏற்பட்டது' : 'Failed to create customer'));
-    } finally {
-      setLinkedFormLoading(false);
-    }
-  };
-
-  // Open Edit Linked Customer Modal
-  const openEditLinkedCustomer = (cust) => {
-    const records = Array.isArray(cust.original_records) && cust.original_records.length > 0
-      ? cust.original_records
-      : [cust];
-    const target = records[0];
-    setEditingRecordGroup(records);
-    setEditingCustomer(target);
-    setEditForm({
-      name: target.customer_name || target.name || '',
-      mobile: target.mobile || '',
-      aadhaar_number: target.aadhaar_number || '',
-      address: target.address || ''
-    });
-    setEditFormError('');
-    setShowEditModal(true);
-  };
-
-  // Submit Update for Linked Customer
-  const handleUpdateLinkedCustomer = async (e) => {
-    e.preventDefault();
-    if (!editingCustomer) return;
-    setEditFormError('');
-
-    if (!editForm.name.trim()) {
-      setEditFormError(lang === 'ta' ? 'பெயர் கட்டாயமானது' : 'Name is required');
-      return;
-    }
-
-    const trimmedMobile = editForm.mobile.trim();
-    const trimmedAadhaar = editForm.aadhaar_number.trim();
-    if (trimmedMobile && !/^\d{10}$/.test(trimmedMobile)) {
-      setEditFormError(lang === 'ta' ? 'கைபேசி எண் சரியாக 10 இலக்கங்களாக இருக்க வேண்டும்.' : 'Mobile number must be exactly 10 digits.');
-      return;
-    }
-    if (trimmedAadhaar && !/^\d{12}$/.test(trimmedAadhaar)) {
-      setEditFormError(lang === 'ta' ? 'ஆதார் எண் சரியாக 12 இலக்கங்களாக இருக்க வேண்டும்.' : 'Aadhaar number must be exactly 12 digits.');
-      return;
-    }
-
-    setEditFormLoading(true);
-    try {
-      await api.updateCustomer(editingCustomer.id, {
-        name: editForm.name.trim(),
-        mobile: editForm.mobile.trim(),
-        aadhaar_number: editForm.aadhaar_number.trim() || null,
-        address: editForm.address.trim() || null,
-        customer_type: editingCustomer.customer_type || 'normal',
-        nominee_id: editingCustomer.nominee_id || (selectedNominee ? (selectedNominee.nominee_id || null) : null),
-        nominee_name: editingCustomer.nominee_name || (selectedNominee ? (selectedNominee.nominee_name || null) : null)
-      });
-
-      setSuccessMsg(lang === 'ta' ? `வாடிக்கையாளர் "${editForm.name}" விவரங்கள் புதுப்பிக்கப்பட்டன.` : `Customer "${editForm.name}" updated successfully.`);
-      setShowEditModal(false);
-      setEditingCustomer(null);
-
-      // Refresh list while keeping nominee expanded
-      if (selectedNominee) {
-        await fetchNomineeCustomers(selectedNominee);
-      }
-      setCurrentPage(1);
-      fetchNominees({ page: 1 });
-      setTimeout(() => setSuccessMsg(''), 5000);
-    } catch (err) {
-      setEditFormError(err.message || (lang === 'ta' ? 'புதுப்பிப்பதில் பிழை ஏற்பட்டது' : 'Failed to update customer'));
-    } finally {
-      setEditFormLoading(false);
-    }
-  };
-
-  // Open Delete Linked Customer Confirm Modal
-  const openDeleteLinkedCustomer = (cust) => {
-    const records = Array.isArray(cust.original_records) && cust.original_records.length > 0
-      ? cust.original_records
-      : [cust];
-    setDeletingRecordGroup(records);
-    setDeletingCustomer(records[0]);
-    setShowDeleteModal(true);
-  };
-
-  // Submit Delete Linked Customer
-  const handleDeleteLinkedCustomer = async (cascade = false) => {
-    if (!deletingCustomer) return;
-    setDeleteLoading(true);
-    try {
-      await api.deleteCustomer(deletingCustomer.id, cascade);
-      setSuccessMsg(lang === 'ta' ? `வாடிக்கையாளர் நீக்கப்பட்டார்.` : `Customer deleted successfully.`);
-      setShowDeleteModal(false);
-      setDeletingCustomer(null);
-
-      // Refresh list while keeping nominee expanded
-      if (selectedNominee) {
-        await fetchNomineeCustomers(selectedNominee);
-      }
-      setCurrentPage(1);
-      fetchNominees({ page: 1 });
-      setTimeout(() => setSuccessMsg(''), 5000);
-    } catch (err) {
-      setError(err.message || (lang === 'ta' ? 'நீக்குவதில் பிழை ஏற்பட்டது' : 'Failed to delete customer'));
-    } finally {
-      setDeleteLoading(false);
-    }
+    void fetchNominees(searchQuery);
   };
 
   const handleSort = (field) => {
     if (sortField === field) {
-      setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortField(field);
       setSortOrder('asc');
     }
   };
 
-  // removed duplicate sortedNominees declaration
+  // Create Special Customer Group handlers
+  const openCreateGroupModal = () => {
+    setGroupLeaderId('');
+    setGroupLeaderObj(null);
+    setStagedMembers([]);
+    setGroupSaveError('');
+    setGroupConflictWarning('');
+    setMemberPickerKey((k) => k + 1);
+    setShowCreateGroupModal(true);
+  };
 
-  return (
-    <div className="page-fixed-shell">
-      {/* Page Header */}
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-        <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
-          <UserCheck className="brand-icon" size={28} />
-          {lang === 'ta' ? 'வாடிக்கையாளர்கள் & வாரிசுதாரர்கள் அடைவு' : 'Customers & Nominees Directory'}
-        </h1>
-        <button className="btn btn-secondary btn-sm" onClick={() => { setCurrentPage(1); fetchNominees({ page: 1 }); }} disabled={loading} style={{ gap: '0.4rem' }}>
-          <RefreshCw size={16} className={loading ? 'spin-icon' : ''} /> {t.refresh}
-        </button>
-      </div>
+  const handleStageMemberForCreate = (val, custObj) => {
+    if (!val || !custObj) return;
+    if (String(custObj.id) === String(groupLeaderId)) {
+      setGroupSaveError('Group leader cannot be added as a member of their own group.');
+      return;
+    }
+    setGroupSaveError('');
+    setGroupConflictWarning('');
+    setStagedMembers((prev) => {
+      if (prev.some((m) => String(m.id) === String(custObj.id))) return prev;
+      return [...prev, custObj];
+    });
+    setMemberPickerKey((k) => k + 1);
+  };
 
-      {error && <div className="alert alert-danger">{error}</div>}
-      {successMsg && <div className="alert alert-success" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={18} /> {successMsg}</div>}
+  const handleSaveCreateGroup = async (reassign = false) => {
+    if (!groupLeaderId) {
+      setGroupSaveError('Please select a Special Customer / Group Leader.');
+      return;
+    }
+    setGroupSaveLoading(true);
+    setGroupSaveError('');
+    try {
+      const res = await api.createSpecialCustomerGroup({
+        leader_id: Number(groupLeaderId),
+        member_ids: stagedMembers.map((m) => Number(m.id)),
+        reassign,
+      });
+      setShowCreateGroupModal(false);
+      setSuccessMsg(
+        `Special Customer group "${res.leader?.name || groupLeaderObj?.name || ''}" saved (${res.assignedCount || 0} member(s) linked).`
+      );
+      await fetchNominees();
+    } catch (err) {
+      if (err.status === 409) {
+        setGroupConflictWarning(err.message);
+      } else {
+        setGroupSaveError(err.message || 'Failed to save Special Customer group.');
+      }
+    } finally {
+      setGroupSaveLoading(false);
+    }
+  };
 
-      {/* Dashboard Summary Cards */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-        gap: '0.5rem',
-        marginBottom: '0.5rem'
-      }}>
-        <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--primary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-            {lang === 'ta' ? 'மொத்த வாடிக்கையாளர்கள்' : 'Total Customers'}
-          </span>
-          <strong style={{ fontSize: '1.15rem', color: 'var(--primary)' }}>{summary.totalNominees || 0}</strong>
-        </div>
-        <div className="card" style={{ padding: '0.45rem 0.75rem', margin: 0, borderLeft: '4px solid var(--success)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-            {lang === 'ta' ? 'இணைக்கப்பட்ட வாடிக்கையாளர்கள்' : 'Total Linked Customers'}
-          </span>
-          <strong style={{ fontSize: '1.15rem', color: 'var(--success)' }}>{summary.totalLinkedCustomers || 0}</strong>
-        </div>
-      </div>
+  // Add Members to Existing Group handlers
+  const openAddMembersModal = (group) => {
+    setAddTargetGroup(group);
+    setAddStagedMembers([]);
+    setAddMembersError('');
+    setAddConflictWarning('');
+    setAddPickerKey((k) => k + 1);
+    setShowAddMembersModal(true);
+  };
 
-      {/* Full Width Main Directory List with Nested Accordion */}
-      <div className="card table-card" style={{ margin: 0, padding: '0.65rem 0.8rem' }}>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-            <h3 className="card-title" style={{ margin: 0 }}>
-              <Users size={18} className="brand-icon" /> {lang === 'ta' ? 'வாடிக்கையாளர்கள் பட்டியல்' : 'Customers List'}
-            </h3>
-            <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '0.5rem', flex: 1, maxWidth: '400px' }}>
-              <input
-                type="text"
-                className="form-control"
-                placeholder={lang === 'ta' ? 'பெயர், மொபைல் அல்லது குறியீடு மூலம் தேடுக...' : 'Search by name, mobile, or code...'}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ fontSize: '0.85rem' }}
-              />
-              <button type="submit" className="btn btn-primary btn-sm" style={{ padding: '0 1rem' }}>
-                <Search size={16} />
+  const handleStageMemberForAdd = (val, custObj) => {
+    if (!val || !custObj || !addTargetGroup) return;
+    if (String(custObj.id) === String(addTargetGroup.nominee_id)) {
+      setAddMembersError('Group leader cannot be added as a member.');
+      return;
+    }
+    if (linkedCustomers.some((lc) => String(lc.id) === String(custObj.id))) {
+      setAddMembersError(`${custObj.name} is already linked to this group.`);
+      return;
+    }
+    setAddMembersError('');
+    setAddConflictWarning('');
+    setAddStagedMembers((prev) => {
+      if (prev.some((m) => String(m.id) === String(custObj.id))) return prev;
+      return [...prev, custObj];
+    });
+    setAddPickerKey((k) => k + 1);
+  };
+
+  const handleSaveAddMembers = async (reassign = false) => {
+    if (!addTargetGroup || addStagedMembers.length === 0) {
+      setAddMembersError('Please select at least one customer to add.');
+      return;
+    }
+    setAddMembersLoading(true);
+    setAddMembersError('');
+    try {
+      const res = await api.addGroupMembers(addTargetGroup.nominee_id, {
+        member_ids: addStagedMembers.map((m) => Number(m.id)),
+        reassign,
+      });
+      setShowAddMembersModal(false);
+      setSuccessMsg(`Added ${res.assignedCount || addStagedMembers.length} member(s) to ${addTargetGroup.nominee_name}.`);
+      await fetchNominees();
+      if (selectedNominee && String(selectedNominee.nominee_id) === String(addTargetGroup.nominee_id)) {
+        await fetchGroupMembers(selectedNominee);
+      }
+    } catch (err) {
+      if (err.status === 409) {
+        setAddConflictWarning(err.message);
+      } else {
+        setAddMembersError(err.message || 'Failed to add customers to group.');
+      }
+    } finally {
+      setAddMembersLoading(false);
+    }
+  };
+
+  // Remove Member handler (removes only the group relationship)
+  const handleConfirmRemoveMember = async () => {
+    if (!removingMember || !selectedNominee) return;
+    setRemoveLoading(true);
+    try {
+      await api.removeGroupMember(selectedNominee.nominee_id, removingMember.id);
+      setRemovingMember(null);
+      setSuccessMsg(`Removed ${removingMember.customer_name || removingMember.name} from ${selectedNominee.nominee_name}'s group.`);
+      await fetchGroupMembers(selectedNominee);
+      await fetchNominees();
+    } catch (err) {
+      setDetailsError(err.message || 'Failed to remove member from group.');
+    } finally {
+      setRemoveLoading(false);
+    }
+  };
+
+  const renderStatusBadge = (statusKey) => {
+    const cfg = STATUS_BADGE_MAP[statusKey] || STATUS_BADGE_MAP.UNPAID;
+    return (
+      <span className={`badge ${cfg.cls}`} style={{ fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+        {lang === 'ta' ? cfg.labelTa : cfg.labelEn}
+      </span>
+    );
+  };
+
+  // =========================================================================
+  // VIEW 1: SPECIAL CUSTOMER GROUP DETAILS PAGE
+  // =========================================================================
+  if (selectedNominee) {
+    return (
+      <div className="page-container">
+        <StickyPageHeader
+          title={selectedNominee.nominee_name}
+          subtitle={
+            selectedNominee.nominee_customer_code
+              ? `${selectedNominee.nominee_customer_code} • ${selectedNominee.nominee_mobile || '-'}`
+              : selectedNominee.nominee_mobile || ''
+          }
+          backLabel={t.backToList || 'Return to List'}
+          onBack={() => {
+            setSelectedNominee(null);
+            setLinkedCustomers([]);
+            setDetailsError('');
+          }}
+          rightExtra={
+            <>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => openAddMembersModal(selectedNominee)}
+              >
+                <UserPlus size={15} /> {lang === 'ta' ? 'உறுப்பினர்களைச் சேர்க்க' : 'Add Members'}
               </button>
-            </form>
-          </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => fetchGroupMembers(selectedNominee)}
+                disabled={detailsLoading}
+              >
+                <RefreshCw size={15} className={detailsLoading ? 'spin-icon' : ''} /> {t.refresh || 'Refresh'}
+              </button>
+            </>
+          }
+        />
 
-          <div
-            className="table-wrapper"
-            onScroll={handleTableScroll}
-          >
+        {successMsg && (
+          <div className="alert alert-success">
+            <CheckCircle2 size={16} /> {successMsg}
+            <button type="button" className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setSuccessMsg('')}>×</button>
+          </div>
+        )}
+        {detailsError && (
+          <div className="alert alert-danger">
+            <AlertCircle size={16} /> {detailsError}
+          </div>
+        )}
+
+        {/* Group Information Summary */}
+        <div className="card" style={{ marginBottom: '0.85rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem' }}>
+            <ShieldCheck size={18} color="var(--primary)" />
+            <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700 }}>
+              {lang === 'ta' ? 'குழு தகவல் (Group Information)' : 'Group Information'}
+            </h3>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', fontSize: '0.9rem' }}>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Special Customer Name</div>
+              <div style={{ fontWeight: 700 }}>{selectedNominee.nominee_name}</div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Customer Code</div>
+              <div style={{ fontWeight: 600 }}>{selectedNominee.nominee_customer_code || '-'}</div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Mobile Number</div>
+              <div style={{ fontWeight: 600 }}>{selectedNominee.nominee_mobile || '-'}</div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Total Linked Members</div>
+              <div style={{ fontWeight: 700, color: 'var(--primary)' }}>{linkedCustomers.length}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Linked Customers & Collection Status Table */}
+        <div className="card table-card">
+          <div className="table-wrapper">
             <table className="table">
               <thead>
                 <tr>
-                  <th style={{ width: '60px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
-                  <SortableHeader
-                    label={lang === 'ta' ? 'வாடிக்கையாளர் பெயர்' : 'Customer Name'}
-                    field="nominee_name"
-                    currentSortField={sortField}
-                    currentSortOrder={sortOrder}
-                    onSort={handleSort}
-                  />
-                  <SortableHeader
-                    label={t.mobileNumber}
-                    field="nominee_mobile"
-                    currentSortField={sortField}
-                    currentSortOrder={sortOrder}
-                    onSort={handleSort}
-                  />
-                  <SortableHeader
-                    label={lang === 'ta' ? 'இணைக்கப்பட்ட வாடிக்கையாளர்கள்' : 'Linked Customers Count'}
-                    field="linked_customer_count"
-                    currentSortField={sortField}
-                    currentSortOrder={sortOrder}
-                    onSort={handleSort}
-                  />
-                  <th style={{ textAlign: 'right' }}>{t.actions}</th>
+                  <th style={{ width: '55px' }}>S.No</th>
+                  <th>Customer Name</th>
+                  <th>Customer Code</th>
+                  <th>Mobile Number</th>
+                  <th>Chit / Loan Details</th>
+                  <th>Collection Status</th>
+                  <th style={{ textAlign: 'right' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {sortedNominees.length === 0 && loading ? (
+                {detailsLoading ? (
                   <tr>
-                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                      <RefreshCw size={20} className="spin-icon" /> {t.loading}
+                    <td colSpan="7" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
+                      <RefreshCw size={16} className="spin-icon" /> {t.loading || 'Loading...'}
                     </td>
                   </tr>
-                ) : sortedNominees.length === 0 ? (
+                ) : linkedCustomers.length === 0 ? (
                   <tr>
-                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                      {lang === 'ta' ? 'வாடிக்கையாளர் பதிவுகள் எதுவுமில்லை' : 'No customer records found'}
+                    <td colSpan="7" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
+                      No customers linked to this Special Customer group yet. Click "Add Members" to assign customers.
                     </td>
                   </tr>
                 ) : (
-                  sortedNominees.map((nom, idx) => {
-                    const isExpanded = selectedNominee && selectedNominee.nominee_key === nom.nominee_key;
-
+                  linkedCustomers.map((cust, idx) => {
+                    const loans = Array.isArray(cust.loans) ? cust.loans : [];
                     return (
-                      <React.Fragment key={nom.nominee_key}>
-                        <tr
-                          onClick={() => handleSelectNominee(nom)}
-                          style={{
-                            cursor: 'pointer',
-                            backgroundColor: isExpanded ? 'var(--bg-tertiary)' : 'transparent'
-                          }}
-                        >
-                          <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{idx + 1}</td>
-                          <td>
-                            <strong>{nom.nominee_name}</strong>
-                            {nom.nominee_customer_code && (
-                              <span className="badge badge-info" style={{ marginLeft: '8px', fontSize: '0.7rem' }}>
-                                {nom.nominee_customer_code}
-                              </span>
-                            )}
-                          </td>
-                          <td>{nom.nominee_mobile || '-'}</td>
-                          <td>
-                            {nom.linked_customer_count > 0 ? (
-                              <span className="badge badge-primary" style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}>
-                                {nom.linked_customer_count} {lang === 'ta' ? 'வாடிக்கையாளர்கள்' : 'Customers'}
-                              </span>
-                            ) : (
-                              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>0</span>
-                            )}
-                          </td>
-                          <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleSelectNominee(nom)}
-                              style={{ gap: '0.35rem' }}
-                            >
-                              {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                              {isExpanded
-                                ? (lang === 'ta' ? 'வாடிக்கையாளர்களை மறை' : 'Hide Customers')
-                                : (lang === 'ta' ? 'வாடிக்கையாளர்களைக் காண்' : 'View Customers')}
-                            </button>
-                          </td>
-                        </tr>
-
-                        {isExpanded && (
-                          <tr className="expanded-nominee-row">
-                            <td colSpan="5" style={{ padding: '1rem', backgroundColor: 'var(--bg-secondary)', borderTop: 'none' }}>
-                              <div style={{ borderLeft: '4px solid var(--primary)', paddingLeft: '1rem' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
-                                  <div>
-                                    <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1rem' }}>
-                                      <ShieldCheck size={18} className="brand-icon" />
-                                      <strong>{nom.nominee_name}</strong>
-                                      {nom.nominee_customer_code && (
-                                        <span className="badge badge-info" style={{ fontSize: '0.75rem' }}>{nom.nominee_customer_code}</span>
+                      <tr key={cust.id}>
+                        <td>{idx + 1}</td>
+                        <td>
+                          <strong>{cust.customer_name || cust.name}</strong>
+                        </td>
+                        <td>
+                          <span className="badge badge-info" style={{ fontSize: '0.75rem' }}>
+                            {cust.customer_code}
+                          </span>
+                        </td>
+                        <td>{cust.mobile || '-'}</td>
+                        <td>
+                          {loans.length === 0 ? (
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>No active loan / chit</span>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                              {loans.map((loan) => {
+                                const inst = loan.current_installment;
+                                return (
+                                  <div
+                                    key={loan.id}
+                                    style={{
+                                      padding: '0.35rem 0.5rem',
+                                      backgroundColor: 'var(--bg-tertiary)',
+                                      borderRadius: 'var(--border-radius-sm)',
+                                      fontSize: '0.8rem',
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', fontWeight: 600 }}>
+                                      <span>{loan.loan_code} ({loan.loan_type})</span>
+                                      {inst && <span>Inst #{inst.installment_number}</span>}
+                                    </div>
+                                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.76rem', marginTop: '2px' }}>
+                                      {inst ? (
+                                        <>
+                                          EMI: ₹{Number(inst.amount_due || 0).toLocaleString('en-IN')} | Paid: ₹{Number(inst.amount_paid || 0).toLocaleString('en-IN')}
+                                          {inst.due_date ? ` | Due: ${formatDate(inst.due_date)}` : ''}
+                                        </>
+                                      ) : (
+                                        <>
+                                          Loan: ₹{Number(loan.loan_amount || 0).toLocaleString('en-IN')} | Paid: ₹{Number(loan.total_paid || 0).toLocaleString('en-IN')}
+                                        </>
                                       )}
-                                    </h4>
-                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                                      {lang === 'ta' ? 'இவருக்குக் கீழ் உள்ள வாடிக்கையாளர்கள் (கடன்களைக் காண வாடிக்கையாளரைக் கிளிக் செய்க)' : 'Linked customers under this person (click a customer to view loan details)'}
-                                      {nom.nominee_mobile && ` | ${t.mobileNumber}: ${nom.nominee_mobile}`}
                                     </div>
                                   </div>
-
-                                  <button
-                                    className="btn btn-primary btn-sm"
-                                    onClick={() => {
-                                      setLinkedForm({ name: '', mobile: '', aadhaar_number: '', address: '' });
-                                      setLinkedFormError('');
-                                      setShowAddLinkedModal(true);
-                                    }}
-                                    style={{ gap: '0.4rem', fontWeight: 600 }}
-                                  >
-                                    <UserPlus size={15} /> {lang === 'ta' ? 'இவருக்கு கீழ் வாடிக்கையாளர் சேர்' : 'Add Customer Under This Person'}
-                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          {loans.length === 0 ? (
+                            renderStatusBadge('NO LOAN / NO COLLECTION RECORD')
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'flex-start' }}>
+                              {loans.map((loan) => (
+                                <div key={`st-${loan.id}`}>
+                                  {renderStatusBadge(loan.collection_status)}
                                 </div>
-
-                                {detailsError && <div className="alert alert-danger">{detailsError}</div>}
-
-                                <div className="table-wrapper" style={{ margin: 0 }}>
-                                  <table className="table">
-                                    <thead>
-                                      <tr>
-                                        <th style={{ width: '50px', textAlign: 'center' }}>{lang === 'ta' ? 'வ.எண்' : 'S.No'}</th>
-                                        <th>{lang === 'ta' ? 'வாடிக்கையாளர் குறியீடு' : 'Customer Code'}</th>
-                                        <th>{t.fullName}</th>
-                                        <th>{t.mobileNumber}</th>
-                                        <th>{t.aadhaarNumber || 'ஆதார் எண்'}</th>
-                                        <th>{t.address}</th>
-                                        <th>{lang === 'ta' ? 'கடன்கள்' : 'Loans'}</th>
-                                        <th style={{ textAlign: 'right' }}>{t.actions}</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {detailsLoading ? (
-                                        <tr>
-                                          <td colSpan="8" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
-                                            <RefreshCw size={18} className="spin-icon" /> {t.loading}
-                                          </td>
-                                        </tr>
-                                      ) : groupedLinkedCustomers.length === 0 ? (
-                                        <tr>
-                                          <td colSpan="8" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
-                                            {lang === 'ta' ? 'இணைக்கப்பட்ட வாடிக்கையாளர்கள் எவரும் இல்லை' : 'No linked customers found under this person.'}
-                                          </td>
-                                        </tr>
-                                      ) : (
-                                        groupedLinkedCustomers.map((cust, cIdx) => {
-                                          const custKey = cust.group_key || String(cust.id);
-                                          const isCustExpanded = expandedCustomerKey === custKey;
-                                          const loansList = Array.isArray(cust.loans) ? cust.loans : [];
-
-                                          return (
-                                            <React.Fragment key={custKey}>
-                                              <tr
-                                                onClick={() => handleToggleCustomer(custKey)}
-                                                style={{
-                                                  cursor: 'pointer',
-                                                  backgroundColor: isCustExpanded ? 'var(--bg-tertiary)' : 'transparent'
-                                                }}
-                                              >
-                                                <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>{cIdx + 1}</td>
-                                                <td>
-                                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                                    {(cust.customer_codes && cust.customer_codes.length > 0 ? cust.customer_codes : [cust.customer_code]).map(code => (
-                                                      <span key={code} className="badge badge-info">{code}</span>
-                                                    ))}
-                                                  </div>
-                                                </td>
-                                                <td>
-                                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                                    {isCustExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                                                    <strong>{cust.customer_name || cust.name}</strong>
-                                                  </div>
-                                                </td>
-                                                <td>{cust.mobile || '-'}</td>
-                                                <td>{cust.aadhaar_number || '-'}</td>
-                                                <td style={{ fontSize: '0.8rem', maxWidth: '200px' }}>{cust.address || '-'}</td>
-                                                <td>
-                                                  {loansList.length > 0 ? (
-                                                    <div>
-                                                      <span className="badge badge-primary" style={{ fontSize: '0.75rem' }}>
-                                                        {loansList.length} {lang === 'ta' ? 'கடன்கள்' : (loansList.length === 1 ? 'Loan' : 'Loans')}
-                                                      </span>
-                                                      <div style={{ fontSize: '0.75rem', color: 'var(--success)', fontWeight: 600, marginTop: '2px' }}>
-                                                        ₹{(cust.total_loan_amount || 0).toLocaleString('en-IN')}
-                                                      </div>
-                                                    </div>
-                                                  ) : (
-                                                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>0</span>
-                                                  )}
-                                                </td>
-                                                <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                                                  <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
-                                                    <button
-                                                      className="btn btn-secondary btn-sm"
-                                                      onClick={() => openEditLinkedCustomer(cust)}
-                                                      title={t.edit}
-                                                      style={{ padding: '0.25rem 0.45rem' }}
-                                                    >
-                                                      <Pencil size={14} />
-                                                    </button>
-                                                    <button
-                                                      className="btn btn-danger btn-sm"
-                                                      onClick={() => openDeleteLinkedCustomer(cust)}
-                                                      title={t.delete}
-                                                      style={{ padding: '0.25rem 0.45rem' }}
-                                                    >
-                                                      <Trash2 size={14} />
-                                                    </button>
-                                                  </div>
-                                                </td>
-                                              </tr>
-
-                                              {isCustExpanded && (
-                                                <tr className="expanded-customer-loans-row">
-                                                  <td colSpan="8" style={{ padding: '0.75rem 1rem 0.75rem 2.25rem', backgroundColor: 'var(--bg-tertiary)' }}>
-                                                    {loansList.length === 0 ? (
-                                                      <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '0.5rem 0' }}>
-                                                        {lang === 'ta' ? 'இந்த வாடிக்கையாளருக்கு கடன் பதிவுகள் எதுவுமில்லை.' : 'No loan records found for this customer.'}
-                                                      </div>
-                                                    ) : (
-                                                      <div className="table-wrapper" style={{ margin: 0 }}>
-                                                        <table className="table" style={{ fontSize: '0.85rem', marginBottom: 0 }}>
-                                                          <thead>
-                                                            <tr>
-                                                              <th>{lang === 'ta' ? 'கடன் குறியீடு' : 'Loan Code'}</th>
-                                                              {cust.customer_codes && cust.customer_codes.length > 1 && (
-                                                                <th>{lang === 'ta' ? 'வாடிக்கையாளர் குறியீடு' : 'Customer Code'}</th>
-                                                              )}
-                                                              <th>{lang === 'ta' ? 'வகை' : 'Type'}</th>
-                                                              <th>{lang === 'ta' ? 'தொடக்க தேதி' : 'Start Date'}</th>
-                                                              <th>{lang === 'ta' ? 'கடன் தொகை' : 'Loan Amount'}</th>
-                                                              <th>{lang === 'ta' ? 'நிலை' : 'Status'}</th>
-                                                              <th>{lang === 'ta' ? 'செலுத்தியது' : 'Paid'}</th>
-                                                              <th>{lang === 'ta' ? 'நிலுவைத் தொகை' : 'Outstanding Balance'}</th>
-                                                            </tr>
-                                                          </thead>
-                                                          <tbody>
-                                                            {loansList.map((loan) => {
-                                                              const statusMeta = formatLoanStatus(loan.status);
-                                                              return (
-                                                                <tr key={loan.id}>
-                                                                  <td>
-                                                                    <span className="badge badge-primary">💳 {loan.loan_code}</span>
-                                                                  </td>
-                                                                  {cust.customer_codes && cust.customer_codes.length > 1 && (
-                                                                    <td>
-                                                                      <span className="badge badge-info">{loan.owner_customer_code || '-'}</span>
-                                                                    </td>
-                                                                  )}
-                                                                  <td style={{ textTransform: 'capitalize' }}>{loan.loan_type || '-'}</td>
-                                                                  <td>{loan.start_date ? String(loan.start_date).split('T')[0] : '-'}</td>
-                                                                  <td style={{ fontWeight: 600 }}>
-                                                                    ₹{parseFloat(loan.loan_amount || 0).toLocaleString('en-IN')}
-                                                                  </td>
-                                                                  <td>
-                                                                    <span className={`badge ${statusMeta.badgeClass}`}>
-                                                                      {statusMeta.label}
-                                                                    </span>
-                                                                  </td>
-                                                                  <td style={{ color: 'var(--success)', fontWeight: 600 }}>
-                                                                    {loan.has_schedules
-                                                                      ? `₹${parseFloat(loan.total_paid || 0).toLocaleString('en-IN')}`
-                                                                      : '-'}
-                                                                  </td>
-                                                                  <td style={{ fontWeight: 700, color: loan.outstanding_balance > 0 ? 'var(--warning)' : 'var(--success)' }}>
-                                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                                                      <span>
-                                                                        {loan.has_schedules ? (
-                                                                          `₹${parseFloat(loan.outstanding_balance || 0).toLocaleString('en-IN')}`
-                                                                        ) : loan.outstanding_balance === 0 ? (
-                                                                          '₹0'
-                                                                        ) : (
-                                                                          <span className="badge badge-secondary" style={{ fontSize: '0.75rem' }}>
-                                                                            {lang === 'ta' ? 'அட்டவணை இல்லை' : 'No schedule'}
-                                                                          </span>
-                                                                        )}
-                                                                      </span>
-                                                                      {onCollectLoan && loan.id && (
-                                                                        <button
-                                                                          type="button"
-                                                                          className="btn btn-success btn-sm"
-                                                                          style={{ padding: '0.2rem 0.5rem', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', whiteSpace: 'nowrap' }}
-                                                                          onClick={(e) => {
-                                                                            e.stopPropagation();
-                                                                            onCollectLoan(loan);
-                                                                          }}
-                                                                          title={lang === 'ta' ? `${loan.loan_code} வசூல் பக்கத்திற்குச் செல்லவும்` : `Collect payment for ${loan.loan_code}`}
-                                                                        >
-                                                                          <Receipt size={12} />
-                                                                          {lang === 'ta' ? 'வசூல்' : 'Collect'}
-                                                                        </button>
-                                                                      )}
-                                                                    </div>
-                                                                  </td>
-                                                                </tr>
-                                                              );
-                                                            })}
-                                                          </tbody>
-                                                        </table>
-                                                      </div>
-                                                    )}
-                                                  </td>
-                                                </tr>
-                                              )}
-                                            </React.Fragment>
-                                          );
-                                        })
-                                      )}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setViewingCustomer(cust)}
+                              title="View Customer Details"
+                            >
+                              <Eye size={14} /> View
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => setRemovingMember(cust)}
+                              title="Remove from Group"
+                            >
+                              <Trash2 size={14} /> Remove
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })
-                )}
-                {loading && sortedNominees.length > 0 && (
-                  <tr>
-                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
-                      <RefreshCw size={18} className="spin-icon" /> {t.loading}
-                    </td>
-                  </tr>
                 )}
               </tbody>
             </table>
           </div>
-
-          <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textAlign: 'right' }}>
-            {lang === 'ta'
-              ? `காண்பிக்கப்படுவது ${sortedNominees.length} / ${totalItems} பதிவுகள் (மேலும் காண கீழே உருட்டவும்)`
-              : `Showing ${sortedNominees.length} of ${totalItems} entries (Scroll down to load more)`}
-          </div>
         </div>
 
-      {/* Modal 1: Create Normal Customer under Selected Person */}
-      {showAddLinkedModal && selectedNominee && (
-        <div className="modal-backdrop" style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
-        }}>
-          <div className="card" style={{ width: '100%', maxWidth: '500px', margin: '1rem', padding: '1.5rem', position: 'relative' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <UserPlus className="brand-icon" size={22} />
-                {lang === 'ta' ? `${selectedNominee.nominee_name}-க்கு கீழ் புதிய வாடிக்கையாளர்` : `Add Customer under ${selectedNominee.nominee_name}`}
-              </h3>
-              <button onClick={() => setShowAddLinkedModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
-                <X size={20} />
-              </button>
-            </div>
+        {/* Add Members Modal */}
+        {renderAddMembersModal()}
 
-            {linkedFormError && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}>{linkedFormError}</div>}
-
-            <form onSubmit={handleCreateLinkedCustomer} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                  {lang === 'ta' ? 'அறிமுகப்படுத்தியவர் / வாரிசுதாரர்' : 'Parent / Nominee Person'}
-                </label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={`${selectedNominee.nominee_name} ${selectedNominee.nominee_mobile ? `(${selectedNominee.nominee_mobile})` : ''}`}
-                  disabled
-                  style={{ backgroundColor: 'var(--bg-tertiary)', fontWeight: 600 }}
-                />
-              </div>
-
-              <div>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                  {t.fullName} <span style={{ color: 'red' }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder={t.placeholderName}
-                  value={linkedForm.name}
-                  onChange={(e) => setLinkedForm({ ...linkedForm, name: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                  {t.mobileNumber}
-                </label>
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  className="form-control"
-                  placeholder={t.placeholderMobile}
-                  value={linkedForm.mobile}
-                  onChange={(e) => setLinkedForm({ ...linkedForm, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                />
-              </div>
-
-              <div>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                  {t.aadhaarNumber}
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={12}
-                  className="form-control"
-                  placeholder={t.placeholderAadhaar}
-                  value={linkedForm.aadhaar_number}
-                  onChange={(e) => setLinkedForm({ ...linkedForm, aadhaar_number: e.target.value.replace(/\D/g, '').slice(0, 12) })}
-                />
-              </div>
-
-              <div>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                  {t.address}
-                </label>
-                <textarea
-                  className="form-control"
-                  rows="2"
-                  placeholder={t.placeholderAddress}
-                  value={linkedForm.address}
-                  onChange={(e) => setLinkedForm({ ...linkedForm, address: e.target.value })}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowAddLinkedModal(false)} disabled={linkedFormLoading}>
-                  {t.cancel}
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={linkedFormLoading}>
-                  {linkedFormLoading ? t.loading : (lang === 'ta' ? 'பதிவு செய்' : 'Register')}
+        {/* View Customer Details Modal (Read-only) */}
+        {viewingCustomer && (
+          <div className="modal-backdrop">
+            <div className="modal-content" style={{ maxWidth: '640px', width: '95%' }}>
+              <div className="modal-header">
+                <h3 className="modal-title">{viewingCustomer.customer_name || viewingCustomer.name}</h3>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setViewingCustomer(null)}>
+                  <X size={16} />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 2: Edit Linked Customer */}
-      {showEditModal && editingCustomer && (
-        <div className="modal-backdrop" style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
-        }}>
-          <div className="card" style={{ width: '100%', maxWidth: '500px', margin: '1rem', padding: '1.5rem', position: 'relative' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Pencil className="brand-icon" size={20} />
-                {lang === 'ta' ? 'வாடிக்கையாளர் விவரங்களைத் திருத்து' : 'Edit Customer Details'}
-              </h3>
-              <button onClick={() => setShowEditModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
-                <X size={20} />
-              </button>
-            </div>
-
-            {editFormError && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}>{editFormError}</div>}
-
-            <form onSubmit={handleUpdateLinkedCustomer} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {editingRecordGroup.length > 1 && (
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                    {lang === 'ta' ? 'திருத்த வேண்டிய பதிவைத் தேர்ந்தெடுக்கவும்' : 'Select Original Customer Record'}
-                  </label>
-                  <select
-                    className="form-control"
-                    value={editingCustomer.id}
-                    onChange={(e) => {
-                      const chosen = editingRecordGroup.find(r => String(r.id) === e.target.value);
-                      if (chosen) {
-                        setEditingCustomer(chosen);
-                        setEditForm({
-                          name: chosen.customer_name || chosen.name || '',
-                          mobile: chosen.mobile || '',
-                          aadhaar_number: chosen.aadhaar_number || '',
-                          address: chosen.address || ''
-                        });
-                      }
-                    }}
-                  >
-                    {editingRecordGroup.map(rec => (
-                      <option key={rec.id} value={rec.id}>
-                        {rec.customer_code}{rec.active_loan_codes ? ` — Loans: ${rec.active_loan_codes}` : ''}
-                      </option>
-                    ))}
-                  </select>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.5rem', fontSize: '0.88rem' }}>
+                  <div><strong>Code:</strong> {viewingCustomer.customer_code}</div>
+                  <div><strong>Mobile:</strong> {viewingCustomer.mobile || '-'}</div>
+                  <div><strong>Address:</strong> {viewingCustomer.address || '-'}</div>
                 </div>
-              )}
-              <div>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                  {t.fullName} <span style={{ color: 'red' }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder={t.placeholderName}
-                  value={editForm.name}
-                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                  required
-                />
+                <h4 style={{ margin: '0.25rem 0 0', fontSize: '0.9rem' }}>Chit / Loan & Collection Status</h4>
+                {(!viewingCustomer.loans || viewingCustomer.loans.length === 0) ? (
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>No loans or collection records found.</div>
+                ) : (
+                  <div className="table-wrapper">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Loan Code</th>
+                          <th>Installment</th>
+                          <th>EMI Amount</th>
+                          <th>Paid Amount</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {viewingCustomer.loans.map((l) => (
+                          <tr key={l.id}>
+                            <td>{l.loan_code}</td>
+                            <td>{l.current_installment ? `#${l.current_installment.installment_number}` : '-'}</td>
+                            <td>₹{Number(l.current_installment?.amount_due ?? l.emi_amount ?? 0).toLocaleString('en-IN')}</td>
+                            <td>₹{Number(l.current_installment?.amount_paid ?? l.total_paid ?? 0).toLocaleString('en-IN')}</td>
+                            <td>{renderStatusBadge(l.collection_status)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
-
-              <div>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                  {t.mobileNumber}
-                </label>
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  className="form-control"
-                  placeholder={t.placeholderMobile}
-                  value={editForm.mobile}
-                  onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                />
-              </div>
-
-              <div>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                  {t.aadhaarNumber}
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={12}
-                  className="form-control"
-                  placeholder={t.placeholderAadhaar}
-                  value={editForm.aadhaar_number}
-                  onChange={(e) => setEditForm({ ...editForm, aadhaar_number: e.target.value.replace(/\D/g, '').slice(0, 12) })}
-                />
-              </div>
-
-              <div>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                  {t.address}
-                </label>
-                <textarea
-                  className="form-control"
-                  rows="2"
-                  placeholder={t.placeholderAddress}
-                  value={editForm.address}
-                  onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowEditModal(false)} disabled={editFormLoading}>
-                  {t.cancel}
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={editFormLoading}>
-                  {editFormLoading ? t.loading : (lang === 'ta' ? 'புதுப்பிக்க' : 'Update')}
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setViewingCustomer(null)}>
+                  Close
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 3: Delete Linked Customer Confirmation */}
-      {showDeleteModal && deletingCustomer && (
-        <div className="modal-backdrop" style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
-        }}>
-          <div className="card" style={{ width: '100%', maxWidth: '450px', margin: '1rem', padding: '1.5rem', position: 'relative' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h3 style={{ margin: 0, color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Trash2 size={20} />
-                {lang === 'ta' ? 'வாடிக்கையாளரை நீக்குதலை உறுதிசெய்' : 'Confirm Delete Customer'}
-              </h3>
-              <button onClick={() => setShowDeleteModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
-                <X size={20} />
-              </button>
             </div>
+          </div>
+        )}
 
-            {deletingRecordGroup.length > 1 && (
-              <div style={{ marginBottom: '1rem' }}>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                  {lang === 'ta' ? 'நீக்க வேண்டிய பதிவைத் தேர்ந்தெடுக்கவும்' : 'Select Original Customer Record'}
-                </label>
-                <select
-                  className="form-control"
-                  value={deletingCustomer.id}
-                  onChange={(e) => {
-                    const chosen = deletingRecordGroup.find(r => String(r.id) === e.target.value);
-                    if (chosen) setDeletingCustomer(chosen);
-                  }}
+        {/* Remove Member Confirmation Modal */}
+        {removingMember && (
+          <div className="modal-backdrop">
+            <div className="modal-content" style={{ maxWidth: '440px', width: '95%' }}>
+              <div className="modal-header">
+                <h3 className="modal-title">Remove Member from Group</h3>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRemovingMember(null)}>
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="modal-body" style={{ fontSize: '0.9rem' }}>
+                Remove <strong>{removingMember.customer_name || removingMember.name}</strong> ({removingMember.customer_code}) from{' '}
+                <strong>{selectedNominee.nominee_name}</strong>'s group?
+                <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  Only the group relationship is removed. Customer, loan, and payment records will be preserved.
+                </div>
+              </div>
+              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRemovingMember(null)} disabled={removeLoading}>
+                  Cancel
+                </button>
+                <button type="button" className="btn btn-danger btn-sm" onClick={handleConfirmRemoveMember} disabled={removeLoading}>
+                  {removeLoading ? 'Removing...' : 'Confirm Remove'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Helper Modal Renderer: Add Members to Existing Group
+  function renderAddMembersModal() {
+    if (!showAddMembersModal || !addTargetGroup) return null;
+    return (
+      <div className="modal-backdrop">
+        <div className="modal-content" style={{ maxWidth: '560px', width: '95%', overflow: 'visible' }}>
+          <div className="modal-header">
+            <h3 className="modal-title">Add Members to {addTargetGroup.nominee_name}</h3>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAddMembersModal(false)}>
+              <X size={16} />
+            </button>
+          </div>
+          <div className="modal-body" style={{ overflow: 'visible', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {addMembersError && (
+              <div className="alert alert-danger"><AlertCircle size={15} /> {addMembersError}</div>
+            )}
+            {addConflictWarning && (
+              <div className="alert alert-warning" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div><AlertCircle size={15} /> {addConflictWarning}</div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void handleSaveAddMembers(true)}
+                  disabled={addMembersLoading}
+                  style={{ alignSelf: 'flex-start' }}
                 >
-                  {deletingRecordGroup.map(rec => (
-                    <option key={rec.id} value={rec.id}>
-                      {rec.customer_code}{rec.active_loan_codes ? ` — Loans: ${rec.active_loan_codes}` : ''}
-                    </option>
-                  ))}
-                </select>
+                  Confirm Reassign to {addTargetGroup.nominee_name}
+                </button>
               </div>
             )}
 
-            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
-              {lang === 'ta'
-                ? `"${deletingCustomer.customer_name || deletingCustomer.name}" (${deletingCustomer.customer_code}) என்ற வாடிக்கையாளரை நீக்க விரும்புகிறீர்களா?`
-                : `Are you sure you want to delete customer "${deletingCustomer.customer_name || deletingCustomer.name}" (${deletingCustomer.customer_code})?`}
-            </p>
+            <div className="form-group">
+              <label className="form-label">Search & Select Customers to Add</label>
+              <CustomerSelect
+                key={addPickerKey}
+                value=""
+                onChange={handleStageMemberForAdd}
+                placeholder="Search by customer name, code, or mobile..."
+                allowClear={false}
+              />
+            </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              <button
-                className="btn btn-danger"
-                onClick={() => handleDeleteLinkedCustomer(false)}
-                disabled={deleteLoading}
-                style={{ justifyContent: 'center' }}
-              >
-                {deleteLoading ? t.loading : (lang === 'ta' ? 'வாடிக்கையாளரை மட்டும் நீக்கு' : 'Delete Only Customer')}
+            <div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                Selected Customers ({addStagedMembers.length})
+              </div>
+              {addStagedMembers.length === 0 ? (
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>No customers selected yet.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '180px', overflowY: 'auto' }}>
+                  {addStagedMembers.map((m) => (
+                    <div
+                      key={m.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '0.4rem 0.65rem',
+                        backgroundColor: 'var(--bg-tertiary)',
+                        borderRadius: 'var(--border-radius-sm)',
+                        fontSize: '0.85rem',
+                      }}
+                    >
+                      <span>
+                        <strong>{m.name}</strong> ({m.customer_code}) {m.mobile ? `- ${m.mobile}` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setAddStagedMembers((prev) => prev.filter((x) => x.id !== m.id))}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAddMembersModal(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void handleSaveAddMembers(false)}
+              disabled={addMembersLoading || addStagedMembers.length === 0}
+            >
+              {addMembersLoading ? 'Saving...' : `Add ${addStagedMembers.length} Member(s)`}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VIEW 2: SPECIAL CUSTOMER DIRECTORY PAGE
+  // =========================================================================
+  return (
+    <div className="page-container">
+      <div className="page-header no-print">
+        <h1 className="page-title">{t.navNominees || 'Special Customers'}</h1>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={openCreateGroupModal}>
+            <UserPlus size={15} /> Create Special Customer
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void fetchNominees()}
+            disabled={loading}
+          >
+            <RefreshCw size={15} className={loading ? 'spin-icon' : ''} /> {t.refresh || 'Refresh'}
+          </button>
+        </div>
+      </div>
+
+      {successMsg && (
+        <div className="alert alert-success">
+          <CheckCircle2 size={16} /> {successMsg}
+          <button type="button" className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setSuccessMsg('')}>×</button>
+        </div>
+      )}
+      {error && (
+        <div className="alert alert-danger">
+          <AlertCircle size={16} /> {error}
+        </div>
+      )}
+
+      {/* Summary Cards */}
+      <div className="stats-grid">
+        <div className="stat-card">
+          <div className="stat-icon stat-icon-info"><Users size={20} /></div>
+          <div className="stat-content">
+            <div className="stat-label">Total Customers</div>
+            <div className="stat-value">{summary.totalCustomers}</div>
+          </div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon stat-icon-primary"><ShieldCheck size={20} /></div>
+          <div className="stat-content">
+            <div className="stat-label">Total Special Customers / Group Leaders</div>
+            <div className="stat-value">{summary.totalNominees}</div>
+          </div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-icon stat-icon-success"><UserCheck size={20} /></div>
+          <div className="stat-content">
+            <div className="stat-label">Total Linked Customers</div>
+            <div className="stat-value">{summary.totalLinkedCustomers}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Search Bar */}
+      <form onSubmit={handleSearchSubmit} className="card" style={{ marginBottom: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+          <Search size={16} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+          <input
+            type="text"
+            className="form-control"
+            style={{ paddingLeft: '2.1rem' }}
+            placeholder="Search by Special Customer Name, Customer Code, or Mobile..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+        <button type="submit" className="btn btn-primary btn-sm">
+          <Search size={14} /> Search
+        </button>
+        {searchQuery && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              setSearchQuery('');
+              void fetchNominees('');
+            }}
+          >
+            Clear
+          </button>
+        )}
+      </form>
+
+      {/* Special Customer Directory Table */}
+      <div className="card table-card">
+        <div className="table-wrapper">
+          <table className="table">
+            <thead>
+              <tr>
+                <th style={{ width: '55px' }}>S.No</th>
+                <SortableHeader label="Special Customer Name" field="nominee_name" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
+                <SortableHeader label="Customer Code" field="nominee_customer_code" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
+                <SortableHeader label="Mobile Number" field="nominee_mobile" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
+                <SortableHeader label="Linked Members" field="linked_customer_count" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
+                <th style={{ textAlign: 'right' }}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan="6" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
+                    <RefreshCw size={16} className="spin-icon" /> {t.loading || 'Loading...'}
+                  </td>
+                </tr>
+              ) : sortedNominees.length === 0 ? (
+                <tr>
+                  <td colSpan="6" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
+                    No Special Customer groups found. Click "Create Special Customer" to set up a group leader and link customers.
+                  </td>
+                </tr>
+              ) : (
+                sortedNominees.map((nom, idx) => (
+                  <tr key={nom.nominee_key || nom.nominee_id}>
+                    <td>{idx + 1}</td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenGroupDetails(nom)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: 'var(--primary)',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        {nom.nominee_name}
+                      </button>
+                    </td>
+                    <td>
+                      <span className="badge badge-info" style={{ fontSize: '0.75rem' }}>
+                        {nom.nominee_customer_code || '-'}
+                      </span>
+                    </td>
+                    <td>{nom.nominee_mobile || '-'}</td>
+                    <td>
+                      <span className="badge badge-primary" style={{ fontSize: '0.78rem' }}>
+                        {nom.linked_customer_count} Member(s)
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleOpenGroupDetails(nom)}
+                        >
+                          <Eye size={14} /> View Members
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => openAddMembersModal(nom)}
+                        >
+                          <UserPlus size={14} /> Add Members
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Create Special Customer Modal */}
+      {showCreateGroupModal && (
+        <div className="modal-backdrop">
+          <div className="modal-content" style={{ maxWidth: '600px', width: '95%', overflow: 'visible' }}>
+            <div className="modal-header">
+              <h3 className="modal-title">Create Special Customer Group</h3>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowCreateGroupModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ overflow: 'visible', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {groupSaveError && (
+                <div className="alert alert-danger"><AlertCircle size={15} /> {groupSaveError}</div>
+              )}
+              {groupConflictWarning && (
+                <div className="alert alert-warning" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  <div><AlertCircle size={15} /> {groupConflictWarning}</div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => void handleSaveCreateGroup(true)}
+                    disabled={groupSaveLoading}
+                    style={{ alignSelf: 'flex-start' }}
+                  >
+                    Confirm Reassign Selected Customers
+                  </button>
+                </div>
+              )}
+
+              <div className="form-group">
+                <label className="form-label">
+                  1. Select Special Customer / Group Leader <span style={{ color: 'var(--danger)' }}>*</span>
+                </label>
+                <CustomerSelect
+                  value={groupLeaderId}
+                  onChange={(val, cust) => {
+                    setGroupLeaderId(val);
+                    setGroupLeaderObj(cust);
+                    setStagedMembers((prev) => prev.filter((m) => String(m.id) !== String(val)));
+                  }}
+                  placeholder="Search and select Group Leader..."
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">2. Add Customers Under Selected Group Leader</label>
+                <CustomerSelect
+                  key={memberPickerKey}
+                  value=""
+                  onChange={handleStageMemberForCreate}
+                  placeholder="Search customers by name, code, or mobile..."
+                  allowClear={false}
+                />
+              </div>
+
+              <div>
+                <div style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                  Selected Group Members ({stagedMembers.length})
+                </div>
+                {stagedMembers.length === 0 ? (
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    No members selected yet. You can add multiple customers above before saving.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '200px', overflowY: 'auto' }}>
+                    {stagedMembers.map((m, i) => (
+                      <div
+                        key={m.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          padding: '0.45rem 0.65rem',
+                          backgroundColor: 'var(--bg-tertiary)',
+                          borderRadius: 'var(--border-radius-sm)',
+                          fontSize: '0.85rem',
+                        }}
+                      >
+                        <span>
+                          {i + 1}. <strong>{m.name}</strong> ({m.customer_code}) {m.mobile ? `- ${m.mobile}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setStagedMembers((prev) => prev.filter((x) => x.id !== m.id))}
+                          title="Remove from selection"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowCreateGroupModal(false)}>
+                Cancel
               </button>
               <button
-                className="btn btn-secondary"
-                onClick={() => handleDeleteLinkedCustomer(true)}
-                disabled={deleteLoading}
-                style={{ justifyContent: 'center' }}
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void handleSaveCreateGroup(false)}
+                disabled={groupSaveLoading || !groupLeaderId}
               >
-                {deleteLoading ? t.loading : (lang === 'ta' ? 'கடன் விவரங்களுடன் நீக்கு' : 'Delete Customer & Associated Loans')}
-              </button>
-              <button
-                className="btn btn-secondary"
-                onClick={() => setShowDeleteModal(false)}
-                disabled={deleteLoading}
-                style={{ justifyContent: 'center', marginTop: '0.25rem' }}
-              >
-                {t.cancel}
+                {groupSaveLoading ? 'Saving...' : 'Save Special Customer Group'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      <style>{`
-        .spin-icon {
-          animation: spin 1.5s linear infinite;
-        }
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-      `}</style>
+      {/* Add Members Modal */}
+      {renderAddMembersModal()}
     </div>
   );
 }

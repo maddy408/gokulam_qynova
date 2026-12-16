@@ -49,7 +49,10 @@ export async function checkBackendConnectivity() {
   try {
     const token = localStorage.getItem('gokulam_token');
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const res = await fetch(`${API_URL}/auth/verify`, {
+    const probeUrl = token
+      ? `${API_URL}/auth/verify`
+      : `${API_URL.replace(/\/api\/?$/, '')}/health`;
+    const res = await fetch(probeUrl, {
       method: 'GET',
       headers,
       cache: 'no-store',

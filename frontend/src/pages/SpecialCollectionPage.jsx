@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
+import StickyPageHeader from '../components/StickyPageHeader';
 import { api } from '../services/api';
+import { matchesCustomerSearch } from '../utils/searchUtils';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Search, PlusCircle, Trash2, IndianRupee, Calendar, AlertCircle, CheckCircle2, RefreshCw, User, Eye, RotateCcw, ArrowLeft, Pencil, X, Printer } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
@@ -1069,11 +1071,7 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
 
                 {/* Section 1: Matched Persons / Nominees */}
                 {nomineesList
-                  .filter(c => {
-                    if (!selectedNomineeSearch.trim()) return true;
-                    const q = selectedNomineeSearch.toLowerCase().trim();
-                    return (c.name && c.name.toLowerCase().includes(q)) || (c.mobile && c.mobile.includes(q)) || (c.customer_code && c.customer_code.toLowerCase().includes(q));
-                  })
+                  .filter(c => matchesCustomerSearch(c, selectedNomineeSearch))
                   .map(nom => (
                     <div
                       key={`nom-${nom.id}`}
@@ -1546,32 +1544,17 @@ export default function SpecialCollectionPage({ onSelectIndividualLoan }) {
 
       {/* Inline Summary Breakdown Card (Displayed on the same page instead of modal popup) */}
       {selectedSummaryModal && (
-        <div ref={detailsRef} className="card" style={{ border: '2px solid var(--primary)', borderRadius: 'var(--border-radius-lg)', scrollMarginTop: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => { setSelectedSummaryModal(null); setIsEditingBatch(false); }}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}
-                title={t.cancel}
-              >
-                <ArrowLeft size={16} /> {lang === 'ta' ? 'திரும்பிச் செல்' : 'Back'}
-              </button>
+        <div ref={detailsRef} className="card" style={{ border: '2px solid var(--primary)', borderRadius: 'var(--border-radius-lg)', scrollMarginTop: 'var(--app-header-height, 88px)' }}>
+          <StickyPageHeader
+            className="sticky-page-header--card"
+            backLabel={lang === 'ta' ? 'திரும்பிச் செல்' : 'Back'}
+            onBack={() => { setSelectedSummaryModal(null); setIsEditingBatch(false); }}
+            leftContent={
               <h3 className="card-title" style={{ margin: 0, fontSize: '1.05rem', color: 'var(--primary)' }}>
                 {t.batchBreakdown}: <span className="badge badge-info" style={{ fontSize: '0.9rem' }}>{selectedSummaryModal.collection_group}</span>
               </h3>
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => { setSelectedSummaryModal(null); setIsEditingBatch(false); }}
-              style={{ borderRadius: '50%', width: '28px', height: '28px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-              title={t.cancel}
-            >
-              <X size={16} />
-            </button>
-          </div>
+            }
+          />
 
           <div>
             {isEditingBatch ? (

@@ -126,10 +126,11 @@ router.get('/', auth, async (req, res) => {
       listQuery += ' AND l.status = \'completed\'';
     }
 
-    if (search) {
-      const s = `%${search}%`;
-      countQuery += ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR c.mobile LIKE ? OR l.loan_code LIKE ? OR c.aadhaar_number LIKE ?)';
-      listQuery += ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR c.mobile LIKE ? OR l.loan_code LIKE ? OR c.aadhaar_number LIKE ?)';
+    const normalizedSearch = search ? String(search).trim().replace(/\s+/g, ' ') : '';
+    if (normalizedSearch) {
+      const s = `%${normalizedSearch}%`;
+      countQuery += ' AND (LOWER(TRIM(c.name)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.customer_code, \'\'))) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.mobile, \'\'))) LIKE LOWER(?) OR LOWER(TRIM(l.loan_code)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.aadhaar_number, \'\'))) LIKE LOWER(?))';
+      listQuery += ' AND (LOWER(TRIM(c.name)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.customer_code, \'\'))) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.mobile, \'\'))) LIKE LOWER(?) OR LOWER(TRIM(l.loan_code)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.aadhaar_number, \'\'))) LIKE LOWER(?))';
       queryParams.push(s, s, s, s, s);
     }
 
@@ -311,12 +312,13 @@ router.post('/', auth, async (req, res) => {
 // GET /api/loans/search?q=XYZ
 router.get('/search', auth, async (req, res) => {
   const { q, customer_type } = req.query;
-  if (!q) {
+  const normalizedQ = q ? String(q).trim().replace(/\s+/g, ' ') : '';
+  if (!normalizedQ) {
     return res.json([]);
   }
 
   try {
-    const queryStr = `%${q}%`;
+    const queryStr = `%${normalizedQ}%`;
     let query = `
       SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number,
              COALESCE(c.nominee_name, nom.name) as nominee_name,
@@ -326,12 +328,12 @@ router.get('/search', auth, async (req, res) => {
       LEFT JOIN customers nom ON c.nominee_id = nom.id
       LEFT JOIN users u ON l.created_by = u.id
       LEFT JOIN users u2 ON l.updated_by = u2.id
-      WHERE l.is_deleted = 0 AND (l.loan_code LIKE ? OR c.customer_code LIKE ? OR c.name LIKE ? OR c.mobile LIKE ?)
+      WHERE l.is_deleted = 0 AND (LOWER(TRIM(l.loan_code)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.customer_code, ''))) LIKE LOWER(?) OR LOWER(TRIM(c.name)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.mobile, ''))) LIKE LOWER(?))
     `;
     const params = [queryStr, queryStr, queryStr, queryStr];
     
     if (customer_type) {
-      query += ' AND (c.customer_type = ? OR l.loan_code LIKE ?)';
+      query += ' AND (c.customer_type = ? OR LOWER(TRIM(l.loan_code)) LIKE LOWER(?))';
       params.push(customer_type, queryStr);
     }
     

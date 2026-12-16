@@ -102,7 +102,7 @@ export default function LoginPage({ onLoginSuccess }) {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="login-form">
+          <form onSubmit={handleSubmit} className="login-form" autoComplete="off">
             <div className="login-field">
               <label className="login-label" htmlFor="username">
                 {t.username}
@@ -110,11 +110,12 @@ export default function LoginPage({ onLoginSuccess }) {
               <input
                 type="text"
                 id="username"
+                name="gf_username"
                 className="login-input"
                 placeholder={t.placeholderUsername}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                autoComplete="username"
+                autoComplete="off"
                 required
               />
             </div>
@@ -127,11 +128,12 @@ export default function LoginPage({ onLoginSuccess }) {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   id="password"
+                  name="gf_password"
                   className="login-input login-input-password"
                   placeholder={t.placeholderPassword}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                   required
                 />
                 <button

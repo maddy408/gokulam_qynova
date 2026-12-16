@@ -4,6 +4,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { Landmark, CheckCircle2, AlertCircle, RefreshCw, FileText, Trash2, Edit, Pencil, Filter } from 'lucide-react';
 import { formatDate } from '../utils/dateFormatter';
 import FormattedDateInput from '../components/FormattedDateInput';
+import CustomerSelect from '../components/CustomerSelect';
 import { getPaginationRange } from '../utils/pagination';
 import DataTablePagination from '../components/DataTablePagination';
 import { SortableHeader } from '../utils/tableUtils';
@@ -31,9 +32,7 @@ export default function LoanPage() {
   // Status Filter state
   const [statusFilter, setStatusFilter] = useState('all');
 
-  // Search combobox state
-  const [customerSearch, setCustomerSearch] = useState('');
-  const [showDropdown, setShowDropdown] = useState(false);
+  // Selected customer display fallback (for edit mode before list resolves)
   const [selectedCustomerText, setSelectedCustomerText] = useState('');
 
   // Loans list and stats states
@@ -177,29 +176,6 @@ export default function LoanPage() {
     }
   }, [customers, customerId]);
 
-  // Filter list based on search term
-  const filteredCustomers = React.useMemo(() => customers.filter(c => {
-    const q = customerSearch.toLowerCase().trim();
-    if (!q) return true;
-    const name = (c.name || '').toLowerCase();
-    const code = (c.customer_code || '').toLowerCase();
-    const mobile = (c.mobile || '').toLowerCase();
-    const idStr = (c.id || '').toString();
-    return (
-      name.includes(q) ||
-      code.includes(q) ||
-      mobile.includes(q) ||
-      idStr.includes(q)
-    );
-  }), [customers, customerSearch]);
-
-  const handleSelectCustomer = (c) => {
-    setCustomerId(c.id.toString());
-    setSelectedCustomerText(`${c.name} (${c.customer_code}) - ${c.mobile}`);
-    setCustomerSearch('');
-    setShowDropdown(false);
-  };
-
   const startEditAgreement = (loan) => {
     setEditingAgreement(loan);
     setError('');
@@ -228,7 +204,6 @@ export default function LoanPage() {
     setStartDate(new Date().toISOString().split('T')[0]);
     setCustomerId('');
     setSelectedCustomerText('');
-    setCustomerSearch('');
     setShowFormMobile(false);
   };
 
@@ -462,111 +437,19 @@ export default function LoanPage() {
         {error && <div className="alert alert-danger"><AlertCircle size={16} /> {error}</div>}
 
         <form onSubmit={handleSubmit}>
-          <div className="form-group" style={{ position: 'relative' }}>
+          <div className="form-group">
             <label className="form-label">{t.selectCustomer} <span style={{ color: 'var(--danger)' }}>*</span></label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <input
-                type="text"
-                className="form-control"
-                placeholder={t.searchCustomerPlaceholder}
-                value={showDropdown ? customerSearch : selectedCustomerText}
-                onFocus={() => {
-                  setCustomerSearch('');
-                  setShowDropdown(true);
-                  fetchCustomers();
-                }}
-                onChange={(e) => {
-                  if (!showDropdown) setShowDropdown(true);
-                  setCustomerSearch(e.target.value);
-                }}
-                onBlur={() => {
-                  setTimeout(() => setShowDropdown(false), 200);
-                }}
-                style={{ paddingRight: '2.5rem' }}
-                required={!customerId}
-              />
-              {customerId ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomerId('');
-                    setSelectedCustomerText('');
-                    setCustomerSearch('');
-                  }}
-                  style={{
-                    position: 'absolute',
-                    right: '12px',
-                    background: 'transparent',
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontSize: '1.25rem',
-                    color: 'var(--text-muted)',
-                    lineHeight: 1
-                  }}
-                  title="Clear selection"
-                >
-                  &times;
-                </button>
-              ) : (
-                <span
-                  style={{
-                    position: 'absolute',
-                    right: '15px',
-                    pointerEvents: 'none',
-                    fontSize: '0.75rem',
-                    color: 'var(--text-muted)'
-                  }}
-                >
-                  &#9662;
-                </span>
-              )}
-            </div>
-
-            {showDropdown && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  right: 0,
-                  backgroundColor: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: 'var(--border-radius-sm)',
-                  boxShadow: 'var(--card-shadow)',
-                  zIndex: 200,
-                  maxHeight: '220px',
-                  overflowY: 'auto',
-                  marginTop: '4px'
-                }}
-              >
-                {filteredCustomers.length === 0 ? (
-                  <div style={{ padding: '0.75rem 1rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                    {t.noCustomersFound}
-                  </div>
-                ) : (
-                  filteredCustomers.slice(0, 50).map(c => (
-                    <div
-                      key={c.id}
-                      onClick={() => handleSelectCustomer(c)}
-                      style={{
-                        padding: '0.65rem 1rem',
-                        cursor: 'pointer',
-                        borderBottom: '1px solid var(--bg-tertiary)',
-                        fontSize: '0.9rem',
-                        transition: 'background-color 0.15s ease'
-                      }}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                      }}
-                      onMouseEnter={(e) => e.target.style.backgroundColor = 'var(--bg-tertiary)'}
-                      onMouseLeave={(e) => e.target.style.backgroundColor = 'transparent'}
-                    >
-                      <strong>{c.name}</strong> <span style={{ color: 'var(--primary)', fontSize: '0.8rem' }}>({c.customer_code})</span> - {c.mobile}
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
+            <CustomerSelect
+              value={customerId}
+              customers={customers}
+              selectedLabelFallback={selectedCustomerText}
+              onChange={(val, cust) => {
+                setCustomerId(val);
+                setSelectedCustomerText(cust ? `${cust.name} (${cust.customer_code}) - ${cust.mobile}` : '');
+              }}
+              placeholder={t.searchCustomerPlaceholder}
+              required
+            />
           </div>
 
           <div className="form-group">

@@ -5,6 +5,7 @@ import { PlusCircle, Users, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2
 import { getPaginationRange } from '../utils/pagination';
 import DataTablePagination from '../components/DataTablePagination';
 import { SortableHeader } from '../utils/tableUtils';
+import { matchesCustomerSearch, normalizeSearch } from '../utils/searchUtils';
 
 export default function CustomerPage() {
   const { lang, t } = useLanguage();
@@ -75,9 +76,9 @@ export default function CustomerPage() {
   }, [nomineeList]);
 
   const filteredCustomerNames = React.useMemo(() => {
-    const q = name.trim().toLowerCase();
+    const q = normalizeSearch(name);
     if (!q) return uniqueCustomerNames;
-    return uniqueCustomerNames.filter((n) => n.toLowerCase().includes(q));
+    return uniqueCustomerNames.filter((n) => normalizeSearch(n).includes(q));
   }, [uniqueCustomerNames, name]);
 
   // Editing state
@@ -380,7 +381,7 @@ export default function CustomerPage() {
                   overflowY: 'auto',
                   marginTop: '4px'
                 }}>
-                  {filteredCustomerNames.slice(0, 50).map((custName) => (
+                  {filteredCustomerNames.map((custName) => (
                     <div
                       key={custName}
                       onMouseDown={(e) => e.preventDefault()}
@@ -477,8 +478,7 @@ export default function CustomerPage() {
                   {nomineeList
                     .filter(c => {
                       if (editingCustomer && c.id === editingCustomer.id) return false;
-                      const q = nomineeSearch.toLowerCase();
-                      return c.name.toLowerCase().includes(q) || c.mobile.includes(q);
+                      return matchesCustomerSearch(c, nomineeSearch);
                     })
                     .map(c => (
                       <div

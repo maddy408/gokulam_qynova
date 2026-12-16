@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import StickyPageHeader from '../components/StickyPageHeader';
 import { api } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Search, IndianRupee, Calendar, User, FileText, CheckCircle2, AlertCircle, RefreshCw, Pencil, Trash2, Printer, RotateCcw, Ban } from 'lucide-react';
@@ -1050,23 +1051,23 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
         </div>
       )}
 
-      <div className="page-header no-print">
-        <h1 className="page-title">{t.navCollection}</h1>
-        {selectedLoan && (
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={() => {
-              setSelectedLoan(null);
-              setLoans([]);
-              setSearchQuery('');
-              setCurrentPage(1);
-              fetchRecentLoans({ page: 1 });
-            }}
-          >
-            &larr; {t.backToList}
-          </button>
-        )}
-      </div>
+      {selectedLoan ? (
+        <StickyPageHeader
+          title={t.navCollection}
+          backLabel={t.backToList}
+          onBack={() => {
+            setSelectedLoan(null);
+            setLoans([]);
+            setSearchQuery('');
+            setCurrentPage(1);
+            fetchRecentLoans({ page: 1 });
+          }}
+        />
+      ) : (
+        <div className="page-header no-print">
+          <h1 className="page-title">{t.navCollection}</h1>
+        </div>
+      )}
 
       {successMsg && <div className="alert alert-success no-print"><CheckCircle2 size={18} /> {successMsg}</div>}
       {error && <div className="alert alert-danger no-print"><AlertCircle size={18} /> {error}</div>}

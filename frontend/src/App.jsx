@@ -29,6 +29,26 @@ export default function App() {
   const headerRef = useRef(null);
 
   useEffect(() => {
+    if (!authenticated || !headerRef.current) return undefined;
+    const el = headerRef.current;
+    const updateHeaderHeight = () => {
+      document.documentElement.style.setProperty('--app-header-height', `${el.offsetHeight}px`);
+    };
+    updateHeaderHeight();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateHeaderHeight);
+      return () => window.removeEventListener('resize', updateHeaderHeight);
+    }
+    const ro = new ResizeObserver(updateHeaderHeight);
+    ro.observe(el);
+    window.addEventListener('resize', updateHeaderHeight);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateHeaderHeight);
+    };
+  }, [authenticated, mobileMenuOpen, lang]);
+
+  useEffect(() => {
     if (!mobileMenuOpen) return undefined;
     const handleOutsideClick = (event) => {
       if (headerRef.current && !headerRef.current.contains(event.target)) {

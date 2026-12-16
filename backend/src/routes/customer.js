@@ -87,9 +87,10 @@ router.get('/', auth, async (req, res) => {
     let baseWhere = 'WHERE c.is_deleted = 0';
     const params = [];
 
-    if (search) {
-      baseWhere += ' AND (c.name LIKE ? OR c.mobile LIKE ? OR c.customer_code LIKE ? OR c.aadhaar_number LIKE ? OR EXISTS (SELECT 1 FROM loans l WHERE l.customer_id = c.id AND l.is_deleted = 0 AND l.loan_code LIKE ?))';
-      const s = `%${search}%`;
+    const normalizedSearch = search ? String(search).trim().replace(/\s+/g, ' ') : '';
+    if (normalizedSearch) {
+      baseWhere += ' AND (LOWER(TRIM(c.name)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.mobile, \'\'))) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.customer_code, \'\'))) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.aadhaar_number, \'\'))) LIKE LOWER(?) OR EXISTS (SELECT 1 FROM loans l WHERE l.customer_id = c.id AND l.is_deleted = 0 AND LOWER(TRIM(l.loan_code)) LIKE LOWER(?)))';
+      const s = `%${normalizedSearch}%`;
       params.push(s, s, s, s, s);
     }
 

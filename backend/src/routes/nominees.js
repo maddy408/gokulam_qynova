@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
 const auth = require('../middleware/auth');
+const { logActivity } = require('../utils/audit');
 
 const normText = (val) => String(val || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -34,19 +35,22 @@ router.get('/', auth, async (req, res) => {
         ) AS legacy_linked_count
       FROM customers s
       WHERE s.is_deleted = 0
-        AND EXISTS (
-          SELECT 1
-          FROM customers c
-          WHERE c.is_deleted = 0
-            AND (
-              c.nominee_id = s.id
-              OR (
-                c.nominee_id IS NULL
-                AND c.nominee_name IS NOT NULL
-                AND TRIM(c.nominee_name) != ''
-                AND LOWER(TRIM(c.nominee_name)) = LOWER(TRIM(s.name))
+        AND (
+          s.customer_type = 'special'
+          OR EXISTS (
+            SELECT 1
+            FROM customers c
+            WHERE c.is_deleted = 0
+              AND (
+                c.nominee_id = s.id
+                OR (
+                  c.nominee_id IS NULL
+                  AND c.nominee_name IS NOT NULL
+                  AND TRIM(c.nominee_name) != ''
+                  AND LOWER(TRIM(c.nominee_name)) = LOWER(TRIM(s.name))
+                )
               )
-            )
+          )
         )
       ORDER BY s.id ASC
     `;
@@ -93,11 +97,11 @@ router.get('/', auth, async (req, res) => {
     let consolidated = Array.from(groupedMap.values());
 
     if (search && String(search).trim() !== '') {
-      const q = String(search).trim().toLowerCase();
+      const q = String(search).trim().toLowerCase().replace(/\s+/g, ' ');
       consolidated = consolidated.filter(item =>
-        (item.nominee_name && item.nominee_name.toLowerCase().includes(q)) ||
-        (item.nominee_mobile && item.nominee_mobile.toLowerCase().includes(q)) ||
-        item.nominee_customer_codes.some(code => code.toLowerCase().includes(q))
+        (item.nominee_name && item.nominee_name.trim().toLowerCase().replace(/\s+/g, ' ').includes(q)) ||
+        (item.nominee_mobile && item.nominee_mobile.trim().toLowerCase().includes(q)) ||
+        item.nominee_customer_codes.some(code => code.trim().toLowerCase().includes(q))
       );
     }
 
@@ -108,6 +112,7 @@ router.get('/', auth, async (req, res) => {
       return String(a.nominee_name || '').localeCompare(String(b.nominee_name || ''));
     });
 
+    const [[{ totalCustomers }]] = await db.query('SELECT COUNT(*) AS totalCustomers FROM customers WHERE is_deleted = 0');
     const totalLinkedCustomers = consolidated.reduce((sum, item) => sum + item.linked_customer_count, 0);
     const totalCount = consolidated.length;
     let paginatedRows = consolidated;
@@ -122,6 +127,7 @@ router.get('/', auth, async (req, res) => {
       data: paginatedRows,
       total: totalCount,
       summary: {
+        totalCustomers: parseInt(totalCustomers || 0, 10),
         totalNominees: totalCount,
         totalLinkedCustomers
       }
@@ -217,6 +223,7 @@ router.get('/customers', auth, async (req, res) => {
 
       const loanIds = loanRows.map(l => l.id);
       const scheduleStatsMap = new Map();
+      const schedulesByLoan = new Map();
 
       if (loanIds.length > 0) {
         const loanPlaceholders = loanIds.map(() => '?').join(', ');
@@ -241,13 +248,70 @@ router.get('/customers', auth, async (req, res) => {
             schedule_outstanding: parseFloat(s.schedule_outstanding || 0)
           });
         }
+
+        const [allSchedRows] = await db.query(
+          `SELECT id, loan_id, installment_number, due_date, amount_due, amount_paid, paid_date, status
+           FROM emi_schedules
+           WHERE loan_id IN (${loanPlaceholders}) AND is_deleted = 0
+           ORDER BY installment_number ASC, id ASC`,
+          loanIds
+        );
+        for (const sr of allSchedRows) {
+          if (!schedulesByLoan.has(sr.loan_id)) {
+            schedulesByLoan.set(sr.loan_id, []);
+          }
+          schedulesByLoan.get(sr.loan_id).push({
+            id: sr.id,
+            installment_number: parseInt(sr.installment_number || 0, 10),
+            due_date: sr.due_date,
+            amount_due: parseFloat(sr.amount_due || 0),
+            amount_paid: parseFloat(sr.amount_paid || 0),
+            paid_date: sr.paid_date,
+            status: sr.status
+          });
+        }
       }
+
+      const todayStr = new Date().toISOString().split('T')[0];
 
       for (const l of loanRows) {
         const stats = scheduleStatsMap.get(l.id);
+        const scheds = schedulesByLoan.get(l.id) || [];
         const scheduleCount = stats ? stats.schedule_count : 0;
         const hasSchedules = scheduleCount > 0;
         const isClosedStatus = l.status === 'completed' || l.status === 'foreclosed';
+
+        // Determine current relevant installment & collection status from emi_schedules
+        let currentInstallment = null;
+        let collectionStatus = 'NO LOAN / NO COLLECTION RECORD';
+
+        if (scheds.length > 0) {
+          const nextUnpaid = scheds.find(s => s.amount_paid < s.amount_due);
+          const targetInst = nextUnpaid || scheds[scheds.length - 1];
+          const due = targetInst.amount_due;
+          const paid = targetInst.amount_paid;
+          let instStatus = 'UNPAID';
+          if (paid >= due && due > 0) {
+            instStatus = 'PAID';
+          } else if (paid > 0 && paid < due) {
+            instStatus = 'PARTIALLY PAID';
+          } else if (targetInst.due_date && String(targetInst.due_date).slice(0, 10) < todayStr) {
+            instStatus = 'OVERDUE';
+          }
+          currentInstallment = {
+            id: targetInst.id,
+            installment_number: targetInst.installment_number,
+            due_date: targetInst.due_date,
+            amount_due: due,
+            amount_paid: paid,
+            status: instStatus
+          };
+          collectionStatus = isClosedStatus ? 'PAID' : instStatus;
+        } else if (isClosedStatus) {
+          collectionStatus = 'PAID';
+        } else {
+          collectionStatus = 'UNPAID';
+        }
 
         const loanObj = {
           id: l.id,
@@ -267,7 +331,9 @@ router.get('/customers', auth, async (req, res) => {
           total_paid: stats ? stats.total_paid : 0,
           outstanding_balance: hasSchedules
             ? stats.schedule_outstanding
-            : (isClosedStatus ? 0 : null)
+            : (isClosedStatus ? 0 : null),
+          current_installment: currentInstallment,
+          collection_status: collectionStatus
         };
 
         if (!loansByCustomer.has(l.customer_id)) {
@@ -287,6 +353,178 @@ router.get('/customers', auth, async (req, res) => {
   } catch (err) {
     console.error('Error fetching nominee customers:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Helper to assign member IDs to a Special Customer group leader
+async function assignMembersToGroup(conn, leaderId, memberIds, reassign = false) {
+  const [leaders] = await conn.query(
+    'SELECT id, name, customer_code, mobile FROM customers WHERE id = ? AND is_deleted = 0 LIMIT 1',
+    [leaderId]
+  );
+  if (leaders.length === 0) {
+    return { status: 404, error: 'Selected Special Customer / Group Leader not found' };
+  }
+  const leader = leaders[0];
+
+  // Mark leader as special customer
+  await conn.query('UPDATE customers SET customer_type = "special" WHERE id = ?', [leader.id]);
+
+  const uniqueMemberIds = [...new Set(
+    (Array.isArray(memberIds) ? memberIds : [])
+      .map(id => parseInt(id, 10))
+      .filter(id => Number.isInteger(id) && id > 0 && id !== leader.id)
+  )];
+
+  if (uniqueMemberIds.length === 0) {
+    return { status: 200, leader, assignedCount: 0 };
+  }
+
+  const placeholders = uniqueMemberIds.map(() => '?').join(', ');
+  const [memberRows] = await conn.query(
+    `SELECT id, name, customer_code, nominee_id, nominee_name FROM customers WHERE id IN (${placeholders}) AND is_deleted = 0`,
+    uniqueMemberIds
+  );
+
+  // Check if any member already belongs to a different group
+  if (!reassign) {
+    const conflicts = memberRows.filter(
+      m => m.nominee_id && parseInt(m.nominee_id, 10) !== leader.id
+    );
+    if (conflicts.length > 0) {
+      return {
+        status: 409,
+        error: `Some customers already belong to another Special Customer group: ${conflicts.map(c => `${c.name} (${c.nominee_name || 'Group #' + c.nominee_id})`).join(', ')}`,
+        conflicts: conflicts.map(c => ({ id: c.id, name: c.name, existing_leader: c.nominee_name }))
+      };
+    }
+  }
+
+  await conn.query(
+    `UPDATE customers SET nominee_id = ?, nominee_name = ? WHERE id IN (${placeholders}) AND is_deleted = 0`,
+    [leader.id, leader.name, ...uniqueMemberIds]
+  );
+
+  return { status: 200, leader, assignedCount: memberRows.length };
+}
+
+// POST /api/nominees/groups — Create Special Customer Group & assign members
+router.post('/groups', auth, async (req, res) => {
+  const leaderId = parseInt(req.body?.leader_id, 10);
+  const memberIds = Array.isArray(req.body?.member_ids) ? req.body.member_ids : [];
+  const reassign = Boolean(req.body?.reassign);
+
+  if (!Number.isInteger(leaderId) || leaderId <= 0) {
+    return res.status(400).json({ error: 'Please select a Special Customer / Group Leader' });
+  }
+
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const result = await assignMembersToGroup(conn, leaderId, memberIds, reassign);
+    if (result.status !== 200) {
+      await conn.rollback();
+      return res.status(result.status).json({ error: result.error, conflicts: result.conflicts });
+    }
+
+    await logActivity(
+      conn,
+      req.userId,
+      'Special Customer Group Updated',
+      `Set ${result.leader.name} (${result.leader.customer_code}) as Special Customer and mapped ${result.assignedCount} member(s)`
+    );
+
+    await conn.commit();
+    res.json({
+      message: 'Special Customer group saved successfully',
+      leader: result.leader,
+      assignedCount: result.assignedCount
+    });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Create special customer group error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// POST /api/nominees/groups/:leaderId/members — Add members to an existing group
+router.post('/groups/:leaderId/members', auth, async (req, res) => {
+  const leaderId = parseInt(req.params.leaderId, 10);
+  const memberIds = Array.isArray(req.body?.member_ids) ? req.body.member_ids : [];
+  const reassign = Boolean(req.body?.reassign);
+
+  if (!Number.isInteger(leaderId) || leaderId <= 0) {
+    return res.status(400).json({ error: 'Invalid Special Customer ID' });
+  }
+  if (memberIds.length === 0) {
+    return res.status(400).json({ error: 'Please select at least one customer to add' });
+  }
+
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const result = await assignMembersToGroup(conn, leaderId, memberIds, reassign);
+    if (result.status !== 200) {
+      await conn.rollback();
+      return res.status(result.status).json({ error: result.error, conflicts: result.conflicts });
+    }
+
+    await logActivity(
+      conn,
+      req.userId,
+      'Special Group Members Added',
+      `Added ${result.assignedCount} customer(s) under Special Customer ${result.leader.name}`
+    );
+
+    await conn.commit();
+    res.json({
+      message: 'Customers added to group successfully',
+      assignedCount: result.assignedCount
+    });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Add group members error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// DELETE /api/nominees/groups/:leaderId/members/:memberId — Remove only the group link
+router.delete('/groups/:leaderId/members/:memberId', auth, async (req, res) => {
+  const leaderId = parseInt(req.params.leaderId, 10);
+  const memberId = parseInt(req.params.memberId, 10);
+  if (!Number.isInteger(leaderId) || !Number.isInteger(memberId)) {
+    return res.status(400).json({ error: 'Invalid customer or group ID' });
+  }
+
+  try {
+    const [existing] = await db.query(
+      'SELECT id, name, customer_code FROM customers WHERE id = ? AND is_deleted = 0 LIMIT 1',
+      [memberId]
+    );
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
+
+    await db.query(
+      'UPDATE customers SET nominee_id = NULL, nominee_name = NULL WHERE id = ? AND is_deleted = 0',
+      [memberId]
+    );
+
+    await logActivity(
+      db,
+      req.userId,
+      'Special Group Member Removed',
+      `Removed ${existing[0].name} (${existing[0].customer_code}) from Special Customer group #${leaderId}`
+    );
+
+    res.json({ message: 'Customer removed from group successfully' });
+  } catch (err) {
+    console.error('Remove group member error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
   }
 });
 

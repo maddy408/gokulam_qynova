@@ -234,6 +234,9 @@ export const api = {
     if (!res?.is_provisional) {
       void api.syncOfflineCache().catch(() => {});
     }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gokulam:customers-changed'));
+    }
     return res;
   },
   updateCustomer: async (id, customer) => {
@@ -252,6 +255,9 @@ export const api = {
     if (!res?.is_provisional) {
       void api.syncOfflineCache().catch(() => {});
     }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gokulam:customers-changed'));
+    }
     return res;
   },
   deleteCustomer: async (id, cascade) => {
@@ -268,6 +274,9 @@ export const api = {
     });
     if (!res?.is_provisional) {
       void api.syncOfflineCache().catch(() => {});
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gokulam:customers-changed'));
     }
     return res;
   },
@@ -520,6 +529,27 @@ export const api = {
     readWithOfflineFallback(`/nominees/customers?${new URLSearchParams(params).toString()}`, () =>
       getOfflineNomineeCustomers(params)
     ),
+  createSpecialCustomerGroup: async (payload) => {
+    const res = await request('/nominees/groups', { method: 'POST', body: payload });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gokulam:customers-changed'));
+    }
+    return res;
+  },
+  addGroupMembers: async (leaderId, payload) => {
+    const res = await request(`/nominees/groups/${leaderId}/members`, { method: 'POST', body: payload });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gokulam:customers-changed'));
+    }
+    return res;
+  },
+  removeGroupMember: async (leaderId, memberId) => {
+    const res = await request(`/nominees/groups/${leaderId}/members/${memberId}`, { method: 'DELETE' });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gokulam:customers-changed'));
+    }
+    return res;
+  },
 
   // Dashboard
   getDashboardStats: () =>

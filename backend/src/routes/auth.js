@@ -7,14 +7,15 @@ const auth = require('../middleware/auth');
 
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
-  const { username, password } = req.body;
+  const cleanUsername = String(req.body?.username || '').trim();
+  const password = req.body?.password;
 
-  if (!username || !password) {
+  if (!cleanUsername || !password) {
     return res.status(400).json({ error: 'Username and password are required' });
   }
 
   try {
-    const [rows] = await db.query('SELECT * FROM users WHERE username = ?', [username]);
+    const [rows] = await db.query('SELECT * FROM users WHERE username = ?', [cleanUsername]);
     if (rows.length === 0) {
       return res.status(401).json({ error: 'Invalid username or password' });
     }

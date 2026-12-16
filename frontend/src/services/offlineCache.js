@@ -755,7 +755,7 @@ export function buildProvisionalReceipt({ queueItem, projectedState, collectorNa
 }
 
 function normStr(val) {
-  return String(val ?? '').trim().toLowerCase();
+  return String(val ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 function compareValues(a, b, order = 'asc') {
