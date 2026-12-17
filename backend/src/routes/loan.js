@@ -467,7 +467,7 @@ router.get('/:id', auth, async (req, res) => {
       document_charges: parseFloat(c.document_charges || 0)
     }));
 
-    const [disbursements] = await db.query(
+    let [disbursements] = await db.query(
       `SELECT ld.*, u.name as created_by_name
        FROM loan_disbursements ld
        LEFT JOIN users u ON ld.created_by = u.id
@@ -475,6 +475,32 @@ router.get('/:id', auth, async (req, res) => {
        ORDER BY ld.disbursed_date ASC, ld.id ASC`,
       [loan.id]
     );
+
+    // Backfill legacy disbursements that only updated loans.disbursed_amount without inserting a loan_disbursements row
+    if (disbursements.length === 0 && loan.disbursed_amount !== null && loan.disbursed_amount > 0) {
+      const [[{ anyCount }]] = await db.query(
+        'SELECT COUNT(*) AS anyCount FROM loan_disbursements WHERE loan_id = ?',
+        [loan.id]
+      );
+      if (Number(anyCount || 0) === 0) {
+        const disbDate = loan.disbursed_date || loan.start_date;
+        const remBal = Math.max(0, loan.loan_amount - loan.disbursed_amount);
+        await db.query(
+          `INSERT INTO loan_disbursements (loan_id, disbursed_date, disbursed_amount, document_charges, new_emi_amount, remaining_balance, remarks, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [loan.id, disbDate, loan.disbursed_amount, loan.document_charges || 0, loan.emi_amount || null, remBal, null, loan.updated_by || loan.created_by || null]
+        );
+        [disbursements] = await db.query(
+          `SELECT ld.*, u.name as created_by_name
+           FROM loan_disbursements ld
+           LEFT JOIN users u ON ld.created_by = u.id
+           WHERE ld.loan_id = ? AND ld.is_deleted = 0
+           ORDER BY ld.disbursed_date ASC, ld.id ASC`,
+          [loan.id]
+        );
+      }
+    }
+
     loan.disbursements = disbursements.map(d => ({
       ...d,
       disbursed_amount: parseFloat(d.disbursed_amount || 0),
