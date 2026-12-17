@@ -442,6 +442,193 @@ async function recalculateLoanSchedulesAndExcess(conn, loanId, userId) {
   }
 }
 
+// Helper to format receipt numbers consistently
+const receiptNumberFor = (collectionGroup, id) =>
+  collectionGroup ? String(collectionGroup) : `RCT-${String(id).padStart(6, '0')}`;
+
+// GET /api/collections/cancelled
+router.get('/cancelled', auth, async (req, res) => {
+  const {
+    status = 'cancelled',
+    entryType = 'all',
+    dateField = 'cancelled',
+    startDate = '',
+    endDate = '',
+    search = '',
+    staffId = 0,
+    page = 1,
+    limit = '20',
+  } = req.query;
+
+  try {
+    let where = 'WHERE c.cancelled_at IS NOT NULL';
+    const params = [];
+
+    if (status === 'restored') {
+      where += ' AND c.is_deleted = 0 AND c.restored_at IS NOT NULL';
+    } else if (status !== 'all') {
+      where += ' AND c.is_deleted = 1';
+    }
+
+    if (entryType === 'single') {
+      where += ' AND c.collection_group IS NULL';
+    } else if (entryType === 'bulk') {
+      where += ' AND c.collection_group IS NOT NULL';
+    }
+
+    let dateColumn = 'DATE(c.cancelled_at)';
+    if (dateField === 'payment') dateColumn = 'c.payment_date';
+    else if (dateField === 'restored') dateColumn = 'DATE(c.restored_at)';
+
+    if (String(startDate).trim() !== '') {
+      where += ` AND ${dateColumn} >= ?`;
+      params.push(String(startDate).trim());
+    }
+    if (String(endDate).trim() !== '') {
+      where += ` AND ${dateColumn} <= ?`;
+      params.push(String(endDate).trim());
+    }
+    if (parseInt(staffId, 10) > 0) {
+      where += ' AND c.cancelled_by = ?';
+      params.push(parseInt(staffId, 10));
+    }
+    const cleanSearch = String(search || '').trim().replace(/\s+/g, ' ');
+    if (cleanSearch !== '') {
+      where += ` AND (LOWER(TRIM(cust.name)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(cust.customer_code, ''))) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(cust.mobile, ''))) LIKE LOWER(?) OR LOWER(TRIM(l.loan_code)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.remarks, ''))) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.cancel_reason, ''))) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.collection_group, ''))) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.paid_by_nominee_name, ''))) LIKE LOWER(?) OR LOWER(CONCAT('RCT-', LPAD(c.id, 6, '0'))) LIKE LOWER(?))`;
+      const s = `%${cleanSearch}%`;
+      for (let i = 0; i < 9; i++) params.push(s);
+    }
+
+    const from = `
+      FROM collections c
+      JOIN loans l ON c.loan_id = l.id
+      JOIN customers cust ON l.customer_id = cust.id
+      LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+      LEFT JOIN users u ON c.created_by = u.id
+      LEFT JOIN users uc ON c.cancelled_by = uc.id
+      LEFT JOIN users ur ON c.restored_by = ur.id
+    `;
+    const entryKey = "COALESCE(c.collection_group, CONCAT('C', c.id))";
+
+    const [[sum]] = await db.query(
+      `SELECT COUNT(DISTINCT ${entryKey}) AS total_entries, COUNT(*) AS total_payments, COALESCE(SUM(c.amount_received), 0) AS total_amount ${from} ${where}`,
+      params
+    );
+    const totalEntries = parseInt(sum.total_entries || 0, 10);
+
+    let entrySql = `
+      SELECT ${entryKey} AS entry_key,
+             MAX(c.collection_group) AS collection_group,
+             MIN(c.id) AS first_id,
+             COUNT(*) AS payment_count,
+             COUNT(DISTINCT c.loan_id) AS loan_count,
+             COUNT(DISTINCT cust.id) AS customer_count,
+             SUM(c.amount_received) AS amount_received,
+             SUM(IFNULL(c.document_charges, 0)) AS document_charges,
+             SUM(c.amount_cash) AS amount_cash,
+             SUM(c.amount_upi) AS amount_upi,
+             SUM(IFNULL(c.amount_excess, 0)) AS amount_excess,
+             MIN(c.payment_date) AS payment_date,
+             MAX(c.payment_mode) AS payment_mode,
+             MAX(c.remarks) AS remarks,
+             MAX(c.cancel_reason) AS cancel_reason,
+             MAX(c.cancelled_at) AS cancelled_at,
+             MAX(uc.name) AS cancelled_by_name,
+             MAX(c.restored_at) AS restored_at,
+             MAX(ur.name) AS restored_by_name,
+             MIN(c.is_deleted) AS min_deleted,
+             MAX(u.name) AS collector_name,
+             MAX(c.paid_by_nominee_name) AS paid_by_nominee_name
+      ${from} ${where}
+      GROUP BY ${entryKey}
+      ORDER BY MIN(c.created_at) ASC, MIN(c.id) ASC
+    `;
+
+    const entryParams = [...params];
+    if (String(limit).toLowerCase() !== 'all') {
+      const limitVal = Math.max(1, Math.min(500, parseInt(limit, 10) || 20));
+      const offsetVal = (Math.max(1, parseInt(page, 10) || 1) - 1) * limitVal;
+      entrySql += ' LIMIT ? OFFSET ?';
+      entryParams.push(limitVal, offsetVal);
+    }
+
+    const [entries] = await db.query(entrySql, entryParams);
+    const itemsByKey = {};
+
+    if (entries.length > 0) {
+      const keys = entries.map(e => e.entry_key);
+      const inClause = keys.map(() => '?').join(',');
+      const [itemRows] = await db.query(
+        `SELECT ${entryKey} AS entry_key, c.id, c.loan_id, c.emi_schedule_id, c.amount_received,
+                IFNULL(c.document_charges, 0) AS document_charges, c.amount_cash, c.amount_upi, IFNULL(c.amount_excess, 0) AS amount_excess,
+                c.payment_mode, c.payment_date, c.remarks, c.is_deleted, c.cancelled_at, c.cancel_reason, c.restored_at,
+                l.loan_code, l.loan_type, l.is_deleted AS loan_deleted, cust.name AS customer_name, cust.customer_code, cust.mobile,
+                es.installment_number, es.is_deleted AS schedule_deleted
+         ${from} ${where} AND ${entryKey} IN (${inClause})
+         ORDER BY c.created_at ASC, c.id ASC`,
+        [...params, ...keys]
+      );
+      for (const it of itemRows) {
+        it.amount_received = parseFloat(it.amount_received || 0);
+        it.document_charges = parseFloat(it.document_charges || 0);
+        it.amount_cash = parseFloat(it.amount_cash || 0);
+        it.amount_upi = parseFloat(it.amount_upi || 0);
+        it.amount_excess = parseFloat(it.amount_excess || 0);
+        it.is_deleted = parseInt(it.is_deleted || 0, 10);
+        it.installment_number = it.installment_number !== null ? parseInt(it.installment_number, 10) : null;
+        it.can_restore = it.is_deleted === 1 && parseInt(it.loan_deleted || 0, 10) === 0 && it.schedule_deleted !== null && parseInt(it.schedule_deleted, 10) === 0;
+        if (!itemsByKey[it.entry_key]) itemsByKey[it.entry_key] = [];
+        itemsByKey[it.entry_key].push(it);
+      }
+    }
+
+    const formatted = entries.map(e => {
+      const items = itemsByKey[e.entry_key] || [];
+      return {
+        entry_key: e.entry_key,
+        is_bulk: e.collection_group !== null,
+        collection_group: e.collection_group,
+        collection_id: parseInt(e.first_id, 10),
+        receipt_no: receiptNumberFor(e.collection_group, e.first_id),
+        status: parseInt(e.min_deleted, 10) === 1 ? 'cancelled' : 'restored',
+        payment_count: parseInt(e.payment_count || 0, 10),
+        loan_count: parseInt(e.loan_count || 0, 10),
+        customer_count: parseInt(e.customer_count || 0, 10),
+        amount_received: parseFloat(e.amount_received || 0),
+        document_charges: parseFloat(e.document_charges || 0),
+        amount_cash: parseFloat(e.amount_cash || 0),
+        amount_upi: parseFloat(e.amount_upi || 0),
+        amount_excess: parseFloat(e.amount_excess || 0),
+        payment_date: e.payment_date,
+        payment_mode: e.payment_mode,
+        remarks: e.remarks,
+        cancel_reason: e.cancel_reason,
+        cancelled_at: e.cancelled_at,
+        cancelled_by_name: e.cancelled_by_name,
+        restored_at: e.restored_at,
+        restored_by_name: e.restored_by_name,
+        collector_name: e.collector_name,
+        paid_by_nominee_name: e.paid_by_nominee_name,
+        can_restore: items.some(i => i.can_restore),
+        items,
+      };
+    });
+
+    res.json({
+      data: formatted,
+      total: totalEntries,
+      summary: {
+        total_entries: totalEntries,
+        total_payments: parseInt(sum.total_payments || 0, 10),
+        total_amount: parseFloat(sum.total_amount || 0),
+      },
+    });
+  } catch (err) {
+    console.error('Fetch cancelled collections error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  }
+});
+
 // PUT /api/collections/:id
 router.put('/:id', auth, async (req, res) => {
   const { id } = req.params;
@@ -526,7 +713,11 @@ router.delete('/:id', auth, async (req, res) => {
 
     const loanId = existing[0].loan_id;
 
-    await conn.query('UPDATE collections SET is_deleted = 1, updated_by = ? WHERE id = ?', [req.userId, id]);
+    const cancelReason = req.body?.reason ? String(req.body.reason).trim().slice(0, 500) : null;
+    await conn.query(
+      'UPDATE collections SET is_deleted = 1, cancelled_at = NOW(), cancelled_by = ?, cancel_reason = ?, restored_at = NULL, restored_by = NULL, updated_by = ? WHERE id = ?',
+      [req.userId, cancelReason, req.userId, id]
+    );
 
     await recalculateLoanSchedulesAndExcess(conn, loanId, req.userId);
 
@@ -542,6 +733,66 @@ router.delete('/:id', auth, async (req, res) => {
   } catch (err) {
     await conn.rollback();
     console.error('Delete collection error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// POST /api/collections/:id/restore
+router.post('/:id/restore', auth, async (req, res) => {
+  const { id } = req.params;
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [existing] = await conn.query('SELECT * FROM collections WHERE id = ? AND is_deleted = 1 FOR UPDATE', [id]);
+    if (existing.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Cancelled collection record not found' });
+    }
+    const loanId = existing[0].loan_id;
+    await conn.query(
+      'UPDATE collections SET is_deleted = 0, restored_at = NOW(), restored_by = ?, updated_by = ? WHERE id = ?',
+      [req.userId, req.userId, id]
+    );
+    await recalculateLoanSchedulesAndExcess(conn, loanId, req.userId);
+    await logActivity(conn, req.userId, 'Payment Restored', `Restored payment ID ${id} for loan ID ${loanId}`);
+    await conn.commit();
+    res.json({ message: 'Payment restored successfully' });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Restore collection error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// POST /api/collections/bulk/:groupCode/restore
+router.post('/bulk/:groupCode/restore', auth, async (req, res) => {
+  const { groupCode } = req.params;
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query('SELECT id, loan_id FROM collections WHERE collection_group = ? AND is_deleted = 1 FOR UPDATE', [groupCode]);
+    if (rows.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Cancelled bulk collection not found' });
+    }
+    await conn.query(
+      'UPDATE collections SET is_deleted = 0, restored_at = NOW(), restored_by = ?, updated_by = ? WHERE collection_group = ? AND is_deleted = 1',
+      [req.userId, req.userId, groupCode]
+    );
+    const loanIds = [...new Set(rows.map(r => r.loan_id))];
+    for (const lid of loanIds) {
+      await recalculateLoanSchedulesAndExcess(conn, lid, req.userId);
+    }
+    await logActivity(conn, req.userId, 'Bulk Payment Restored', `Restored bulk collection ${groupCode}`);
+    await conn.commit();
+    res.json({ message: 'Bulk payment restored successfully' });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Restore bulk collection error:', err);
     res.status(500).json({ error: 'Database error: ' + err.message });
   } finally {
     conn.release();

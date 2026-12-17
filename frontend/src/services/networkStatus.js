@@ -1,9 +1,16 @@
 import { getLastSyncTime, getSyncQueueCounts } from './offlineDb.js';
 
+const isLocalDevHost =
+  import.meta.env?.DEV &&
+  typeof window !== 'undefined' &&
+  ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
 const API_URL =
   import.meta.env?.VITE_API_URL ||
   (import.meta.env?.PROD
     ? 'https://api.gokulfinance.qynova.in/api'
+    : isLocalDevHost
+    ? 'http://127.0.0.1:5000/api'
     : 'https://devapi.gokulfinance.qynova.in/api');
 
 const CHECK_INTERVAL_MS = 30000;

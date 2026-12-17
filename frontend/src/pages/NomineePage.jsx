@@ -13,6 +13,8 @@ import {
   AlertCircle,
   Eye,
   ShieldCheck,
+  Pencil,
+  Receipt,
 } from 'lucide-react';
 import StickyPageHeader from '../components/StickyPageHeader';
 import CustomerSelect from '../components/CustomerSelect';
@@ -32,7 +34,7 @@ const STATUS_BADGE_MAP = {
   },
 };
 
-export default function NomineePage() {
+export default function NomineePage({ onCollectLoan }) {
   const { lang, t } = useLanguage();
 
   const [nominees, setNominees] = useState([]);
@@ -77,8 +79,39 @@ export default function NomineePage() {
   const [removingMember, setRemovingMember] = useState(null);
   const [removeLoading, setRemoveLoading] = useState(false);
 
+  // Create New Linked Customer Modal state (restored)
+  const [showAddLinkedModal, setShowAddLinkedModal] = useState(false);
+  const [linkedForm, setLinkedForm] = useState({ name: '', mobile: '', aadhaar_number: '', address: '' });
+  const [linkedFormLoading, setLinkedFormLoading] = useState(false);
+  const [linkedFormError, setLinkedFormError] = useState('');
+
+  // Edit Linked Customer Modal state (restored)
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState(null);
+  const [editForm, setEditForm] = useState({ name: '', mobile: '', aadhaar_number: '', address: '' });
+  const [editFormLoading, setEditFormLoading] = useState(false);
+  const [editFormError, setEditFormError] = useState('');
+
   // View Customer Details Modal state (read-only)
   const [viewingCustomer, setViewingCustomer] = useState(null);
+
+  // Group Details filters
+  const [groupSearch, setGroupSearch] = useState('');
+  const [groupPayFilter, setGroupPayFilter] = useState('all'); // 'all' | 'paid' | 'unpaid'
+
+  // Directory Tabs & Cross-Group Payment Status Tracker state
+  const [activeTab, setActiveTab] = useState('groups'); // 'groups' | 'tracker'
+  const [trackerItems, setTrackerItems] = useState([]);
+  const [trackerSummary, setTrackerSummary] = useState({
+    totalCards: 0,
+    paidCount: 0,
+    unpaidCount: 0,
+  });
+  const [trackerLoading, setTrackerLoading] = useState(false);
+  const [trackerError, setTrackerError] = useState('');
+  const [trackerGroupId, setTrackerGroupId] = useState('all');
+  const [trackerPayFilter, setTrackerPayFilter] = useState('all');
+  const [trackerSearch, setTrackerSearch] = useState('');
 
   const sortedNominees = sortTableData(nominees, sortField, sortOrder);
 
@@ -138,8 +171,37 @@ export default function NomineePage() {
   const handleOpenGroupDetails = (group) => {
     setSelectedNominee(group);
     setLinkedCustomers([]);
+    setGroupSearch('');
+    setGroupPayFilter('all');
     void fetchGroupMembers(group);
   };
+
+  const fetchTrackerItems = useCallback(async () => {
+    setTrackerLoading(true);
+    setTrackerError('');
+    try {
+      const params = {};
+      if (trackerGroupId && trackerGroupId !== 'all') params.nominee_id = trackerGroupId;
+      if (trackerPayFilter !== 'all') params.payment_status = trackerPayFilter;
+      if (trackerSearch.trim()) params.search = trackerSearch.trim();
+      const res = await api.getSpecialChitCards(params);
+      setTrackerItems(Array.isArray(res?.data) ? res.data : []);
+      if (res?.summary) {
+        setTrackerSummary(res.summary);
+      }
+    } catch (err) {
+      console.error('Failed to fetch payment status tracker:', err);
+      setTrackerError(err.message || 'Failed to load payment status tracker.');
+    } finally {
+      setTrackerLoading(false);
+    }
+  }, [trackerGroupId, trackerPayFilter, trackerSearch]);
+
+  useEffect(() => {
+    if (activeTab === 'tracker' && !selectedNominee) {
+      void fetchTrackerItems();
+    }
+  }, [activeTab, selectedNominee, fetchTrackerItems]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -232,6 +294,109 @@ export default function NomineePage() {
     }
   };
 
+  // Create New Linked Customer handler (restored)
+  const handleCreateLinkedCustomer = async (e) => {
+    e.preventDefault();
+    if (!selectedNominee) return;
+    setLinkedFormError('');
+
+    if (!linkedForm.name.trim()) {
+      setLinkedFormError(lang === 'ta' ? 'பெயர் கட்டாயமானது' : 'Name is required');
+      return;
+    }
+    const trimmedMobile = linkedForm.mobile.trim();
+    const trimmedAadhaar = linkedForm.aadhaar_number.trim();
+    if (trimmedMobile && !/^\d{10}$/.test(trimmedMobile)) {
+      setLinkedFormError(lang === 'ta' ? 'கைபேசி எண் சரியாக 10 இலக்கங்களாக இருக்க வேண்டும்.' : 'Mobile number must be exactly 10 digits.');
+      return;
+    }
+    if (trimmedAadhaar && !/^\d{12}$/.test(trimmedAadhaar)) {
+      setLinkedFormError(lang === 'ta' ? 'ஆதார் எண் சரியாக 12 இலக்கங்களாக இருக்க வேண்டும்.' : 'Aadhaar number must be exactly 12 digits.');
+      return;
+    }
+
+    setLinkedFormLoading(true);
+    try {
+      await api.createCustomer({
+        name: linkedForm.name.trim(),
+        mobile: trimmedMobile,
+        aadhaar_number: trimmedAadhaar || null,
+        address: linkedForm.address.trim(),
+        customer_type: 'normal',
+        nominee_id: selectedNominee.nominee_id,
+        nominee_name: selectedNominee.nominee_name,
+      });
+      setShowAddLinkedModal(false);
+      setLinkedForm({ name: '', mobile: '', aadhaar_number: '', address: '' });
+      setSuccessMsg(
+        lang === 'ta'
+          ? 'புதிய வாடிக்கையாளர் குழுவில் சேர்க்கப்பட்டார்.'
+          : `New customer created and linked under ${selectedNominee.nominee_name}.`
+      );
+      await fetchGroupMembers(selectedNominee);
+      await fetchNominees();
+    } catch (err) {
+      setLinkedFormError(err.message || 'Failed to create customer.');
+    } finally {
+      setLinkedFormLoading(false);
+    }
+  };
+
+  // Open Edit Linked Customer Modal (restored)
+  const openEditLinkedCustomer = (cust) => {
+    setEditingCustomer(cust);
+    setEditForm({
+      name: cust.customer_name || cust.name || '',
+      mobile: cust.mobile || '',
+      aadhaar_number: cust.aadhaar_number || '',
+      address: cust.address || '',
+    });
+    setEditFormError('');
+    setShowEditModal(true);
+  };
+
+  const handleUpdateLinkedCustomer = async (e) => {
+    e.preventDefault();
+    if (!editingCustomer) return;
+    setEditFormError('');
+
+    if (!editForm.name.trim()) {
+      setEditFormError(lang === 'ta' ? 'பெயர் கட்டாயமானது' : 'Name is required');
+      return;
+    }
+    const trimmedMobile = editForm.mobile.trim();
+    const trimmedAadhaar = editForm.aadhaar_number.trim();
+    if (trimmedMobile && !/^\d{10}$/.test(trimmedMobile)) {
+      setEditFormError(lang === 'ta' ? 'கைபேசி எண் சரியாக 10 இலக்கங்களாக இருக்க வேண்டும்.' : 'Mobile number must be exactly 10 digits.');
+      return;
+    }
+    if (trimmedAadhaar && !/^\d{12}$/.test(trimmedAadhaar)) {
+      setEditFormError(lang === 'ta' ? 'ஆதார் எண் சரியாக 12 இலக்கங்களாக இருக்க வேண்டும்.' : 'Aadhaar number must be exactly 12 digits.');
+      return;
+    }
+
+    setEditFormLoading(true);
+    try {
+      await api.updateCustomer(editingCustomer.id, {
+        name: editForm.name.trim(),
+        mobile: trimmedMobile,
+        aadhaar_number: trimmedAadhaar || null,
+        address: editForm.address.trim(),
+      });
+      setShowEditModal(false);
+      setEditingCustomer(null);
+      setSuccessMsg(lang === 'ta' ? 'வாடிக்கையாளர் விவரங்கள் புதுப்பிக்கப்பட்டன.' : 'Customer details updated successfully.');
+      if (selectedNominee) {
+        await fetchGroupMembers(selectedNominee);
+      }
+      await fetchNominees();
+    } catch (err) {
+      setEditFormError(err.message || 'Failed to update customer.');
+    } finally {
+      setEditFormLoading(false);
+    }
+  };
+
   // Remove Member handler (removes only the group relationship)
   const handleConfirmRemoveMember = async () => {
     if (!removingMember || !selectedNominee) return;
@@ -262,6 +427,30 @@ export default function NomineePage() {
   // VIEW 1: SPECIAL CUSTOMER GROUP DETAILS PAGE
   // =========================================================================
   if (selectedNominee) {
+    // Compute group-level payment stats across all active loans in this group (leader + members)
+    const allGroupLoans = linkedCustomers.flatMap((c) => (Array.isArray(c.loans) ? c.loans : []).filter((l) => l.status === 'active'));
+    const groupPaidCount = allGroupLoans.filter((l) => l.collection_status === 'PAID').length;
+    const groupUnpaidCount = allGroupLoans.length - groupPaidCount;
+
+    const filteredGroupCustomers = linkedCustomers.filter((cust) => {
+      const loans = Array.isArray(cust.loans) ? cust.loans : [];
+      if (groupSearch.trim()) {
+        const q = groupSearch.trim().toLowerCase();
+        const matchCust =
+          String(cust.customer_name || cust.name || '').toLowerCase().includes(q) ||
+          String(cust.customer_code || '').toLowerCase().includes(q) ||
+          String(cust.mobile || '').toLowerCase().includes(q) ||
+          loans.some((l) => String(l.loan_code || '').toLowerCase().includes(q));
+        if (!matchCust) return false;
+      }
+      if (groupPayFilter === 'paid') {
+        if (!loans.some((l) => l.collection_status === 'PAID')) return false;
+      } else if (groupPayFilter === 'unpaid') {
+        if (!loans.some((l) => l.collection_status !== 'PAID')) return false;
+      }
+      return true;
+    });
+
     return (
       <div className="page-container">
         <StickyPageHeader
@@ -285,6 +474,17 @@ export default function NomineePage() {
                 onClick={() => openAddMembersModal(selectedNominee)}
               >
                 <UserPlus size={15} /> {lang === 'ta' ? 'உறுப்பினர்களைச் சேர்க்க' : 'Add Members'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setLinkedForm({ name: '', mobile: '', aadhaar_number: '', address: '' });
+                  setLinkedFormError('');
+                  setShowAddLinkedModal(true);
+                }}
+              >
+                <UserPlus size={15} /> {lang === 'ta' ? 'புதிய வாடிக்கையாளர்' : 'New Customer'}
               </button>
               <button
                 type="button"
@@ -318,24 +518,59 @@ export default function NomineePage() {
               {lang === 'ta' ? 'குழு தகவல் (Group Information)' : 'Group Information'}
             </h3>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', fontSize: '0.9rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem', fontSize: '0.9rem' }}>
             <div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Special Customer Name</div>
               <div style={{ fontWeight: 700 }}>{selectedNominee.nominee_name}</div>
             </div>
             <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Customer Code</div>
-              <div style={{ fontWeight: 600 }}>{selectedNominee.nominee_customer_code || '-'}</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Customer Code / Mobile</div>
+              <div style={{ fontWeight: 600 }}>
+                {selectedNominee.nominee_customer_code || '-'} • {selectedNominee.nominee_mobile || '-'}
+              </div>
             </div>
             <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Mobile Number</div>
-              <div style={{ fontWeight: 600 }}>{selectedNominee.nominee_mobile || '-'}</div>
-            </div>
-            <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Total Linked Members</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Total Members (incl. Leader)</div>
               <div style={{ fontWeight: 700, color: 'var(--primary)' }}>{linkedCustomers.length}</div>
             </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                {lang === 'ta' ? 'கட்டண நிலை (Paid / Unpaid)' : 'Payment Status (Paid / Unpaid)'}
+              </div>
+              <div style={{ fontWeight: 700 }}>
+                <span style={{ color: '#15803d' }}>{groupPaidCount} Paid</span>
+                {' / '}
+                <span style={{ color: groupUnpaidCount > 0 ? '#b91c1c' : 'var(--text-muted)' }}>
+                  {groupUnpaidCount} Unpaid
+                </span>
+              </div>
+            </div>
           </div>
+        </div>
+
+        {/* Group Filters Bar */}
+        <div className="card" style={{ marginBottom: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ position: 'relative', flex: '1 1 200px' }}>
+            <Search size={15} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+            <input
+              type="text"
+              className="form-control"
+              style={{ paddingLeft: '2rem' }}
+              placeholder={lang === 'ta' ? 'பெயர், குறியீடு, மொபைல் அல்லது கடன் எண்...' : 'Filter by name, code, mobile, or loan code...'}
+              value={groupSearch}
+              onChange={(e) => setGroupSearch(e.target.value)}
+            />
+          </div>
+          <select
+            className="form-control"
+            style={{ width: 'auto', minWidth: '175px' }}
+            value={groupPayFilter}
+            onChange={(e) => setGroupPayFilter(e.target.value)}
+          >
+            <option value="all">{lang === 'ta' ? 'நிலை: அனைத்தும்' : 'Status: All'}</option>
+            <option value="paid">{lang === 'ta' ? 'செலுத்தியவர்கள் (Paid)' : 'Paid'}</option>
+            <option value="unpaid">{lang === 'ta' ? 'செலுத்தாதவர்கள் (Unpaid)' : 'Unpaid / Pending'}</option>
+          </select>
         </div>
 
         {/* Linked Customers & Collection Status Table */}
@@ -360,20 +595,29 @@ export default function NomineePage() {
                       <RefreshCw size={16} className="spin-icon" /> {t.loading || 'Loading...'}
                     </td>
                   </tr>
-                ) : linkedCustomers.length === 0 ? (
+                ) : filteredGroupCustomers.length === 0 ? (
                   <tr>
                     <td colSpan="7" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
-                      No customers linked to this Special Customer group yet. Click "Add Members" to assign customers.
+                      {linkedCustomers.length === 0
+                        ? 'No customers linked to this Special Customer group yet. Click "Add Members" to assign customers.'
+                        : 'No members match the selected filters.'}
                     </td>
                   </tr>
                 ) : (
-                  linkedCustomers.map((cust, idx) => {
+                  filteredGroupCustomers.map((cust, idx) => {
                     const loans = Array.isArray(cust.loans) ? cust.loans : [];
                     return (
                       <tr key={cust.id}>
                         <td>{idx + 1}</td>
                         <td>
-                          <strong>{cust.customer_name || cust.name}</strong>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                            <strong>{cust.customer_name || cust.name}</strong>
+                            {cust.is_group_leader && (
+                              <span className="badge badge-primary" style={{ fontSize: '0.68rem' }}>
+                                {lang === 'ta' ? 'குழு தலைவர்' : 'Group Leader'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td>
                           <span className="badge badge-info" style={{ fontSize: '0.75rem' }}>
@@ -398,9 +642,22 @@ export default function NomineePage() {
                                       fontSize: '0.8rem',
                                     }}
                                   >
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', fontWeight: 600 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
                                       <span>{loan.loan_code} ({loan.loan_type})</span>
-                                      {inst && <span>Inst #{inst.installment_number}</span>}
+                                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                                        {inst && <span>Inst #{inst.installment_number}</span>}
+                                        {onCollectLoan && loan.status === 'active' && (
+                                          <button
+                                            type="button"
+                                            className="btn btn-primary btn-sm"
+                                            style={{ padding: '0.12rem 0.45rem', fontSize: '0.7rem' }}
+                                            onClick={() => onCollectLoan(loan)}
+                                            title={lang === 'ta' ? 'வசூல் செய்ய' : 'Collect Payment'}
+                                          >
+                                            <Receipt size={11} /> {lang === 'ta' ? 'வசூல்' : 'Collect'}
+                                          </button>
+                                        )}
+                                      </div>
                                     </div>
                                     <div style={{ color: 'var(--text-secondary)', fontSize: '0.76rem', marginTop: '2px' }}>
                                       {inst ? (
@@ -445,12 +702,22 @@ export default function NomineePage() {
                             </button>
                             <button
                               type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() => setRemovingMember(cust)}
-                              title="Remove from Group"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => openEditLinkedCustomer(cust)}
+                              title={lang === 'ta' ? 'திருத்து' : 'Edit Customer'}
                             >
-                              <Trash2 size={14} /> Remove
+                              <Pencil size={14} /> {lang === 'ta' ? 'திருத்து' : 'Edit'}
                             </button>
+                            {!cust.is_group_leader && (
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => setRemovingMember(cust)}
+                                title="Remove from Group"
+                              >
+                                <Trash2 size={14} /> Remove
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -464,6 +731,148 @@ export default function NomineePage() {
 
         {/* Add Members Modal */}
         {renderAddMembersModal()}
+
+        {/* Create New Customer Under Special Customer Modal (Restored) */}
+        {showAddLinkedModal && (
+          <div className="modal-overlay">
+            <div className="modal-content" style={{ maxWidth: '500px' }}>
+              <div className="modal-header">
+                <h3 className="modal-title">
+                  {lang === 'ta'
+                    ? `${selectedNominee.nominee_name} கீழ் புதிய வாடிக்கையாளர்`
+                    : `New Customer under ${selectedNominee.nominee_name}`}
+                </h3>
+                <button type="button" className="modal-close" onClick={() => setShowAddLinkedModal(false)} aria-label="Close">
+                  <X size={18} />
+                </button>
+              </div>
+              <form onSubmit={handleCreateLinkedCustomer}>
+                <div className="modal-body">
+                  {linkedFormError && (
+                    <div className="alert alert-danger"><AlertCircle size={15} /> {linkedFormError}</div>
+                  )}
+                  <div className="form-group">
+                    <label className="form-label">{t.customerName || 'Name'} <span style={{ color: 'var(--danger)' }}>*</span></label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={linkedForm.name}
+                      onChange={(e) => setLinkedForm({ ...linkedForm, name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">{t.mobileNumber || 'Mobile Number'}</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      maxLength={10}
+                      value={linkedForm.mobile}
+                      onChange={(e) => setLinkedForm({ ...linkedForm, mobile: e.target.value.replace(/\D/g, '') })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">{t.aadhaarNumber || 'Aadhaar Number'}</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      maxLength={12}
+                      value={linkedForm.aadhaar_number}
+                      onChange={(e) => setLinkedForm({ ...linkedForm, aadhaar_number: e.target.value.replace(/\D/g, '') })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">{t.address || 'Address'}</label>
+                    <textarea
+                      className="form-control"
+                      rows={2}
+                      value={linkedForm.address}
+                      onChange={(e) => setLinkedForm({ ...linkedForm, address: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAddLinkedModal(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={linkedFormLoading}>
+                    {linkedFormLoading ? 'Saving...' : 'Create Customer'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Edit Linked Customer Modal (Restored) */}
+        {showEditModal && editingCustomer && (
+          <div className="modal-overlay">
+            <div className="modal-content" style={{ maxWidth: '500px' }}>
+              <div className="modal-header">
+                <h3 className="modal-title">
+                  {lang === 'ta' ? 'வாடிக்கையாளர் விவரங்களைத் திருத்து' : `Edit ${editingCustomer.customer_name || editingCustomer.name}`}
+                </h3>
+                <button type="button" className="modal-close" onClick={() => setShowEditModal(false)} aria-label="Close">
+                  <X size={18} />
+                </button>
+              </div>
+              <form onSubmit={handleUpdateLinkedCustomer}>
+                <div className="modal-body">
+                  {editFormError && (
+                    <div className="alert alert-danger"><AlertCircle size={15} /> {editFormError}</div>
+                  )}
+                  <div className="form-group">
+                    <label className="form-label">{t.customerName || 'Name'} <span style={{ color: 'var(--danger)' }}>*</span></label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={editForm.name}
+                      onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">{t.mobileNumber || 'Mobile Number'}</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      maxLength={10}
+                      value={editForm.mobile}
+                      onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value.replace(/\D/g, '') })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">{t.aadhaarNumber || 'Aadhaar Number'}</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      maxLength={12}
+                      value={editForm.aadhaar_number}
+                      onChange={(e) => setEditForm({ ...editForm, aadhaar_number: e.target.value.replace(/\D/g, '') })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">{t.address || 'Address'}</label>
+                    <textarea
+                      className="form-control"
+                      rows={2}
+                      value={editForm.address}
+                      onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowEditModal(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={editFormLoading}>
+                    {editFormLoading ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         {/* View Customer Details Modal (Read-only) */}
         {viewingCustomer && (
@@ -633,12 +1042,36 @@ export default function NomineePage() {
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => void fetchNominees()}
-            disabled={loading}
+            onClick={() => {
+              if (activeTab === 'tracker') {
+                void fetchTrackerItems();
+              } else {
+                void fetchNominees();
+              }
+            }}
+            disabled={loading || trackerLoading}
           >
-            <RefreshCw size={15} className={loading ? 'spin-icon' : ''} /> {t.refresh || 'Refresh'}
+            <RefreshCw size={15} className={(loading || trackerLoading) ? 'spin-icon' : ''} /> {t.refresh || 'Refresh'}
           </button>
         </div>
+      </div>
+
+      {/* Tab Switcher: Special Customer Groups vs Cross-Group Chit Card & Status Tracker */}
+      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.85rem', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'groups' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('groups')}
+        >
+          <ShieldCheck size={15} /> {lang === 'ta' ? 'சிறப்பு வாடிக்கையாளர் குழுக்கள்' : 'Special Customer Groups'}
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'tracker' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('tracker')}
+        >
+          <UserCheck size={15} /> {lang === 'ta' ? 'கட்டண நிலை (Paid / Unpaid)' : 'Payment Status (Paid / Unpaid)'}
+        </button>
       </div>
 
       {successMsg && (
@@ -653,145 +1086,346 @@ export default function NomineePage() {
         </div>
       )}
 
-      {/* Summary Cards */}
-      <div className="stats-grid">
-        <div className="stat-card">
-          <div className="stat-icon stat-icon-info"><Users size={20} /></div>
-          <div className="stat-content">
-            <div className="stat-label">Total Customers</div>
-            <div className="stat-value">{summary.totalCustomers}</div>
+      {activeTab === 'tracker' ? (
+        <>
+          {/* Tracker Summary Cards */}
+          <div className="stats-grid">
+            <div className="stat-card">
+              <div className="stat-icon stat-icon-info"><Users size={20} /></div>
+              <div className="stat-content">
+                <div className="stat-label">{lang === 'ta' ? 'மொத்த நடப்பு கடன்கள்' : 'Total Active Loans'}</div>
+                <div className="stat-value">{trackerSummary.totalCards}</div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-icon stat-icon-success"><CheckCircle2 size={20} /></div>
+              <div className="stat-content">
+                <div className="stat-label">{lang === 'ta' ? 'செலுத்தியவை (Paid)' : 'Paid'}</div>
+                <div className="stat-value" style={{ color: '#15803d' }}>{trackerSummary.paidCount}</div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-icon stat-icon-danger"><AlertCircle size={20} /></div>
+              <div className="stat-content">
+                <div className="stat-label">{lang === 'ta' ? 'செலுத்தாதவை (Unpaid)' : 'Unpaid / Pending'}</div>
+                <div className="stat-value" style={{ color: '#b91c1c' }}>{trackerSummary.unpaidCount}</div>
+              </div>
+            </div>
           </div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-icon stat-icon-primary"><ShieldCheck size={20} /></div>
-          <div className="stat-content">
-            <div className="stat-label">Total Special Customers / Group Leaders</div>
-            <div className="stat-value">{summary.totalNominees}</div>
-          </div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-icon stat-icon-success"><UserCheck size={20} /></div>
-          <div className="stat-content">
-            <div className="stat-label">Total Linked Customers</div>
-            <div className="stat-value">{summary.totalLinkedCustomers}</div>
-          </div>
-        </div>
-      </div>
 
-      {/* Search Bar */}
-      <form onSubmit={handleSearchSubmit} className="card" style={{ marginBottom: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
-          <Search size={16} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-          <input
-            type="text"
-            className="form-control"
-            style={{ paddingLeft: '2.1rem' }}
-            placeholder="Search by Special Customer Name, Customer Code, or Mobile..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-        <button type="submit" className="btn btn-primary btn-sm">
-          <Search size={14} /> Search
-        </button>
-        {searchQuery && (
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => {
-              setSearchQuery('');
-              void fetchNominees('');
-            }}
-          >
-            Clear
-          </button>
-        )}
-      </form>
+          {trackerError && (
+            <div className="alert alert-danger">
+              <AlertCircle size={16} /> {trackerError}
+            </div>
+          )}
 
-      {/* Special Customer Directory Table */}
-      <div className="card table-card">
-        <div className="table-wrapper">
-          <table className="table">
-            <thead>
-              <tr>
-                <th style={{ width: '55px' }}>S.No</th>
-                <SortableHeader label="Special Customer Name" field="nominee_name" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
-                <SortableHeader label="Customer Code" field="nominee_customer_code" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
-                <SortableHeader label="Mobile Number" field="nominee_mobile" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
-                <SortableHeader label="Linked Members" field="linked_customer_count" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
-                <th style={{ textAlign: 'right' }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan="6" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
-                    <RefreshCw size={16} className="spin-icon" /> {t.loading || 'Loading...'}
-                  </td>
-                </tr>
-              ) : sortedNominees.length === 0 ? (
-                <tr>
-                  <td colSpan="6" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
-                    No Special Customer groups found. Click "Create Special Customer" to set up a group leader and link customers.
-                  </td>
-                </tr>
-              ) : (
-                sortedNominees.map((nom, idx) => (
-                  <tr key={nom.nominee_key || nom.nominee_id}>
-                    <td>{idx + 1}</td>
-                    <td>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenGroupDetails(nom)}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          padding: 0,
-                          color: 'var(--primary)',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                        }}
-                      >
-                        {nom.nominee_name}
-                      </button>
-                    </td>
-                    <td>
-                      <span className="badge badge-info" style={{ fontSize: '0.75rem' }}>
-                        {nom.nominee_customer_code || '-'}
-                      </span>
-                    </td>
-                    <td>{nom.nominee_mobile || '-'}</td>
-                    <td>
-                      <span className="badge badge-primary" style={{ fontSize: '0.78rem' }}>
-                        {nom.linked_customer_count} Member(s)
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          onClick={() => handleOpenGroupDetails(nom)}
-                        >
-                          <Eye size={14} /> View Members
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => openAddMembersModal(nom)}
-                        >
-                          <UserPlus size={14} /> Add Members
-                        </button>
-                      </div>
-                    </td>
+          {/* Tracker Filters */}
+          <div className="card" style={{ marginBottom: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ position: 'relative', flex: '1 1 200px' }}>
+              <Search size={15} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+              <input
+                type="text"
+                className="form-control"
+                style={{ paddingLeft: '2rem' }}
+                placeholder={lang === 'ta' ? 'வாடிக்கையாளர், குழு அல்லது கடன் எண்...' : 'Search customer, code, loan code, or group...'}
+                value={trackerSearch}
+                onChange={(e) => setTrackerSearch(e.target.value)}
+              />
+            </div>
+            <select
+              className="form-control"
+              style={{ width: 'auto', minWidth: '185px' }}
+              value={trackerGroupId}
+              onChange={(e) => setTrackerGroupId(e.target.value)}
+            >
+              <option value="all">{lang === 'ta' ? 'எல்லா குழுக்களும்' : 'All Special Groups'}</option>
+              {nominees.map((nom) => (
+                <option key={nom.nominee_id} value={nom.nominee_id}>
+                  {nom.nominee_name} ({nom.nominee_customer_code || nom.nominee_mobile})
+                </option>
+              ))}
+            </select>
+            <select
+              className="form-control"
+              style={{ width: 'auto', minWidth: '160px' }}
+              value={trackerPayFilter}
+              onChange={(e) => setTrackerPayFilter(e.target.value)}
+            >
+              <option value="all">{lang === 'ta' ? 'நிலை: அனைத்தும்' : 'Status: All'}</option>
+              <option value="paid">{lang === 'ta' ? 'செலுத்தியவர்கள் (Paid)' : 'Paid'}</option>
+              <option value="unpaid">{lang === 'ta' ? 'செலுத்தாதவர்கள் (Unpaid)' : 'Unpaid / Pending'}</option>
+            </select>
+          </div>
+
+          {/* Cross-Group Tracker Table */}
+          <div className="card table-card">
+            <div className="table-wrapper">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '50px' }}>S.No</th>
+                    <th>{lang === 'ta' ? 'குழு (சிறப்பு வாடிக்கையாளர்)' : 'Group (Special Customer)'}</th>
+                    <th>{lang === 'ta' ? 'வாடிக்கையாளர்' : 'Customer'}</th>
+                    <th>{lang === 'ta' ? 'கடன் / தவணை' : 'Loan / Installment'}</th>
+                    <th>{lang === 'ta' ? 'கட்டண நிலை' : 'Payment Status'}</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                </thead>
+                <tbody>
+                  {trackerLoading ? (
+                    <tr>
+                      <td colSpan="5" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
+                        <RefreshCw size={16} className="spin-icon" /> {t.loading || 'Loading...'}
+                      </td>
+                    </tr>
+                  ) : trackerItems.length === 0 ? (
+                    <tr>
+                      <td colSpan="5" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
+                        {lang === 'ta' ? 'பொருந்தும் பதிவுகள் இல்லை.' : 'No matching records found.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    trackerItems.map((item, idx) => {
+                      const inst = item.current_installment;
+                      const matchedGroup = nominees.find((n) => String(n.nominee_id) === String(item.leader_id));
+                      return (
+                        <tr key={item.loan_id}>
+                          <td>{idx + 1}</td>
+                          <td>
+                            {matchedGroup ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenGroupDetails(matchedGroup)}
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  color: 'var(--primary)',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  textAlign: 'left',
+                                }}
+                              >
+                                {item.leader_name}
+                              </button>
+                            ) : (
+                              <strong>{item.leader_name}</strong>
+                            )}
+                            {item.leader_code && (
+                              <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>{item.leader_code}</div>
+                            )}
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                              <strong>{item.customer_name}</strong>
+                              {item.is_group_leader && (
+                                <span className="badge badge-primary" style={{ fontSize: '0.66rem' }}>
+                                  {lang === 'ta' ? 'குழு தலைவர்' : 'Group Leader'}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                              {item.customer_code} {item.customer_mobile ? `• ${item.customer_mobile}` : ''}
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>
+                              {item.loan_code} ({item.loan_type})
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                              {inst ? (
+                                <>
+                                  Inst #{inst.installment_number} • EMI: ₹{Number(inst.amount_due || 0).toLocaleString('en-IN')} | Paid: ₹{Number(inst.amount_paid || 0).toLocaleString('en-IN')}
+                                </>
+                              ) : (
+                                <>EMI: ₹{Number(item.emi_amount || 0).toLocaleString('en-IN')}</>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              {renderStatusBadge(item.collection_status)}
+                              {onCollectLoan && (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  style={{ padding: '0.15rem 0.5rem', fontSize: '0.72rem' }}
+                                  onClick={() => onCollectLoan({ id: item.loan_id, loan_code: item.loan_code, customer_name: item.customer_name })}
+                                  title={lang === 'ta' ? 'வசூல் செய்ய' : 'Collect Payment'}
+                                >
+                                  <Receipt size={12} /> {lang === 'ta' ? 'வசூல்' : 'Collect'}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Summary Cards */}
+          <div className="stats-grid">
+            <div className="stat-card">
+              <div className="stat-icon stat-icon-info"><Users size={20} /></div>
+              <div className="stat-content">
+                <div className="stat-label">Total Customers</div>
+                <div className="stat-value">{summary.totalCustomers}</div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-icon stat-icon-primary"><ShieldCheck size={20} /></div>
+              <div className="stat-content">
+                <div className="stat-label">Total Special Customers / Group Leaders</div>
+                <div className="stat-value">{summary.totalNominees}</div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-icon stat-icon-success"><UserCheck size={20} /></div>
+              <div className="stat-content">
+                <div className="stat-label">Total Linked Customers</div>
+                <div className="stat-value">{summary.totalLinkedCustomers}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Search Bar */}
+          <form onSubmit={handleSearchSubmit} className="card" style={{ marginBottom: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+              <Search size={16} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+              <input
+                type="text"
+                className="form-control"
+                style={{ paddingLeft: '2.1rem' }}
+                placeholder="Search by Special Customer Name, Customer Code, or Mobile..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="btn btn-primary btn-sm">
+              <Search size={14} /> Search
+            </button>
+            {searchQuery && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setSearchQuery('');
+                  void fetchNominees('');
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </form>
+
+          {/* Special Customer Directory Table */}
+          <div className="card table-card">
+            <div className="table-wrapper">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '55px' }}>S.No</th>
+                    <SortableHeader label="Special Customer Name" field="nominee_name" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
+                    <SortableHeader label="Customer Code" field="nominee_customer_code" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
+                    <SortableHeader label="Mobile Number" field="nominee_mobile" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
+                    <SortableHeader label="Linked Members" field="linked_customer_count" sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />
+                    <th>{lang === 'ta' ? 'கட்டண நிலை' : 'Paid / Unpaid'}</th>
+                    <th style={{ textAlign: 'right' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr>
+                      <td colSpan="7" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
+                        <RefreshCw size={16} className="spin-icon" /> {t.loading || 'Loading...'}
+                      </td>
+                    </tr>
+                  ) : sortedNominees.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
+                        No Special Customer groups found. Click "Create Special Customer" to set up a group leader and link customers.
+                      </td>
+                    </tr>
+                  ) : (
+                    sortedNominees.map((nom, idx) => (
+                      <tr key={nom.nominee_key || nom.nominee_id}>
+                        <td>{idx + 1}</td>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenGroupDetails(nom)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              color: 'var(--primary)',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                            }}
+                          >
+                            {nom.nominee_name}
+                          </button>
+                        </td>
+                        <td>
+                          <span className="badge badge-info" style={{ fontSize: '0.75rem' }}>
+                            {nom.nominee_customer_code || '-'}
+                          </span>
+                        </td>
+                        <td>{nom.nominee_mobile || '-'}</td>
+                        <td>
+                          <span className="badge badge-primary" style={{ fontSize: '0.78rem' }}>
+                            {nom.linked_customer_count} Member(s)
+                          </span>
+                        </td>
+                        <td>
+                          {(nom.total_cards || 0) === 0 ? (
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>-</span>
+                          ) : (
+                            <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
+                              <span className="badge badge-success" style={{ fontSize: '0.72rem' }}>
+                                {nom.paid_count || 0} Paid
+                              </span>
+                              {(nom.unpaid_count || 0) > 0 && (
+                                <span className="badge badge-secondary" style={{ fontSize: '0.72rem' }}>
+                                  {nom.unpaid_count} Unpaid
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => handleOpenGroupDetails(nom)}
+                            >
+                              <Eye size={14} /> View Members
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => openAddMembersModal(nom)}
+                            >
+                              <UserPlus size={14} /> Add Members
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Create Special Customer Modal */}
       {showCreateGroupModal && (

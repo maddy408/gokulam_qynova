@@ -137,7 +137,7 @@ export default function CustomerSelect({
 
   useEffect(() => {
     if (isOpen) {
-      setHighlightedIndex(-1);
+      setHighlightedIndex(0);
       const timer = setTimeout(() => {
         searchInputRef.current?.focus();
       }, 0);
@@ -145,6 +145,15 @@ export default function CustomerSelect({
     }
     return undefined;
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || highlightedIndex < 0 || !listRef.current) return;
+    const options = listRef.current.querySelectorAll('[role="option"]');
+    const activeEl = options[highlightedIndex];
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightedIndex, isOpen]);
 
   const selectedCustomer = useMemo(() => {
     if (value === '' || value === null || value === undefined) return null;
@@ -220,20 +229,23 @@ export default function CustomerSelect({
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setHighlightedIndex((prev) => (prev + 1) % totalOptions);
+      setHighlightedIndex((prev) => (prev < 0 ? 0 : (prev + 1) % totalOptions));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setHighlightedIndex((prev) => (prev <= 0 ? totalOptions - 1 : prev - 1));
-    } else if (e.key === 'Enter' && highlightedIndex >= 0) {
-      e.preventDefault();
-      if (allowAllOption) {
-        if (highlightedIndex === 0) {
-          handleSelect(null);
+    } else if (e.key === 'Enter') {
+      const targetIdx = highlightedIndex >= 0 ? highlightedIndex : 0;
+      if (targetIdx < totalOptions) {
+        e.preventDefault();
+        if (allowAllOption) {
+          if (targetIdx === 0) {
+            handleSelect(null);
+          } else {
+            handleSelect(filteredCustomers[targetIdx - 1]);
+          }
         } else {
-          handleSelect(filteredCustomers[highlightedIndex - 1]);
+          handleSelect(filteredCustomers[targetIdx]);
         }
-      } else {
-        handleSelect(filteredCustomers[highlightedIndex]);
       }
     }
   };
@@ -298,7 +310,7 @@ export default function CustomerSelect({
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                setHighlightedIndex(-1);
+                setHighlightedIndex(0);
               }}
               onClick={(e) => e.stopPropagation()}
             />
@@ -347,6 +359,7 @@ export default function CustomerSelect({
                     aria-selected={!value}
                     className={`customer-select-option is-all-option ${!value ? 'is-selected' : ''} ${highlightedIndex === 0 ? 'is-highlighted' : ''}`}
                     onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={() => setHighlightedIndex(0)}
                     onClick={() => handleSelect(null)}
                   >
                     [{allOptionLabel || t.allCustomers || 'All Customers'}]
@@ -369,6 +382,7 @@ export default function CustomerSelect({
                         aria-selected={isSelected}
                         className={`customer-select-option ${isSelected ? 'is-selected' : ''} ${isHighlighted ? 'is-highlighted' : ''}`}
                         onMouseDown={(e) => e.preventDefault()}
+                        onMouseEnter={() => setHighlightedIndex(optionIdx)}
                         onClick={() => handleSelect(c)}
                       >
                         <div className="customer-select-option-name">{c.name}</div>

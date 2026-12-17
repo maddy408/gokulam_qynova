@@ -682,4 +682,136 @@ router.get('/customer-collected', auth, async (req, res) => {
   }
 });
 
+// GET /api/reports/pending-summary
+router.get('/pending-summary', auth, async (req, res) => {
+  const { loanType, customerId, page, limit, search = '', nomineeFilter = '', sortBy = 'loan_code', sortOrder = 'asc' } = req.query;
+  try {
+    let where = "WHERE l.is_deleted = 0 AND l.status = 'active'";
+    const params = [];
+
+    if (loanType && loanType !== 'all') {
+      if (loanType === 'weekly_80') {
+        where += " AND l.loan_type = 'weekly' AND l.no_of_count = 80";
+      } else if (loanType === 'weekly') {
+        where += " AND l.loan_type = 'weekly' AND (l.no_of_count IS NULL OR l.no_of_count != 80)";
+      } else {
+        where += ' AND l.loan_type = ?';
+        params.push(loanType);
+      }
+    }
+    if (customerId) {
+      where += ' AND cust.id = ?';
+      params.push(parseInt(customerId, 10));
+    }
+    const cleanSearch = String(search || '').trim().replace(/\s+/g, ' ');
+    if (cleanSearch !== '') {
+      where += " AND (LOWER(TRIM(cust.name)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(cust.customer_code, ''))) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(cust.mobile, ''))) LIKE LOWER(?) OR LOWER(TRIM(l.loan_code)) LIKE LOWER(?))";
+      const s = `%${cleanSearch}%`;
+      params.push(s, s, s, s);
+    }
+    if (nomineeFilter === 'with') {
+      where += " AND (cust.nominee_id IS NOT NULL OR (cust.nominee_name IS NOT NULL AND cust.nominee_name != ''))";
+    } else if (nomineeFilter === 'without') {
+      where += " AND (cust.nominee_id IS NULL AND (cust.nominee_name IS NULL OR cust.nominee_name = ''))";
+    }
+
+    const sortMap = {
+      customer_name: 'cust.name',
+      customer_code: 'cust.customer_code',
+      mobile: 'cust.mobile',
+      nominee_name: 'COALESCE(cust.nominee_name, nom.name)',
+      loan_code: 'l.loan_code',
+      loan_amount: 'l.loan_amount',
+      disbursed_amount: 'l.disbursed_amount',
+      total_paid: 'total_paid',
+      pending_amount: 'pending_amount',
+      pending_emi_count: 'pending_emi_count',
+    };
+    const orderDir = String(sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+    const orderCol = sortMap[sortBy] || 'l.loan_code';
+    const orderClause =
+      sortBy === 'loan_code' || orderCol === 'l.loan_code'
+        ? `ORDER BY LENGTH(l.loan_code) ${orderDir}, l.loan_code ${orderDir}, l.id DESC`
+        : `ORDER BY ${orderCol} ${orderDir}, l.id DESC`;
+
+    const query = `
+      SELECT 
+        l.id as loan_id,
+        l.loan_code,
+        l.loan_type,
+        l.loan_amount,
+        l.emi_amount,
+        l.no_of_count,
+        l.disbursed_amount,
+        l.status as loan_status,
+        cust.id as customer_id,
+        cust.name as customer_name,
+        cust.customer_code,
+        cust.mobile,
+        cust.aadhaar_number,
+        COALESCE(cust.nominee_name, nom.name) as nominee_name,
+        COALESCE(SUM(es.amount_paid), 0) as total_paid,
+        COALESCE(SUM(CASE WHEN es.status != 'paid' AND es.due_date <= CURDATE() THEN (es.amount_due - es.amount_paid) ELSE 0 END), 0) as pending_amount,
+        COUNT(CASE WHEN es.status != 'paid' AND es.due_date <= CURDATE() THEN 1 END) as pending_emi_count
+      FROM loans l
+      JOIN customers cust ON l.customer_id = cust.id
+      LEFT JOIN customers nom ON cust.nominee_id = nom.id
+      LEFT JOIN emi_schedules es ON l.id = es.loan_id AND es.is_deleted = 0
+      ${where}
+      GROUP BY l.id, cust.id
+      HAVING pending_amount > 0 OR pending_emi_count > 0
+      ${orderClause}
+    `;
+
+    const [rows] = await db.query(query, params);
+
+    let totalLoanAmount = 0;
+    let totalDisbursed = 0;
+    let totalPaid = 0;
+    let totalPending = 0;
+
+    for (const r of rows) {
+      r.loan_amount = parseFloat(r.loan_amount || 0);
+      r.emi_amount = parseFloat(r.emi_amount || 0);
+      r.disbursed_amount = parseFloat(r.disbursed_amount || 0);
+      r.total_paid = parseFloat(r.total_paid || 0);
+      r.pending_amount = parseFloat(r.pending_amount || 0);
+      r.pending_emi_count = parseInt(r.pending_emi_count || 0, 10);
+
+      totalLoanAmount += r.loan_amount;
+      totalDisbursed += r.disbursed_amount;
+      totalPaid += r.total_paid;
+      totalPending += r.pending_amount;
+    }
+
+    const summary = {
+      totalLoans: rows.length,
+      totalLoanAmount,
+      totalDisbursed,
+      totalPaid,
+      totalPending,
+    };
+
+    if (page && limit && String(limit).toLowerCase() !== 'all') {
+      const p = Math.max(1, parseInt(page, 10) || 1);
+      const l = Math.max(1, parseInt(limit, 10) || 20);
+      const offset = (p - 1) * l;
+      return res.json({
+        data: rows.slice(offset, offset + l),
+        total: rows.length,
+        summary,
+      });
+    }
+
+    return res.json({
+      data: rows,
+      total: rows.length,
+      summary,
+    });
+  } catch (err) {
+    console.error('Error in pending-summary report:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

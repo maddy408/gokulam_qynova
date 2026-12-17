@@ -27,7 +27,18 @@ import {
   getOfflinePendingSummaryReport,
 } from './offlineCache.js';
 
-const API_URL = import.meta.env?.VITE_API_URL || (import.meta.env?.PROD ? 'https://api.gokulfinance.qynova.in/api' : 'https://devapi.gokulfinance.qynova.in/api');
+const isLocalDevHost =
+  import.meta.env?.DEV &&
+  typeof window !== 'undefined' &&
+  ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+const API_URL =
+  import.meta.env?.VITE_API_URL ||
+  (import.meta.env?.PROD
+    ? 'https://api.gokulfinance.qynova.in/api'
+    : isLocalDevHost
+    ? 'http://127.0.0.1:5000/api'
+    : 'https://devapi.gokulfinance.qynova.in/api');
 
 const getHeaders = () => {
   const token = localStorage.getItem('gokulam_token');
@@ -550,6 +561,18 @@ export const api = {
     }
     return res;
   },
+  getSpecialChitCards: (params = {}) =>
+    request(`/nominees/chit-cards?${new URLSearchParams(params).toString()}`),
+  updateLoanChitCardStatus: (loanId, brought) =>
+    request(`/nominees/loans/${loanId}/chit-card`, {
+      method: 'PUT',
+      body: { brought: Boolean(brought) },
+    }),
+  bulkUpdateGroupChitCards: (leaderId, brought) =>
+    request(`/nominees/groups/${leaderId}/chit-cards/bulk`, {
+      method: 'PUT',
+      body: { brought: Boolean(brought) },
+    }),
 
   // Dashboard
   getDashboardStats: () =>

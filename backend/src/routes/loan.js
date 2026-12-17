@@ -412,11 +412,76 @@ router.get('/:id', auth, async (req, res) => {
     }
 
     const loan = loans[0];
+    loan.loan_amount = parseFloat(loan.loan_amount || 0);
+    loan.emi_amount = parseFloat(loan.emi_amount || 0);
+    loan.excess_balance = parseFloat(loan.excess_balance || 0);
+    loan.document_charges = parseFloat(loan.document_charges || 0);
+    if (loan.disbursed_amount !== null) {
+      loan.disbursed_amount = parseFloat(loan.disbursed_amount);
+    }
+
     const [schedules] = await db.query(
       'SELECT * FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 ORDER BY installment_number ASC',
       [loan.id]
     );
-    loan.schedules = schedules;
+    loan.schedules = schedules.map(s => ({
+      ...s,
+      amount_due: parseFloat(s.amount_due || 0),
+      amount_paid: parseFloat(s.amount_paid || 0)
+    }));
+
+    const [collections] = await db.query(
+      `SELECT c.*, u.name as collector_name, es.installment_number
+       FROM collections c
+       LEFT JOIN users u ON c.created_by = u.id
+       LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+       WHERE c.loan_id = ? AND c.is_deleted = 0
+       ORDER BY c.created_at ASC, c.id ASC`,
+      [loan.id]
+    );
+    loan.collections = collections.map(c => ({
+      ...c,
+      amount_received: parseFloat(c.amount_received || 0),
+      amount_cash: parseFloat(c.amount_cash || 0),
+      amount_upi: parseFloat(c.amount_upi || 0),
+      amount_excess: parseFloat(c.amount_excess || 0),
+      document_charges: parseFloat(c.document_charges || 0)
+    }));
+
+    const [cancelledCollections] = await db.query(
+      `SELECT c.*, u.name as collector_name, uc.name as cancelled_by_name, es.installment_number
+       FROM collections c
+       LEFT JOIN users u ON c.created_by = u.id
+       LEFT JOIN users uc ON c.cancelled_by = uc.id
+       LEFT JOIN emi_schedules es ON c.emi_schedule_id = es.id
+       WHERE c.loan_id = ? AND c.is_deleted = 1 AND c.cancelled_at IS NOT NULL
+       ORDER BY c.created_at ASC, c.id ASC`,
+      [loan.id]
+    );
+    loan.cancelled_collections = cancelledCollections.map(c => ({
+      ...c,
+      amount_received: parseFloat(c.amount_received || 0),
+      amount_cash: parseFloat(c.amount_cash || 0),
+      amount_upi: parseFloat(c.amount_upi || 0),
+      amount_excess: parseFloat(c.amount_excess || 0),
+      document_charges: parseFloat(c.document_charges || 0)
+    }));
+
+    const [disbursements] = await db.query(
+      `SELECT ld.*, u.name as created_by_name
+       FROM loan_disbursements ld
+       LEFT JOIN users u ON ld.created_by = u.id
+       WHERE ld.loan_id = ? AND ld.is_deleted = 0
+       ORDER BY ld.disbursed_date ASC, ld.id ASC`,
+      [loan.id]
+    );
+    loan.disbursements = disbursements.map(d => ({
+      ...d,
+      disbursed_amount: parseFloat(d.disbursed_amount || 0),
+      document_charges: parseFloat(d.document_charges || 0),
+      new_emi_amount: d.new_emi_amount !== null ? parseFloat(d.new_emi_amount) : null,
+      remaining_balance: parseFloat(d.remaining_balance || 0)
+    }));
 
     res.json(loan);
   } catch (err) {
@@ -425,10 +490,35 @@ router.get('/:id', auth, async (req, res) => {
   }
 });
 
+// GET /api/loans/:id/disbursements
+router.get('/:id/disbursements', auth, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const [rows] = await db.query(
+      `SELECT ld.*, u.name as created_by_name
+       FROM loan_disbursements ld
+       LEFT JOIN users u ON ld.created_by = u.id
+       WHERE ld.loan_id = ? AND ld.is_deleted = 0
+       ORDER BY ld.disbursed_date ASC, ld.id ASC`,
+      [id]
+    );
+    res.json(rows.map(d => ({
+      ...d,
+      disbursed_amount: parseFloat(d.disbursed_amount || 0),
+      document_charges: parseFloat(d.document_charges || 0),
+      new_emi_amount: d.new_emi_amount !== null ? parseFloat(d.new_emi_amount) : null,
+      remaining_balance: parseFloat(d.remaining_balance || 0)
+    })));
+  } catch (err) {
+    console.error('Fetch loan disbursements error:', err);
+    res.status(500).json({ error: 'Database error' });
+  }
+});
+
 // POST /api/loans/:id/disburse
 router.post('/:id/disburse', auth, async (req, res) => {
   const { id } = req.params;
-  const { disbursed_amount, disbursed_date, new_emi_amount } = req.body;
+  const { disbursed_amount, disbursed_date, new_emi_amount, remarks, remaining_balance, document_charges } = req.body;
 
   if (disbursed_amount === undefined || !disbursed_date || new_emi_amount === undefined) {
     return res.status(400).json({ error: 'All fields (disbursed_amount, disbursed_date, new_emi_amount) are required' });
@@ -439,35 +529,48 @@ router.post('/:id/disburse', auth, async (req, res) => {
     await conn.beginTransaction();
 
     // 1. Verify loan exists and is active
-    const [loanRows] = await conn.query('SELECT * FROM loans WHERE id = ? FOR UPDATE', [id]);
+    const [loanRows] = await conn.query('SELECT * FROM loans WHERE id = ? AND is_deleted = 0 FOR UPDATE', [id]);
     if (loanRows.length === 0) {
+      await conn.rollback();
       return res.status(404).json({ error: 'Loan not found' });
     }
 
     const loan = loanRows[0];
     if (loan.status !== 'active') {
+      await conn.rollback();
       return res.status(400).json({ error: 'Loan is not active' });
     }
 
-    if (loan.disbursed_amount !== null && loan.disbursed_amount > 0) {
-      return res.status(400).json({ error: 'Loan is already disbursed' });
-    }
+    const amt = parseFloat(disbursed_amount);
+    const newDue = parseFloat(new_emi_amount);
+    const docCharges = parseFloat(document_charges || 0);
+    const prevDisbursed = parseFloat(loan.disbursed_amount || 0);
+    const newTotalDisbursed = prevDisbursed + amt;
+    const computedRemaining = remaining_balance !== undefined && remaining_balance !== null && remaining_balance !== ''
+      ? parseFloat(remaining_balance)
+      : Math.max(0, parseFloat(loan.loan_amount || 0) - newTotalDisbursed);
 
-    // 2. Update loan table
+    // 2. Insert into loan_disbursements
     await conn.query(
-      `UPDATE loans 
-       SET disbursed_amount = ?, disbursed_date = ?, emi_amount = ?, updated_by = ? 
-       WHERE id = ?`,
-      [parseFloat(disbursed_amount), disbursed_date, parseFloat(new_emi_amount), req.userId, id]
+      `INSERT INTO loan_disbursements (loan_id, disbursed_date, disbursed_amount, document_charges, new_emi_amount, remaining_balance, remarks, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, disbursed_date, amt, docCharges, newDue, computedRemaining, remarks || null, req.userId]
     );
 
-    // 3. Update all pending/partially-paid schedules for this loan
+    // 3. Update loan table
+    await conn.query(
+      `UPDATE loans 
+       SET disbursed_amount = ?, disbursed_date = ?, emi_amount = ?, disbursement_status = ?, updated_by = ? 
+       WHERE id = ?`,
+      [newTotalDisbursed, disbursed_date, newDue, computedRemaining <= 0 ? 'completed' : 'partial', req.userId, id]
+    );
+
+    // 4. Update all pending/partially-paid schedules for this loan
     const [schedules] = await conn.query(
-      'SELECT id, amount_paid FROM emi_schedules WHERE loan_id = ? AND status != "paid"',
+      'SELECT id, amount_paid FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 AND status != "paid"',
       [id]
     );
 
-    const newDue = parseFloat(new_emi_amount);
     for (const schedule of schedules) {
       const paid = parseFloat(schedule.amount_paid);
       let status = 'pending';
@@ -499,7 +602,7 @@ router.post('/:id/disburse', auth, async (req, res) => {
       conn,
       req.userId,
       'Loan Disbursed',
-      `Disbursed ₹${disbursed_amount} for loan ${loanCode} (${custName})`
+      `Disbursed ₹${amt} for loan ${loanCode} (${custName})`
     );
 
     await conn.commit();
@@ -507,6 +610,108 @@ router.post('/:id/disburse', auth, async (req, res) => {
   } catch (err) {
     await conn.rollback();
     console.error('Disbursal error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// PUT /api/loans/disbursements/:disbId
+router.put('/disbursements/:disbId', auth, async (req, res) => {
+  const { disbId } = req.params;
+  const { disbursed_amount, disbursed_date, new_emi_amount, remarks, remaining_balance } = req.body;
+
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [existing] = await conn.query('SELECT * FROM loan_disbursements WHERE id = ? AND is_deleted = 0 FOR UPDATE', [disbId]);
+    if (existing.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Disbursement record not found' });
+    }
+
+    const record = existing[0];
+    const amt = disbursed_amount !== undefined ? parseFloat(disbursed_amount) : parseFloat(record.disbursed_amount);
+    const dateVal = disbursed_date || record.disbursed_date;
+    const newDue = new_emi_amount !== undefined ? parseFloat(new_emi_amount) : parseFloat(record.new_emi_amount || 0);
+    const remBal = remaining_balance !== undefined && remaining_balance !== null && remaining_balance !== ''
+      ? parseFloat(remaining_balance)
+      : parseFloat(record.remaining_balance || 0);
+
+    await conn.query(
+      `UPDATE loan_disbursements
+       SET disbursed_amount = ?, disbursed_date = ?, new_emi_amount = ?, remaining_balance = ?, remarks = ?
+       WHERE id = ?`,
+      [amt, dateVal, newDue > 0 ? newDue : null, remBal, remarks !== undefined ? remarks : record.remarks, disbId]
+    );
+
+    const [[sumRow]] = await conn.query(
+      'SELECT COALESCE(SUM(disbursed_amount), 0) AS total_disb, MAX(disbursed_date) AS latest_date FROM loan_disbursements WHERE loan_id = ? AND is_deleted = 0',
+      [record.loan_id]
+    );
+    const totalDisb = parseFloat(sumRow.total_disb || 0);
+
+    await conn.query(
+      'UPDATE loans SET disbursed_amount = ?, disbursed_date = ?, emi_amount = COALESCE(NULLIF(?, 0), emi_amount), updated_by = ? WHERE id = ?',
+      [totalDisb, sumRow.latest_date || dateVal, newDue, req.userId, record.loan_id]
+    );
+
+    if (newDue > 0) {
+      const [schedules] = await conn.query(
+        'SELECT id, amount_paid FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0 AND status != "paid"',
+        [record.loan_id]
+      );
+      for (const s of schedules) {
+        const paid = parseFloat(s.amount_paid || 0);
+        const st = paid >= newDue - 0.01 ? 'paid' : (paid > 0 ? 'partially_paid' : 'pending');
+        await conn.query('UPDATE emi_schedules SET amount_due = ?, status = ?, updated_by = ? WHERE id = ?', [newDue, st, req.userId, s.id]);
+      }
+    }
+
+    await logActivity(conn, req.userId, 'Loan Disbursement Updated', `Updated disbursement #${disbId} to ₹${amt}`);
+    await conn.commit();
+    res.json({ message: 'Disbursement record updated successfully' });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Update disbursement error:', err);
+    res.status(500).json({ error: 'Database error: ' + err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// DELETE /api/loans/disbursements/:disbId
+router.delete('/disbursements/:disbId', auth, async (req, res) => {
+  const { disbId } = req.params;
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [existing] = await conn.query('SELECT * FROM loan_disbursements WHERE id = ? AND is_deleted = 0 FOR UPDATE', [disbId]);
+    if (existing.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Disbursement record not found' });
+    }
+
+    const record = existing[0];
+    await conn.query('UPDATE loan_disbursements SET is_deleted = 1 WHERE id = ?', [disbId]);
+
+    const [[sumRow]] = await conn.query(
+      'SELECT COALESCE(SUM(disbursed_amount), 0) AS total_disb, MAX(disbursed_date) AS latest_date FROM loan_disbursements WHERE loan_id = ? AND is_deleted = 0',
+      [record.loan_id]
+    );
+    const totalDisb = parseFloat(sumRow.total_disb || 0);
+
+    await conn.query(
+      'UPDATE loans SET disbursed_amount = ?, disbursed_date = ?, updated_by = ? WHERE id = ?',
+      [totalDisb > 0 ? totalDisb : null, sumRow.latest_date || null, req.userId, record.loan_id]
+    );
+
+    await logActivity(conn, req.userId, 'Loan Disbursement Deleted', `Deleted disbursement #${disbId} (₹${record.disbursed_amount})`);
+    await conn.commit();
+    res.json({ message: 'Disbursement record deleted successfully' });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Delete disbursement error:', err);
     res.status(500).json({ error: 'Database error: ' + err.message });
   } finally {
     conn.release();

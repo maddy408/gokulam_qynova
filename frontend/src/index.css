@@ -705,6 +705,7 @@ textarea {
 .customer-select-option:hover,
 .customer-select-option.is-highlighted {
   background-color: var(--bg-tertiary);
+  box-shadow: inset 3px 0 0 var(--primary);
 }
 
 .customer-select-option.is-selected {

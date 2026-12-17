@@ -22,6 +22,24 @@ const ensureIndex = async (dbPool, tableName, indexName, columnName) => {
   }
 };
 
+const ensureColumn = async (dbPool, tableName, columnName, columnDef) => {
+  try {
+    const [rows] = await dbPool.query(
+      `SELECT COLUMN_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+       LIMIT 1`,
+      [tableName, columnName]
+    );
+    if (rows.length === 0) {
+      console.log(`Adding column ${columnName} to ${tableName}...`);
+      await dbPool.query(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDef}`);
+    }
+  } catch (e) {
+    console.error(`Failed to ensure column ${tableName}.${columnName}:`, e.message);
+  }
+};
+
 const initDatabase = async () => {
   try {
     console.log('Initializing MySQL Database schema...');
@@ -57,6 +75,9 @@ const initDatabase = async () => {
 
     // Ensure database performance indexes
     console.log('Verifying performance indexes...');
+    await ensureColumn(db, 'loans', 'chit_card_brought', 'TINYINT(1) DEFAULT 0');
+    await ensureColumn(db, 'loans', 'chit_card_brought_at', 'DATETIME NULL');
+    await ensureColumn(db, 'loans', 'chit_card_brought_by', 'INT NULL');
     await ensureIndex(db, 'customers', 'idx_cust_deleted', 'is_deleted');
     await ensureIndex(db, 'customers', 'idx_cust_type', 'customer_type');
     await ensureIndex(db, 'customers', 'idx_cust_name', 'name');
