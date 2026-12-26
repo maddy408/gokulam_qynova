@@ -3,7 +3,7 @@ import { api } from './services/api';
 import { useLanguage } from './i18n/LanguageContext';
 import LoginPage from './pages/LoginPage';
 import CollectionPage from './pages/CollectionPage';
-import { Landmark, UserPlus, UserCheck, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe, Ban, Menu, X } from 'lucide-react';
+import { Landmark, UserPlus, UserCheck, FilePlus2, Receipt, Settings, LogOut, LayoutGrid, Users, Sparkles, Globe, Ban, Menu, X, Trash2 } from 'lucide-react';
 import NetworkStatusBadge from './components/NetworkStatusBadge';
 import SyncQueueModal from './components/SyncQueueModal';
 import { refreshOfflineMeta, subscribeNetworkStatus } from './services/networkStatus';
@@ -17,6 +17,7 @@ const LoanPage = lazy(() => import('./pages/LoanPage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const CancelledEntriesPage = lazy(() => import('./pages/CancelledEntriesPage'));
+const RecycleBinPage = lazy(() => import('./pages/RecycleBinPage'));
 
 export default function App() {
   const { lang, setLang, t } = useLanguage();
@@ -182,6 +183,8 @@ export default function App() {
         return <ReportsPage />;
       case 'cancelled':
         return <CancelledEntriesPage />;
+      case 'recycle_bin':
+        return <RecycleBinPage />;
       case 'settings':
         return <SettingsPage />;
       default:
@@ -206,6 +209,9 @@ export default function App() {
     { id: 'loan', label: t.navBarLoans || t.navLoans, icon: FilePlus2 },
     { id: 'reports', label: t.navBarReports || t.navReports, icon: Users },
     { id: 'cancelled', label: t.navBarCancelled || t.navCancelled, icon: Ban },
+    ...(currentUser?.role?.toLowerCase() === 'admin'
+      ? [{ id: 'recycle_bin', label: 'Recycle Bin', icon: Trash2 }]
+      : []),
     ...(currentUser
       ? [{ id: 'settings', label: t.navBarSettings || t.navSettings, icon: Settings }]
       : []),

@@ -9,6 +9,7 @@ import { getPaginationRange } from '../utils/pagination';
 import { SortableHeader, sortTableData } from '../utils/tableUtils';
 import ReceiptModal from '../components/ReceiptModal';
 import CancelEntryModal from '../components/CancelEntryModal';
+import CustomerChitHistory from '../components/CustomerChitHistory';
 import { useTableSelection } from '../hooks/useTableSelection';
 import { TableSelectionSummary, SelectAllCheckbox, RowCheckbox } from '../components/TableSelectionSummary';
 
@@ -39,6 +40,9 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
   const [receiptTarget, setReceiptTarget] = useState(null); // { collectionId } | { groupCode }, plus optional notice
   const [cancelTarget, setCancelTarget] = useState(null); // grouped collection row being cancelled
   const [restoringId, setRestoringId] = useState(null);
+  const [showRecycleConfirm, setShowRecycleConfirm] = useState(false);
+  const [recycleLoading, setRecycleLoading] = useState(false);
+  const isAdminUser = api.getCurrentUser()?.role?.toLowerCase() === 'admin';
 
   // Bulk pay states
   const [selectedInstIds, setSelectedInstIds] = useState([]);
@@ -1074,6 +1078,9 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
 
       {!selectedLoan ? (
         <>
+          {/* Customer Complete Chit History */}
+          <CustomerChitHistory customerType={customerType} onOpenLoan={selectLoan} />
+
           {/* Search Bar */}
           <form onSubmit={handleSearch} className="search-container card no-print">
             <div className="search-input-wrapper">
@@ -1421,6 +1428,16 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
                 >
                   {lang === 'ta' ? 'மாற்று / தேடு' : 'Change / Search Loan'}
                 </button>
+                {isAdminUser && !selectedLoan.is_recycled && (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    style={{ width: '100%', justifyContent: 'center' }}
+                    onClick={() => setShowRecycleConfirm(true)}
+                  >
+                    <Trash2 size={14} /> Move to Recycle Bin
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2626,6 +2643,55 @@ export default function CollectionPage({ customerType = 'normal', initialLoan = 
           </div>
         );
       })()}
+
+      {/* Move to Recycle Bin Confirmation Modal (Admin-only) */}
+      {showRecycleConfirm && selectedLoan && (
+        <div className="modal-overlay" style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: '1rem' }}>
+          <div className="card" style={{ width: '100%', maxWidth: '430px', padding: '1.25rem', margin: 0 }}>
+            <h3 style={{ marginTop: 0, fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <Trash2 size={18} color="#dc2626" /> Move to Recycle Bin
+            </h3>
+            <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              Are you sure you want to move chit <strong>{selectedLoan.loan_code}</strong> ({selectedLoan.customer_name}) to the Recycle Bin?
+              <br />
+              All customer, installment, and payment history will be preserved and can be restored anytime from the Recycle Bin.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowRecycleConfirm(false)}
+                disabled={recycleLoading}
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={recycleLoading}
+                onClick={async () => {
+                  setRecycleLoading(true);
+                  setError('');
+                  try {
+                    await api.moveLoanToRecycleBin(selectedLoan.id);
+                    setShowRecycleConfirm(false);
+                    setSuccessMsg(`Chit ${selectedLoan.loan_code} moved to Recycle Bin.`);
+                    setSelectedLoan(null);
+                    setCurrentPage(1);
+                    fetchRecentLoans({ page: 1 });
+                  } catch (err) {
+                    setError(err.message || 'Failed to move chit to Recycle Bin');
+                  } finally {
+                    setRecycleLoading(false);
+                  }
+                }}
+              >
+                {recycleLoading ? t.loading : 'Confirm Move to Recycle Bin'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

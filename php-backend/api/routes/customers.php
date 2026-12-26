@@ -447,3 +447,327 @@ function handleDeleteCustomer($id) {
         sendDbError($e);
     }
 }
+
+function handleSearchCustomers() {
+    getAuthPayload();
+    $pdo = getDbConnection();
+
+    $q = isset($_GET['q']) ? preg_replace('/\s+/', ' ', trim($_GET['q'])) : '';
+    $customerType = isset($_GET['customer_type']) ? trim($_GET['customer_type']) : '';
+    $limit = isset($_GET['limit']) ? min(max((int)$_GET['limit'], 1), 50) : 20;
+
+    if ($q === '') {
+        echo json_encode([]);
+        return;
+    }
+
+    try {
+        $likeTerm = "%{$q}%";
+        $prefixTerm = "{$q}%";
+
+        $whereClause = "
+            WHERE c.is_deleted = 0
+              AND (
+                LOWER(TRIM(c.name)) LIKE LOWER(?)
+                OR LOWER(TRIM(COALESCE(c.mobile, ''))) LIKE LOWER(?)
+                OR LOWER(TRIM(COALESCE(c.customer_code, ''))) LIKE LOWER(?)
+              )
+        ";
+        $params = [$likeTerm, $likeTerm, $likeTerm];
+
+        if ($customerType !== '' && $customerType !== 'all') {
+            $whereClause .= " AND c.customer_type = ?";
+            $params[] = $customerType;
+        }
+
+        $sql = "
+            SELECT
+                c.id,
+                c.customer_code,
+                c.name,
+                c.mobile,
+                c.customer_type,
+                COALESCE(c.nominee_name, nom.name) AS nominee_name
+            FROM customers c
+            LEFT JOIN customers nom ON c.nominee_id = nom.id
+            {$whereClause}
+            ORDER BY
+                CASE
+                    WHEN LOWER(TRIM(c.name)) LIKE LOWER(?) THEN 0
+                    WHEN LOWER(TRIM(COALESCE(c.mobile, ''))) LIKE LOWER(?) THEN 1
+                    ELSE 2
+                END ASC,
+                c.name ASC
+            LIMIT {$limit}
+        ";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute(array_merge($params, [$prefixTerm, $prefixTerm]));
+        echo json_encode($stmt->fetchAll());
+    } catch (PDOException $e) {
+        sendDbError($e);
+    }
+}
+
+function handleGetCustomerChitHistory($id) {
+    getAuthPayload();
+    $pdo = getDbConnection();
+
+    $customerId = (int)$id;
+    if ($customerId <= 0) {
+        http_response_code(400);
+        echo json_encode(["error" => "Invalid customer ID"]);
+        return;
+    }
+
+    try {
+        $stmt = $pdo->prepare("
+            SELECT
+                c.id,
+                c.customer_code,
+                c.name,
+                c.mobile,
+                c.address,
+                c.customer_type,
+                c.aadhaar_number,
+                c.created_at,
+                COALESCE(c.nominee_name, nom.name) AS nominee_name,
+                nom.mobile AS nominee_mobile
+            FROM customers c
+            LEFT JOIN customers nom ON c.nominee_id = nom.id
+            WHERE c.id = ? AND c.is_deleted = 0
+        ");
+        $stmt->execute([$customerId]);
+        $customer = $stmt->fetch();
+
+        if (!$customer) {
+            http_response_code(404);
+            echo json_encode(["error" => "Customer not found"]);
+            return;
+        }
+
+        $stmt = $pdo->prepare("
+            SELECT
+                l.id,
+                l.customer_id,
+                l.loan_code,
+                l.loan_amount,
+                l.emi_amount,
+                l.agreement_emi,
+                l.loan_type,
+                l.no_of_count,
+                l.start_date,
+                l.status,
+                l.completed_at,
+                l.is_recycled,
+                l.recycled_at,
+                l.recycle_reason,
+                COALESCE(l.original_status, l.status) AS resolved_status,
+                l.disbursed_amount,
+                l.disbursed_date,
+                l.document_charges,
+                l.excess_balance,
+                l.disbursement_status,
+                l.created_at AS joining_date,
+                COALESCE(es_agg.total_installments, 0) AS total_installments,
+                COALESCE(es_agg.paid_installments, 0) AS paid_installments,
+                COALESCE(es_agg.partially_paid_installments, 0) AS partially_paid_installments,
+                COALESCE(es_agg.unpaid_installments, 0) AS unpaid_installments,
+                COALESCE(es_agg.total_due, 0) AS total_due,
+                COALESCE(es_agg.total_paid, 0) AS total_paid,
+                COALESCE(es_agg.pending_amount, 0) AS pending_amount,
+                es_agg.expected_completion_date,
+                es_agg.last_schedule_paid_date,
+                col_agg.last_collection_date,
+                COALESCE(col_agg.total_collected, 0) AS total_collected,
+                COALESCE(col_agg.total_doc_charges_collected, 0) AS total_doc_charges_collected
+            FROM loans l
+            LEFT JOIN (
+                SELECT
+                    loan_id,
+                    COUNT(*) AS total_installments,
+                    SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) AS paid_installments,
+                    SUM(CASE WHEN status = 'partially_paid' THEN 1 ELSE 0 END) AS partially_paid_installments,
+                    SUM(CASE WHEN status != 'paid' THEN 1 ELSE 0 END) AS unpaid_installments,
+                    SUM(amount_due) AS total_due,
+                    SUM(amount_paid) AS total_paid,
+                    SUM(GREATEST(0, amount_due - amount_paid)) AS pending_amount,
+                    MAX(due_date) AS expected_completion_date,
+                    MAX(paid_date) AS last_schedule_paid_date
+                FROM emi_schedules
+                WHERE is_deleted = 0
+                  AND loan_id IN (SELECT id FROM loans WHERE customer_id = ? AND (is_deleted = 0 OR is_recycled = 1))
+                GROUP BY loan_id
+            ) es_agg ON es_agg.loan_id = l.id
+            LEFT JOIN (
+                SELECT
+                    loan_id,
+                    MAX(payment_date) AS last_collection_date,
+                    SUM(amount_received) AS total_collected,
+                    SUM(document_charges) AS total_doc_charges_collected
+                FROM collections
+                WHERE is_deleted = 0
+                  AND loan_id IN (SELECT id FROM loans WHERE customer_id = ? AND (is_deleted = 0 OR is_recycled = 1))
+                GROUP BY loan_id
+            ) col_agg ON col_agg.loan_id = l.id
+            WHERE l.customer_id = ? AND (l.is_deleted = 0 OR l.is_recycled = 1)
+            ORDER BY
+                CASE WHEN l.status = 'active' THEN 0 ELSE 1 END ASC,
+                l.start_date DESC,
+                l.id DESC
+        ");
+        $stmt->execute([$customerId, $customerId, $customerId]);
+        $chitRows = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare("
+            SELECT
+                col.id,
+                col.loan_id,
+                col.emi_schedule_id,
+                es.installment_number,
+                col.amount_received,
+                col.amount_cash,
+                col.amount_upi,
+                col.amount_excess,
+                col.document_charges,
+                col.payment_mode,
+                col.payment_date,
+                col.remarks,
+                col.collection_group,
+                col.paid_by_nominee_name,
+                u.name AS collector_name
+            FROM collections col
+            INNER JOIN loans l ON col.loan_id = l.id
+            LEFT JOIN emi_schedules es ON col.emi_schedule_id = es.id
+            LEFT JOIN users u ON col.created_by = u.id
+            WHERE l.customer_id = ? AND (l.is_deleted = 0 OR l.is_recycled = 1) AND col.is_deleted = 0
+            ORDER BY col.payment_date DESC, col.id DESC
+        ");
+        $stmt->execute([$customerId]);
+        $paymentRows = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare("
+            SELECT
+                ld.id,
+                ld.loan_id,
+                ld.disbursed_date,
+                ld.disbursed_amount,
+                ld.document_charges,
+                ld.new_emi_amount,
+                ld.remaining_balance,
+                ld.remarks,
+                u.name AS created_by_name
+            FROM loan_disbursements ld
+            INNER JOIN loans l ON ld.loan_id = l.id
+            LEFT JOIN users u ON ld.created_by = u.id
+            WHERE l.customer_id = ? AND (l.is_deleted = 0 OR l.is_recycled = 1) AND ld.is_deleted = 0
+            ORDER BY ld.disbursed_date ASC, ld.id ASC
+        ");
+        $stmt->execute([$customerId]);
+        $disbursementRows = $stmt->fetchAll();
+
+        $paymentsByLoan = [];
+        foreach ($paymentRows as $p) {
+            $lid = (int)$p['loan_id'];
+            if (!isset($paymentsByLoan[$lid])) $paymentsByLoan[$lid] = [];
+            $p['amount_received'] = (float)$p['amount_received'];
+            $p['amount_cash'] = (float)$p['amount_cash'];
+            $p['amount_upi'] = (float)$p['amount_upi'];
+            $p['amount_excess'] = (float)$p['amount_excess'];
+            $p['document_charges'] = (float)$p['document_charges'];
+            $paymentsByLoan[$lid][] = $p;
+        }
+
+        $disbursementsByLoan = [];
+        foreach ($disbursementRows as $d) {
+            $lid = (int)$d['loan_id'];
+            if (!isset($disbursementsByLoan[$lid])) $disbursementsByLoan[$lid] = [];
+            $d['disbursed_amount'] = (float)$d['disbursed_amount'];
+            $d['document_charges'] = (float)$d['document_charges'];
+            $d['new_emi_amount'] = $d['new_emi_amount'] !== null ? (float)$d['new_emi_amount'] : null;
+            $d['remaining_balance'] = (float)$d['remaining_balance'];
+            $disbursementsByLoan[$lid][] = $d;
+        }
+
+        $completedChits = 0;
+        $runningChits = 0;
+        $pendingChits = 0;
+        $totalPendingAmount = 0.0;
+        $chits = [];
+
+        foreach ($chitRows as $row) {
+            $lid = (int)$row['id'];
+            $effectiveStatus = $row['resolved_status'] ?: $row['status'];
+            $isCompleted = ($effectiveStatus === 'completed' || $effectiveStatus === 'foreclosed');
+            $pendingAmt = (float)$row['pending_amount'];
+            $totalInst = (int)$row['total_installments'] > 0 ? (int)$row['total_installments'] : (int)$row['no_of_count'];
+            $paidInst = (int)$row['paid_installments'];
+            $unpaidInst = (int)$row['unpaid_installments'];
+
+            if ($isCompleted) {
+                $completedChits++;
+            } else {
+                $runningChits++;
+                if ($pendingAmt > 0 || $unpaidInst > 0) {
+                    $pendingChits++;
+                }
+                $totalPendingAmount += $pendingAmt;
+            }
+
+            $actualCompletionDate = $isCompleted
+                ? ($row['last_collection_date'] ?: ($row['last_schedule_paid_date'] ?: ($row['completed_at'] ?: null)))
+                : null;
+            $expectedCompletionDate = !$isCompleted
+                ? ($row['expected_completion_date'] ?: null)
+                : null;
+
+            $chits[] = [
+                'id' => $lid,
+                'loan_code' => $row['loan_code'],
+                'loan_amount' => (float)$row['loan_amount'],
+                'emi_amount' => (float)$row['emi_amount'],
+                'agreement_emi' => $row['agreement_emi'] !== null ? (float)$row['agreement_emi'] : null,
+                'loan_type' => $row['loan_type'],
+                'no_of_count' => (int)$row['no_of_count'],
+                'status' => $effectiveStatus,
+                'chit_status' => $isCompleted ? 'Completed' : 'Running',
+                'is_recycled' => (bool)$row['is_recycled'],
+                'recycled_at' => $row['recycled_at'] ?: null,
+                'recycle_reason' => $row['recycle_reason'] ?: null,
+                'joining_date' => $row['joining_date'] ?: null,
+                'actual_start_date' => $row['start_date'] ?: null,
+                'actual_completion_date' => $actualCompletionDate,
+                'expected_completion_date' => $expectedCompletionDate,
+                'total_installments' => $totalInst,
+                'paid_installments' => $paidInst,
+                'partially_paid_installments' => (int)$row['partially_paid_installments'],
+                'unpaid_installments' => $unpaidInst,
+                'total_due' => (float)$row['total_due'],
+                'total_paid' => (float)$row['total_paid'],
+                'pending_amount' => $pendingAmt,
+                'total_collected' => (float)$row['total_collected'],
+                'total_doc_charges_collected' => (float)$row['total_doc_charges_collected'],
+                'disbursed_amount' => $row['disbursed_amount'] !== null ? (float)$row['disbursed_amount'] : null,
+                'disbursed_date' => $row['disbursed_date'] ?: null,
+                'disbursement_status' => $row['disbursement_status'] ?: 'pending',
+                'excess_balance' => (float)$row['excess_balance'],
+                'disbursements' => isset($disbursementsByLoan[$lid]) ? $disbursementsByLoan[$lid] : [],
+                'payments' => isset($paymentsByLoan[$lid]) ? $paymentsByLoan[$lid] : []
+            ];
+        }
+
+        echo json_encode([
+            'customer' => $customer,
+            'summary' => [
+                'total_chits' => count($chits),
+                'completed_chits' => $completedChits,
+                'running_chits' => $runningChits,
+                'pending_chits' => $pendingChits,
+                'total_pending_amount' => round($totalPendingAmount, 2)
+            ],
+            'chits' => $chits
+        ]);
+    } catch (PDOException $e) {
+        sendDbError($e);
+    }
+}

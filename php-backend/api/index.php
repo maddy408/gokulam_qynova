@@ -56,6 +56,8 @@ $routes = [
     
     // Customers
     ['GET', '#^/api/customers$#', 'routes/customers.php', 'handleGetCustomers'],
+    ['GET', '#^/api/customers/search$#', 'routes/customers.php', 'handleSearchCustomers'],
+    ['GET', '#^/api/customers/(\d+)/chit-history$#', 'routes/customers.php', 'handleGetCustomerChitHistory'],
     ['POST', '#^/api/customers$#', 'routes/customers.php', 'handleCreateCustomer'],
     ['PUT', '#^/api/customers/(\d+)$#', 'routes/customers.php', 'handleUpdateCustomer'],
     ['DELETE', '#^/api/customers/(\d+)$#', 'routes/customers.php', 'handleDeleteCustomer'],
@@ -98,6 +100,12 @@ $routes = [
     ['GET', '#^/api/reports/collected$#', 'routes/reports.php', 'handleGetCollectedReport'],
     ['GET', '#^/api/reports/customer-collected$#', 'routes/reports.php', 'handleGetCustomerCollectedReport'],
     ['GET', '#^/api/reports/nominee-collected$#', 'routes/reports.php', 'handleGetNomineeCollectedReport'],
+
+    // Recycle Bin
+    ['GET', '#^/api/recycle-bin$#', 'routes/recycle_bin.php', 'handleGetRecycleBin'],
+    ['GET', '#^/api/recycle-bin/(\d+)$#', 'routes/recycle_bin.php', 'handleGetRecycleBinItem'],
+    ['POST', '#^/api/recycle-bin/loans/(\d+)$#', 'routes/recycle_bin.php', 'handleMoveLoanToRecycleBin'],
+    ['POST', '#^/api/recycle-bin/(\d+)/restore$#', 'routes/recycle_bin.php', 'handleRestoreFromRecycleBin'],
     ['GET', '#^/api/reports/pending$#', 'routes/reports.php', 'handleGetPendingReport'],
     ['GET', '#^/api/reports/pending-summary$#', 'routes/reports.php', 'handleGetPendingSummaryReport'],
     ['GET', '#^/api/reports/audit-logs$#', 'routes/reports.php', 'handleGetAuditLogs'],

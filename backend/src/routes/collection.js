@@ -156,7 +156,19 @@ router.post('/', auth, async (req, res) => {
     const [allSchedules] = await conn.query('SELECT status FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0', [loan_id]);
     const allPaid = allSchedules.every(s => s.status === 'paid');
     if (allPaid) {
-      await conn.query('UPDATE loans SET status = "completed", updated_by = ? WHERE id = ?', [req.userId, loan_id]);
+      await conn.query(
+        `UPDATE loans
+         SET status = 'completed',
+             completed_at = COALESCE(completed_at, NOW()),
+             is_recycled = 1,
+             recycled_at = COALESCE(recycled_at, NOW()),
+             recycled_by = NULL,
+             recycle_reason = COALESCE(recycle_reason, 'auto_completed'),
+             original_status = 'completed',
+             updated_by = ?
+         WHERE id = ?`,
+        [req.userId, loan_id]
+      );
     }
 
     // Write to audit log
@@ -348,7 +360,19 @@ router.post('/bulk', auth, async (req, res) => {
       const [allSchedules] = await conn.query('SELECT status FROM emi_schedules WHERE loan_id = ? AND is_deleted = 0', [loan_id]);
       const allPaid = allSchedules.every(s => s.status === 'paid');
       if (allPaid) {
-        await conn.query('UPDATE loans SET status = "completed", updated_by = ? WHERE id = ?', [req.userId, loan_id]);
+        await conn.query(
+          `UPDATE loans
+           SET status = 'completed',
+               completed_at = COALESCE(completed_at, NOW()),
+               is_recycled = 1,
+               recycled_at = COALESCE(recycled_at, NOW()),
+               recycled_by = NULL,
+               recycle_reason = COALESCE(recycle_reason, 'auto_completed'),
+               original_status = 'completed',
+               updated_by = ?
+           WHERE id = ?`,
+          [req.userId, loan_id]
+        );
       }
     }
 
@@ -438,7 +462,19 @@ async function recalculateLoanSchedulesAndExcess(conn, loanId, userId) {
   const allPaid = allSchedules.length > 0 && allSchedules.every(s => s.status === 'paid');
 
   if (allPaid) {
-    await conn.query('UPDATE loans SET status = "completed", updated_by = ? WHERE id = ?', [userId, loanId]);
+    await conn.query(
+      `UPDATE loans
+       SET status = 'completed',
+           completed_at = COALESCE(completed_at, NOW()),
+           is_recycled = 1,
+           recycled_at = COALESCE(recycled_at, NOW()),
+           recycled_by = NULL,
+           recycle_reason = COALESCE(recycle_reason, 'auto_completed'),
+           original_status = 'completed',
+           updated_by = ?
+       WHERE id = ?`,
+      [userId, loanId]
+    );
   }
 }
 

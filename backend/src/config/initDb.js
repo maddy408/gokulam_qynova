@@ -78,6 +78,13 @@ const initDatabase = async () => {
     await ensureColumn(db, 'loans', 'chit_card_brought', 'TINYINT(1) DEFAULT 0');
     await ensureColumn(db, 'loans', 'chit_card_brought_at', 'DATETIME NULL');
     await ensureColumn(db, 'loans', 'chit_card_brought_by', 'INT NULL');
+    await ensureColumn(db, 'loans', 'completed_at', 'DATETIME NULL');
+    await ensureColumn(db, 'loans', 'is_recycled', 'TINYINT(1) NOT NULL DEFAULT 0');
+    await ensureColumn(db, 'loans', 'recycled_at', 'DATETIME NULL');
+    await ensureColumn(db, 'loans', 'recycled_by', 'INT NULL');
+    await ensureColumn(db, 'loans', 'recycle_reason', 'VARCHAR(50) NULL');
+    await ensureColumn(db, 'loans', 'original_status', 'VARCHAR(50) NULL');
+    await ensureIndex(db, 'loans', 'idx_loans_recycled', 'is_recycled, recycled_at');
     await ensureIndex(db, 'customers', 'idx_cust_deleted', 'is_deleted');
     await ensureIndex(db, 'customers', 'idx_cust_type', 'customer_type');
     await ensureIndex(db, 'customers', 'idx_cust_name', 'name');

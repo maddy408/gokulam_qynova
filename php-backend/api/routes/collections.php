@@ -515,7 +515,18 @@ function updateLoanCompletionStatus($pdo, $loanId, $userId) {
             return;
         }
     }
-    $stmt = $pdo->prepare("UPDATE loans SET status = 'completed', updated_by = ? WHERE id = ?");
+    $stmt = $pdo->prepare("
+        UPDATE loans
+        SET status = 'completed',
+            completed_at = COALESCE(completed_at, NOW()),
+            is_recycled = 1,
+            recycled_at = COALESCE(recycled_at, NOW()),
+            recycled_by = NULL,
+            recycle_reason = COALESCE(recycle_reason, 'auto_completed'),
+            original_status = 'completed',
+            updated_by = ?
+        WHERE id = ?
+    ");
     $stmt->execute([$userId, $loanId]);
 }
 
@@ -707,7 +718,18 @@ function recalculateLoanSchedulesAndExcess($pdo, $loanId, $userId) {
     }
 
     if (!empty($allSchedules) && $allPaid) {
-        $stmt = $pdo->prepare("UPDATE loans SET status = 'completed', updated_by = ? WHERE id = ?");
+        $stmt = $pdo->prepare("
+            UPDATE loans
+            SET status = 'completed',
+                completed_at = COALESCE(completed_at, NOW()),
+                is_recycled = 1,
+                recycled_at = COALESCE(recycled_at, NOW()),
+                recycled_by = NULL,
+                recycle_reason = COALESCE(recycle_reason, 'auto_completed'),
+                original_status = 'completed',
+                updated_by = ?
+            WHERE id = ?
+        ");
         $stmt->execute([$userId, $loanId]);
     }
 }

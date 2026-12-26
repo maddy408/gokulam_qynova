@@ -216,8 +216,8 @@ function handleGetLoans() {
             JOIN customers c ON l.customer_id = c.id
             WHERE l.is_deleted = 0
         ";
-        $countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
-        $listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number, COALESCE(c.nominee_name, nom.name) as nominee_name FROM loans l JOIN customers c ON l.customer_id = c.id LEFT JOIN customers nom ON c.nominee_id = nom.id WHERE l.is_deleted = 0';
+        $countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.is_recycled = 0';
+        $listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number, COALESCE(c.nominee_name, nom.name) as nominee_name FROM loans l JOIN customers c ON l.customer_id = c.id LEFT JOIN customers nom ON c.nominee_id = nom.id WHERE l.is_deleted = 0 AND l.is_recycled = 0';
         
         $params = [];
         if ($customer_type && $customer_type !== 'all') {
@@ -383,7 +383,7 @@ function handleSearchLoans() {
             JOIN customers c ON l.customer_id = c.id
             LEFT JOIN users u ON l.created_by = u.id
             LEFT JOIN users u2 ON l.updated_by = u2.id
-            WHERE l.is_deleted = 0 AND (l.loan_code LIKE ? OR c.customer_code LIKE ? OR c.name LIKE ? OR c.mobile LIKE ?)
+            WHERE l.is_deleted = 0 AND l.is_recycled = 0 AND (l.loan_code LIKE ? OR c.customer_code LIKE ? OR c.name LIKE ? OR c.mobile LIKE ?)
         ";
         $params = [$queryStr, $queryStr, $queryStr, $queryStr];
         
@@ -1212,6 +1212,11 @@ function handleUpdateExcessBalance($id) {
 
 function handleDeleteLoan($id) {
     $payload = getAuthPayload();
+    if (strtolower(trim($payload['role'] ?? '')) !== 'admin') {
+        http_response_code(403);
+        echo json_encode(["error" => "Admin access required to move a chit to Recycle Bin"]);
+        return;
+    }
     try {
         $idemKey = getIdempotencyKeyFromRequest([]);
     } catch (InvalidArgumentException $e) {
@@ -1230,7 +1235,7 @@ function handleDeleteLoan($id) {
             return;
         }
 
-        $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 LIMIT 1");
+        $stmt = $pdo->prepare("SELECT * FROM loans WHERE id = ? AND is_deleted = 0 AND is_recycled = 0 LIMIT 1 FOR UPDATE");
         $stmt->execute([$id]);
         $existing = $stmt->fetch();
 
@@ -1241,23 +1246,26 @@ function handleDeleteLoan($id) {
             return;
         }
 
-        // Soft delete loan
-        $stmt = $pdo->prepare("UPDATE loans SET is_deleted = 1, updated_by = ? WHERE id = ?");
-        $stmt->execute([$payload['userId'], $id]);
-
-        // Soft delete schedules & collections
-        $stmt = $pdo->prepare("UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ?");
-        $stmt->execute([$id]);
-
-        $stmt = $pdo->prepare("UPDATE collections SET is_deleted = 1 WHERE loan_id = ?");
-        $stmt->execute([$id]);
+        // Soft-archive into Recycle Bin without wiping schedules & collections history
+        $stmt = $pdo->prepare("
+            UPDATE loans
+            SET is_recycled = 1,
+                is_deleted = 1,
+                recycled_at = NOW(),
+                recycled_by = ?,
+                recycle_reason = 'manual_admin',
+                original_status = ?,
+                updated_by = ?
+            WHERE id = ?
+        ");
+        $stmt->execute([$payload['userId'], $existing['status'], $payload['userId'], $id]);
 
         // Audit log details
         $stmt = $pdo->prepare("SELECT name FROM customers WHERE id = ?");
         $stmt->execute([$existing['customer_id']]);
         $customerName = $stmt->fetchColumn() ?: 'Unknown';
 
-        logActivity($pdo, $payload['userId'], 'Loan Agreement Deleted', "Deleted loan agreement {$existing['loan_code']} (₹{$existing['loan_amount']}) for customer {$customerName} and all its collections");
+        logActivity($pdo, $payload['userId'], 'Chit Moved to Recycle Bin', "Moved loan agreement {$existing['loan_code']} (₹{$existing['loan_amount']}) for customer {$customerName} to Recycle Bin");
 
         $responseData = ["message" => "Loan agreement and its collections deleted successfully"];
         $responseJson = idempotencyComplete($pdo, $payload['userId'], $idem, 200, $responseData);

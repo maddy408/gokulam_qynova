@@ -14,6 +14,7 @@ const collectionRoutes = require('./routes/collection');
 const dashboardRoutes = require('./routes/dashboard');
 const reportsRoutes = require('./routes/reports');
 const nomineesRoutes = require('./routes/nominees');
+const recycleBinRoutes = require('./routes/recycleBin');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -36,6 +37,7 @@ app.use('/api/collections', collectionRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/nominees', nomineesRoutes);
+app.use('/api/recycle-bin', recycleBinRoutes);
 
 // Health Check
 app.get('/health', (req, res) => {

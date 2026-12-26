@@ -95,8 +95,8 @@ router.get('/', auth, async (req, res) => {
     let pendingCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND (l.disbursed_amount IS NULL OR l.disbursed_amount = 0)';
     let completedCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.status = \'completed\'';
     let totalCountQuery = 'SELECT COUNT(*) as count FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
-    let countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0';
-    let listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number, COALESCE(c.nominee_name, nom.name) as nominee_name FROM loans l JOIN customers c ON l.customer_id = c.id LEFT JOIN customers nom ON c.nominee_id = nom.id WHERE l.is_deleted = 0';
+    let countQuery = 'SELECT COUNT(*) as total FROM loans l JOIN customers c ON l.customer_id = c.id WHERE l.is_deleted = 0 AND l.is_recycled = 0';
+    let listQuery = 'SELECT l.*, c.name as customer_name, c.customer_code, c.mobile, c.customer_type, c.aadhaar_number, COALESCE(c.nominee_name, nom.name) as nominee_name FROM loans l JOIN customers c ON l.customer_id = c.id LEFT JOIN customers nom ON c.nominee_id = nom.id WHERE l.is_deleted = 0 AND l.is_recycled = 0';
     
     const statsParams = [];
     if (filterType) {
@@ -328,7 +328,7 @@ router.get('/search', auth, async (req, res) => {
       LEFT JOIN customers nom ON c.nominee_id = nom.id
       LEFT JOIN users u ON l.created_by = u.id
       LEFT JOIN users u2 ON l.updated_by = u2.id
-      WHERE l.is_deleted = 0 AND (LOWER(TRIM(l.loan_code)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.customer_code, ''))) LIKE LOWER(?) OR LOWER(TRIM(c.name)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.mobile, ''))) LIKE LOWER(?))
+      WHERE l.is_deleted = 0 AND l.is_recycled = 0 AND (LOWER(TRIM(l.loan_code)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.customer_code, ''))) LIKE LOWER(?) OR LOWER(TRIM(c.name)) LIKE LOWER(?) OR LOWER(TRIM(COALESCE(c.mobile, ''))) LIKE LOWER(?))
     `;
     const params = [queryStr, queryStr, queryStr, queryStr];
     
@@ -744,14 +744,17 @@ router.delete('/disbursements/:disbId', auth, async (req, res) => {
   }
 });
 
-// DELETE /api/loans/:id
+// DELETE /api/loans/:id (Admin-only: moves chit to Recycle Bin while preserving history)
 router.delete('/:id', auth, async (req, res) => {
+  if (String(req.userRole || '').toLowerCase() !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required to move a chit to Recycle Bin' });
+  }
   const { id } = req.params;
   const conn = await db.getConnection();
   try {
     await conn.beginTransaction();
 
-    const [existing] = await conn.query('SELECT * FROM loans WHERE id = ? AND is_deleted = 0', [id]);
+    const [existing] = await conn.query('SELECT * FROM loans WHERE id = ? AND is_deleted = 0 AND is_recycled = 0 FOR UPDATE', [id]);
     if (existing.length === 0) {
       await conn.rollback();
       return res.status(404).json({ error: 'Loan agreement not found' });
@@ -760,23 +763,30 @@ router.delete('/:id', auth, async (req, res) => {
     const [custRows] = await conn.query('SELECT name FROM customers WHERE id = ?', [existing[0].customer_id]);
     const customerName = custRows.length > 0 ? custRows[0].name : 'Unknown';
 
-    // Soft delete loan
-    await conn.query('UPDATE loans SET is_deleted = 1, updated_by = ? WHERE id = ?', [req.userId, id]);
-    // Soft delete emi schedules
-    await conn.query('UPDATE emi_schedules SET is_deleted = 1 WHERE loan_id = ?', [id]);
-    // Soft delete collections
-    await conn.query('UPDATE collections SET is_deleted = 1 WHERE loan_id = ?', [id]);
+    // Soft-archive into Recycle Bin without wiping schedules/collections history
+    await conn.query(
+      `UPDATE loans
+       SET is_recycled = 1,
+           is_deleted = 1,
+           recycled_at = NOW(),
+           recycled_by = ?,
+           recycle_reason = 'manual_admin',
+           original_status = ?,
+           updated_by = ?
+       WHERE id = ?`,
+      [req.userId, existing[0].status, req.userId, id]
+    );
 
     // Audit Log
     await logActivity(
       conn,
       req.userId,
-      'Loan Agreement Deleted',
-      `Soft deleted loan agreement ${existing[0].loan_code} (₹${existing[0].loan_amount}) for customer ${customerName} and all its collections`
+      'Chit Moved to Recycle Bin',
+      `Moved loan agreement ${existing[0].loan_code} (₹${existing[0].loan_amount}) for customer ${customerName} to Recycle Bin`
     );
 
     await conn.commit();
-    res.json({ message: 'Loan agreement and its collections deleted successfully' });
+    res.json({ message: 'Chit moved to Recycle Bin successfully' });
   } catch (err) {
     await conn.rollback();
     console.error('Loan delete error:', err);

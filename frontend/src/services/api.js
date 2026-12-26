@@ -229,6 +229,20 @@ export const api = {
         }
       },
     }),
+  searchCustomers: (q, { customerType, limit = 20, signal } = {}) =>
+    request(`/customers/search${toQuery({ q, customer_type: customerType, limit })}`, { signal }),
+  getCustomerChitHistory: (customerId) =>
+    request(`/customers/${customerId}/chit-history`),
+
+  // Recycle Bin (Admin-only)
+  getRecycleBin: (filters = {}) =>
+    request(`/recycle-bin${toQuery(filters)}`),
+  getRecycleBinItem: (id) =>
+    request(`/recycle-bin/${id}`),
+  moveLoanToRecycleBin: (id) =>
+    request(`/recycle-bin/loans/${id}`, { method: 'POST' }),
+  restoreFromRecycleBin: (id) =>
+    request(`/recycle-bin/${id}/restore`, { method: 'POST' }),
   createCustomer: async (customer) => {
     const res = await executeCrashSafeMutation({
       entityType: 'customer',
